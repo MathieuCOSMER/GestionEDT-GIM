@@ -1538,7 +1538,7 @@ function _aidePromotions() {
 
     { id: 'promo-bulletins', rub: R, titre: 'Bulletins (notes et moyennes)', chemin: 'Promotions › Bulletins',
       onglet: 'promo:notes', cible: 'promotions/notes',
-      mots: 'bulletins notes moyennes ue semestre acquise compensée bonus pénalité assiduité absences abi neutralisée n vaq validation acquis mobilité import apogée pv export supprimer origine calculée importée écart incomplète redoublant sae entreprise alternants responsable alt',
+      mots: 'bulletins statistiques stats taux réussite admis ajournés nombre notes moyennes ue semestre acquise compensée bonus pénalité assiduité absences abi neutralisée n vaq validation acquis mobilité import apogée pv export supprimer origine calculée importée écart incomplète redoublant sae entreprise alternants responsable alt',
       html: () => `
         <p>Pour une sous-cohorte et un semestre : les notes de chaque matière, les moyennes d'UE du semestre et le bilan de l'année.
         C'est la grille de référence avant le jury. <b>FTP+ALT</b> affiche les deux sous-cohortes ensemble, par ordre alphabétique,
@@ -1579,6 +1579,17 @@ function _aidePromotions() {
         ${_aEx('une pénalité', `20 h d'absence injustifiée → (18 − 8) × 0,05 + (20 − 18) × 0,1 = <b>0,7 point</b> retiré de chaque UE du semestre.
             Un bonus noté 16/20 → (16 − 10) × 0,05 = <b>0,3 point</b> ajouté à chaque moyenne annuelle d'UE.`)}
         ${_aSiModif('promo:notes', `<p>Ces recalculs s'affichent tout de suite ; ${_aUi('💾 Enregistrer les notes')} les enregistre, et le serveur refait le calcul qui fait foi.</p>`)}
+        <h3>Statistiques</h3>
+        <p>Le bloc ${_aUi('📊 Statistiques')}, au-dessus de la grille (un clic sur son titre le replie ; le choix est retenu), donne :</p>
+        <ul>
+            <li>le nombre d'étudiants par <b>statut de l'année</b> — ADM, ADMJ, AJAC, AJ, RED, avec leur pourcentage — et la <b>moyenne générale</b>
+                (moyenne, minimum, maximum, nombre d'étudiants à 10 ou plus) ; en <b>FTP+ALT</b>, une ligne par sous-cohorte et une pour l'ensemble ;</li>
+            <li>pour chaque <b>UE du semestre</b> et chaque <b>UE de l'année</b> : moyenne, minimum – maximum, nombre d'UE acquises, compensées
+                (semestre seulement), non acquises, validées par acquis ou en mobilité (VAQ / MI).</li>
+        </ul>
+        <p>Les <b>abandons</b> survenus avant ou pendant l'année sont comptés à part et sortent des pourcentages. Les statuts viennent des notes
+        <b>enregistrées</b> ; moyennes et UE suivent la saisie en cours. Tant que l'un des deux semestres de l'année n'a aucune note,
+        un avertissement rappelle que les statuts sont <b>provisoires</b>.</p>
         <h3>Avant de tenir un jury</h3>
         <p>Le bandeau <b>moyennes incomplètes</b> signale les moyennes d'UE calculées alors qu'il manque des notes : elles sont <b>provisoires</b>, et
         les matières le plus souvent manquantes sont citées en premier. Un redoublant garde, UE par UE, la meilleure des deux moyennes (repère ↺) —

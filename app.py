@@ -15417,8 +15417,10 @@ def _semester_roster(pdb, pid, semester, formation=None, comp=None):
     correspondante (report auto + ajustements), sous-cohorte résolue pour
     l'année, filtre optionnel FTP/ALT. Renvoie (students, comp jury)."""
     year = (int(semester[1:]) + 1) // 2   # 1,1,2,2,3,3
+    # abandon_annee : les statistiques des Bulletins comptent à part qui est
+    # parti avant ou pendant l'année (cf. _suit_annee)
     students = [dict(r) for r in pdb.execute(
-        '''SELECT s.id, s.statut, s.formation, e.numero, e.nom, e.prenom
+        '''SELECT s.id, s.statut, s.abandon_annee, s.formation, e.numero, e.nom, e.prenom
            FROM promotion_students s %s WHERE s.promotion_id=?
            ORDER BY e.nom COLLATE NOCASE, e.prenom COLLATE NOCASE''' % _FICHE_JOIN, (pid,))]
     if comp is None:
