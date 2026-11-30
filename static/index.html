@@ -3190,7 +3190,14 @@
                     <input type="checkbox" id="course-mutualized" onchange="onMutualizedChange()">
                     Mutualisé (CM/TD communs FTP+ALT)
                 </label>
-                <span id="course-mut-sem-hint" style="display:none;font-size:.78rem;color:#6b21a8">— imposé : semestre mutualisé, matière commune à toute la promo</span>
+                <span id="course-mut-sem-hint" style="display:none;font-size:.78rem;color:#6b21a8"></span>
+            </div>
+            <!-- Semestre mutualisé : la même décision pour les autres sous-matières de la matière -->
+            <div id="course-mut-soeurs-row" style="display:none;margin:0 0 4px 22px">
+                <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:.82rem;color:#6b21a8">
+                    <input type="checkbox" id="course-mut-soeurs">
+                    <span id="course-mut-soeurs-lib"></span>
+                </label>
             </div>
             <div id="course-alt-ent-row" style="display:none;margin:2px 0 4px">
                 <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:600;font-size:.85rem;color:#9a3412"
@@ -16267,7 +16274,8 @@ function renderCourses() {
                 </td>`;
         const weeksCell = c.start_week && c.end_week ? c.start_week + ' → ' + c.end_week : '<span style="color:#9ca3af">—</span>';
         const badge = `<span class="badge badge-${(c.course_type||'ressource').toLowerCase().slice(0,3)}">${esc(c.course_type||'')}</span>`;
-        const codeCell = `<strong>${esc(c.code||'')}</strong>${c.mutualized ? ' <span class="badge badge-mut" style="font-size:.6rem">MUT</span>' : ''}`;
+        const codeCell = `<strong>${esc(c.code||'')}</strong>${c.mutualized ? ' <span class="badge badge-mut" style="font-size:.6rem">MUT</span>'
+            : c.demutualisee ? ' <span class="badge" style="font-size:.6rem;background:#f3e8ff;color:#6b21a8" title="Démutualisée : FTP et ALT séparés malgré le semestre mutualisé, chacun avec ses groupes">FTP / ALT</span>' : ''}`;
         if (!types.length) {
             if (!noCellFilter) return [];
             return [`<tr>
@@ -16573,7 +16581,7 @@ function _grpCount(prefix, tl) {
     const sem = (state.semesters || []).find(x => x.id === semId);
     if (!sem) return 1;
     return _pgMultiplier(sem.code, _grpFormationType(prefix, tl), tl.toUpperCase(),
-                         document.getElementById('course-tp-type').value) || 1;
+                         document.getElementById('course-tp-type').value, _courseDemut()) || 1;
 }
 
 // Libellés des groupes : gr.1, gr.2… et, pour des TP communs à la promo,
@@ -16691,7 +16699,10 @@ function buildTeacherSelects(selectedValues = {}, prefix = '') {
     });
 }
 
-function copyFormation(from, to) {
+// demut : la matière vient d'être démutualisée (semestre mutualisé) — la saisie unique
+// MUT vaut pour les deux faces ; les enseignants par groupe déjà propres à ALT (TP, PT)
+// sont gardés
+function copyFormation(from, to, demut) {
     const pF = from === 'ftp' ? '' : 'alt-';
     const pT = to   === 'ftp' ? '' : 'alt-';
     ['cm','td','tp','pt'].forEach(t => {
@@ -16703,9 +16714,12 @@ function copyFormation(from, to) {
         if (t !== 'td') document.getElementById(pT+t+'-spw').value = document.getElementById(pF+t+'-spw').value;
         document.getElementById(pT+t+'-room').value    = document.getElementById(pF+t+'-room').value;
         document.getElementById(pT+t+'-teacher').value = document.getElementById(pF+t+'-teacher').value;
-        _courseGroupTeachers[pT][t.toUpperCase()] = { ..._courseGroupTeachers[pF][t.toUpperCase()] };
+        const T = t.toUpperCase();
+        if (!(demut && (T === 'TP' || T === 'PT') && Object.keys(_courseGroupTeachers[pT][T] || {}).length))
+            _courseGroupTeachers[pT][T] = { ..._courseGroupTeachers[pF][T] };
     });
-    toast('Réglages ' + from.toUpperCase() + ' copiés vers ' + to.toUpperCase());
+    toast(demut ? 'Démutualisée : les heures communes sont recopiées sur FTP et ALT — ajustez chaque face, puis Enregistrer'
+                : 'Réglages ' + from.toUpperCase() + ' copiés vers ' + to.toUpperCase());
 }
 
 function switchCourseTab(tab, btn) {
@@ -16737,22 +16751,59 @@ function _courseSemMut() {
     const s = (state.semesters || []).find(x => x.id === semId);
     return !!(s && s.mutualized);
 }
-function _courseMutSingle() { return _courseSemMut() && !_courseAltEntreprise(); }
+// Onglet unique MUT : semestre mutualisé, matière mutualisée (case cochée : décochée,
+// elle est DÉMUTUALISÉE — FTP et ALT séparés, groupes de chaque face)
+function _courseMutSingle() {
+    return _courseSemMut() && !_courseAltEntreprise() && document.getElementById('course-mutualized').checked;
+}
+// Matière démutualisée dans un semestre mutualisé (choix en cours dans la fiche)
+function _courseDemut() {
+    return _courseSemMut() && !_courseAltEntreprise() && !document.getElementById('course-mutualized').checked;
+}
 
 // Écarts FTP / ALT relevés au chargement d'une matière dans l'onglet MUT (HTML)
 let _courseMutDiff = '';
+// Fiche : démutualisée à l'ouverture ? (l'option « autres sous-matières » n'apparaît
+// que si le choix change) ; mode MUT affiché juste avant (décocher dans un semestre
+// mutualisé recopie la saisie unique sur FTP et ALT) ; null pendant le chargement
+let _courseDemutInit = false, _courseSingleAvant = null;
+
+// Autres sous-matières de la matière en cours d'édition (même semestre, même code sans
+// lettre) dont l'état diffère du choix en cours : à démutualiser / remutualiser avec elle
+function _courseSoeursAChanger(demut) {
+    const id = parseInt(document.getElementById('course-id').value) || null;
+    const semId = parseInt(document.getElementById('course-semester').value) || null;
+    const code = document.getElementById('course-code').value || '';
+    const base = code.replace(/[a-z]$/, '');
+    if (!id || !semId || base === code) return [];
+    return (state.courses || []).filter(c => c.id !== id && c.semester_id === semId
+        && String(c.code || '').replace(/[a-z]$/, '') === base && !!c.demutualisee !== demut);
+}
 
 function onMutualizedChange() {
     // SAÉ en entreprise côté ALT : les alternants n'ont aucune heure, rien ne peut
     // donc être commun avec les FTP → mutualisation retirée, face ALT fermée.
     const altEnt = _courseAltEntreprise();
-    // Semestre mutualisé : matière forcément commune, onglet unique MUT
-    const single = _courseMutSingle();
     const mutCb = document.getElementById('course-mutualized');
     if (altEnt) mutCb.checked = false;
-    if (single) mutCb.checked = true;
-    mutCb.disabled = altEnt || single;
-    document.getElementById('course-mut-sem-hint').style.display = single ? '' : 'none';
+    // Semestre mutualisé : matière commune (onglet unique MUT), sauf si elle est
+    // démutualisée (case décochée) : onglets FTP / ALT, groupes de chaque face
+    const semMut = _courseSemMut() && !altEnt;
+    const single = _courseMutSingle();
+    mutCb.disabled = altEnt;
+    // Décochée dans un semestre mutualisé : la saisie unique vaut d'abord pour FTP et ALT
+    if (_courseSingleAvant === true && !single && semMut) copyFormation('ftp', 'alt', true);
+    if (_courseSingleAvant !== null) _courseSingleAvant = single;
+    const hint = document.getElementById('course-mut-sem-hint');
+    hint.style.display = semMut ? '' : 'none';
+    hint.textContent = single ? '— semestre mutualisé : matière commune à toute la promo (décochez pour la démutualiser)'
+        : '— DÉMUTUALISÉE : FTP et ALT séparés malgré le semestre mutualisé, chacun avec ses groupes (Promotions › Groupes)';
+    // Les autres sous-matières suivent ? (seulement si le choix change à l'ouverture)
+    const soeurs = (semMut && (!single) !== _courseDemutInit) ? _courseSoeursAChanger(!single) : [];
+    document.getElementById('course-mut-soeurs-row').style.display = soeurs.length ? '' : 'none';
+    if (!soeurs.length) document.getElementById('course-mut-soeurs').checked = false;
+    document.getElementById('course-mut-soeurs-lib').textContent = soeurs.length
+        ? `${single ? 'Remutualiser' : 'Démutualiser'} aussi ${soeurs.map(c => c.code).join(', ')} (autres sous-matières)` : '';
     document.getElementById('course-alt-ent-row').style.display =
         document.getElementById('course-type').value === 'SAE' ? '' : 'none';
     document.getElementById('course-alt-ent-note').style.display = altEnt ? '' : 'none';
@@ -16836,6 +16887,8 @@ function setAltPanelDisabled(off) {
 
 function onCourseSemesterChange() {
     const semId = parseInt(document.getElementById('course-semester').value) || null;
+    // Semestre mutualisé : la matière l'est d'office (décocher pour la démutualiser)
+    if (_courseSemMut() && !_courseAltEntreprise()) document.getElementById('course-mutualized').checked = true;
     // Mutualisation / TP communs et nb de groupes dépendent du semestre : réévaluer dans tous les cas
     onMutualizedChange();
     if (!semId) return;
@@ -16988,7 +17041,10 @@ async function openCourseModal(id = null) {
     document.getElementById('course-default-weeks').checked = false;
     document.getElementById('course-mutualized').checked = false;
     document.getElementById('course-alt-entreprise').checked = false;
+    document.getElementById('course-mut-soeurs').checked = false;
     _courseMutDiff = '';
+    _courseSingleAvant = null;      // chargement : rien à recopier
+    _courseDemutInit = false;
     resetGroupTeachers();
     // Reset FTP tab visible
     document.getElementById('course-hours-ftp').style.display = '';
@@ -17023,7 +17079,8 @@ async function openCourseModal(id = null) {
             // Une sous-matière encore mutualisée y est démutualisée (cf. onMutualizedChange) :
             // ses CM/TD communs, chargés ci-dessous dans le panneau FTP, y restent.
             document.getElementById('course-alt-entreprise').checked = !!c.alt_entreprise;
-            const isMut = !!c.mutualized;
+            // Semestre mutualisé : mutualisée sauf si elle a été démutualisée (fiche)
+            const isMut = _courseSemMut() ? !c.demutualisee : !!c.mutualized;
             document.getElementById('course-mutualized').checked = isMut;
             onMutualizedChange();
 
@@ -17116,6 +17173,10 @@ async function openCourseModal(id = null) {
         }
     }
     initAllHoursSteps();
+    // État à l'ouverture : décocher « Mutualisé » ensuite recopie la saisie MUT sur FTP et ALT
+    _courseDemutInit = _courseDemut();
+    _courseSingleAvant = _courseMutSingle();
+    onMutualizedChange();
     refreshGroupTeachers();
     openModal('modal-course');
 }
@@ -17160,7 +17221,12 @@ async function submitCourse(e) {
         start_week:    useDefault ? null : (parseInt(document.getElementById('course-start-week').value) || null),
         end_week:      useDefault ? null : (parseInt(document.getElementById('course-end-week').value) || null),
         mutualized:    isMut ? 1 : 0,
+        // semestre mutualisé : matière démutualisée (case décochée), et la même décision
+        // pour les autres sous-matières si demandé
+        demutualisee:  _courseDemut() ? 1 : 0,
     };
+    if (document.getElementById('course-mut-soeurs-row').style.display !== 'none'
+            && document.getElementById('course-mut-soeurs').checked) base.soeurs = 1;
     // Marqueur de la matière : envoyé pour une SAÉ seulement (une ressource n'y touche pas)
     if (base.course_type === 'SAE') base.alt_entreprise = altEnt ? 1 : 0;
     const btn = e.submitter || e.target.querySelector('button[type="submit"]');
@@ -18195,13 +18261,15 @@ function _ttOrder(tt) {
     return o === undefined ? 4 : o;
 }
 
-function _pgMultiplier(semCode, ft, tt, tpType) {
+function _pgMultiplier(semCode, ft, tt, tpType, demut) {
     const k = _ttKey(tt);
     if (k === 'CM') return 1;                       // CM : toujours 1 groupe
     // Semestre mutualisé : groupes « Promo » (ft=2) pour tout, SAUF les TP
-    // restés distincts FTP / ALT (tp_separate) → groupes de la face
+    // restés distincts FTP / ALT (tp_separate) → groupes de la face, et sauf une
+    // matière démutualisée (demut) : groupes de sa face
     let useFt = ft;
-    if ((state.mutSemesters||{})[semCode] && !(k === 'TP' && (state.tpSeparate||{})[semCode]))
+    if ((state.mutSemesters||{})[semCode] && !(k === 'TP' && (state.tpSeparate||{})[semCode])
+            && !(demut && (ft === 0 || ft === 1)))
         useFt = 2;
     const g = (state.semesterGroups||[]).find(p => p.semester_code === semCode && p.formation_type === useFt);
     if (!g) return 1;
@@ -18252,7 +18320,7 @@ function renderTeacherRepartition() {
     // session assurant les groupes restants. Une session partagée donne donc une
     // ligne par enseignant concerné, pondérée par SON nombre de groupes.
     const splitByTeacher = s => {
-        const mult = _pgMultiplier(s.semester_code, s.formation_type, s.teaching_type, s.tp_type) || 1;
+        const mult = _pgMultiplier(s.semester_code, s.formation_type, s.teaching_type, s.tp_type, s.demut) || 1;
         if (!s.group_teachers) return s.teacher_id ? [{ ...s, _groups: mult }] : [];
         const per = new Map();
         for (let g = 1; g <= mult; g++) {
@@ -18579,15 +18647,20 @@ function renderPromotionGroups(data) {
     const semCard = (sem) => {
         const isMut = !!(_semGroupsData.mutualized || {})[sem];
         const tpSep = (_semGroupsData.tp_separate || {})[sem] !== 0;   // défaut : distincts
+        // matières démutualisées du semestre mutualisé : groupes de chaque face (TD, TP, PT)
+        const demut = isMut ? ((_semGroupsData.demut || {})[sem] || []) : [];
         const dash = '<span style="color:#d1d5db">—</span>';
-        // Colonnes : non mutualisé → FTP / ALT ; mutualisé → Promo (+ FTP / ALT si TP distincts)
+        // Colonnes : non mutualisé → FTP / ALT ; mutualisé → Promo (+ FTP / ALT si TP
+        // distincts, ou pour les matières démutualisées)
         let cols;             // [ft, label]
         if (!isMut) cols = [[0, 'FTP'], [1, 'ALT']];
-        else if (tpSep) cols = [[2, 'Promo'], [0, 'FTP'], [1, 'ALT']];
+        else if (tpSep || demut.length) cols = [[2, tpSep ? 'Promo' : 'Promo (FTP + ALT)'], [0, 'FTP'], [1, 'ALT']];
         else cols = [[2, 'Promo (FTP + ALT)']];
-        // fts autorisés par ligne : TD/PT → Promo si mutualisé ; TP → faces si TP distincts
+        // fts autorisés par ligne : TD/PT → Promo si mutualisé ; TP → faces si TP distincts ;
+        // faces aussi pour tout type quand des matières sont démutualisées
         const rowFts = (isTp) => {
             if (!isMut) return [0, 1];
+            if (demut.length) return [2, 0, 1];
             if (!tpSep) return [2];
             return isTp ? [0, 1] : [2];
         };
@@ -18633,6 +18706,9 @@ function renderPromotionGroups(data) {
                     ${row('PT', 'pt_groups', false, 'Projet tutoré')}
                 </tbody>
             </table>
+            ${demut.length ? `<p style="margin:8px 0 0;font-size:.78rem;color:#6b21a8;max-width:340px">
+                Colonnes FTP / ALT : groupes des matières <b>démutualisées</b> (${demut.map(esc).join(', ')}),
+                qui ont leurs séances FTP et ALT séparées malgré le semestre mutualisé.</p>` : ''}
         </div>`;
     };
 

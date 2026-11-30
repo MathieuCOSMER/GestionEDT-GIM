@@ -189,12 +189,13 @@ def _par_groupe(tt):
     return tt.startswith('TP') or tt == 'TD'
 
 
-def _nb_groupes(sg, mut, tpsep, sem, ft, tt, tp_type):
-    """Nombre de groupes d'une séance — même règle que app._group_multiplier."""
+def _nb_groupes(sg, mut, tpsep, sem, ft, tt, tp_type, demut=False):
+    """Nombre de groupes d'une séance — même règle que app._group_multiplier (une matière
+    démutualisée dans un semestre mutualisé, `demut`, garde les groupes de sa face)."""
     tt = _norm_type(tt)
     if tt == 'CM':
         return 1
-    if sem in mut and not (tt.startswith('TP') and sem in tpsep):
+    if sem in mut and not (tt.startswith('TP') and sem in tpsep) and not (demut and ft in (0, 1)):
         ft = 2
     groupes = sg.get((sem, ft))
     if not groupes:
@@ -405,6 +406,11 @@ class Donnees:
                     'PT': r.get('pt_groups'),
                     'ALT': r.get('alt_groups') if r.get('alt_groups') is not None else 1}
         self.mut, self.tpsep = set(), set()
+        # matières démutualisées dans un semestre mutualisé (courses.demutualisee) : groupes de leur face
+        try:
+            self.demut = {r['id'] for r in _rows(db, 'SELECT id FROM courses WHERE COALESCE(demutualisee, 0) = 1')}
+        except Exception:                # base d'avant la colonne
+            self.demut = set()
         for r in _rows(db, 'SELECT * FROM semesters'):
             if r.get('mutualized'):
                 self.mut.add(r['code'])
@@ -636,7 +642,7 @@ def evenements_semaine(db, don, semaine, avert, hors_calcul=False):
         if tt in TYPES_HORS_CALCUL and not hors_calcul:
             continue
         ft = r['formation_type'] if r['formation_type'] is not None else 0
-        n = _nb_groupes(don.sg, don.mut, don.tpsep, r['sem'], ft, tt, r['tp_type'])
+        n = _nb_groupes(don.sg, don.mut, don.tpsep, r['sem'], ft, tt, r['tp_type'], r['course_id'] in don.demut)
         gi = int(r['group_index'] or 1)
         if _par_groupe(tt):
             if gi > n:
@@ -704,7 +710,7 @@ def catalogue_seances(db, don):
         if not tt:
             continue
         ft = r['formation_type'] if r['formation_type'] is not None else 0
-        n = _nb_groupes(don.sg, don.mut, don.tpsep, r['sem'], ft, tt, r['tp_type'])
+        n = _nb_groupes(don.sg, don.mut, don.tpsep, r['sem'], ft, tt, r['tp_type'], r['course_id'] in don.demut)
         lon = max(1, round(float(r['slot_duration'] or 1.5) * 60 / reg.pas))
         for g in range(1, n + 1):
             ens = don.gt.get(r['sid'], {}).get(g, r['teacher_id'])
@@ -804,7 +810,7 @@ def publics_creneaux(db, creneaux, don=None):
     à TP communs n'est que FTP ou qu'ALT selon son groupe). Sert à la vue Planning."""
     don = don or Donnees(db, lire_reglages({}))
     info = {r['sid']: r for r in _rows(db, '''
-        SELECT cs.id AS sid, cs.teaching_type, cs.formation_type, c.tp_type, s.code AS sem, s.year_group
+        SELECT cs.id AS sid, cs.course_id, cs.teaching_type, cs.formation_type, c.tp_type, s.code AS sem, s.year_group
         FROM course_sessions cs JOIN courses c ON c.id = cs.course_id JOIN semesters s ON s.id = c.semester_id''')}
     for c in creneaux:
         r = info.get(c.get('course_session_id'))
@@ -814,7 +820,7 @@ def publics_creneaux(db, creneaux, don=None):
         tt = _norm_type(r['teaching_type'])
         ft = r['formation_type'] if r['formation_type'] is not None else 0
         g = int(c.get('group_index') or 1)
-        n = max(_nb_groupes(don.sg, don.mut, don.tpsep, r['sem'], ft, tt, r['tp_type']), g)
+        n = max(_nb_groupes(don.sg, don.mut, don.tpsep, r['sem'], ft, tt, r['tp_type'], r['course_id'] in don.demut), g)
         c['publics'] = sorted({(a, f) for a, f, _, _ in don.public(r['year_group'], ft, g, n, r['sem'], tt)})
     return creneaux
 

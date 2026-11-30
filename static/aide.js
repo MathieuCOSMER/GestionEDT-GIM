@@ -1137,12 +1137,19 @@ function _aideService() {
             <li><b>Code</b>, <b>intitulé</b>, <b>type</b> (Ressource ou SAÉ), <b>type de TP</b> (TP12 = groupes de 12, TP8 = groupes de 8 : il fixe le nombre de groupes de TP) ;</li>
             <li><b>Semestre</b>, semaines de <b>début</b> et de <b>fin</b> — ou la case « dates par défaut du semestre », qui suit le calendrier ;</li>
             <li><b>Mutualisé</b> : CM et TD communs à FTP et ALT ; seuls TP et PT restent propres à chaque face ;</li>
-            <li>Dans un <b>semestre mutualisé</b> (${_aOng('Promotions › Groupes')}), toute matière est commune à la promo : la mutualisation
-                est imposée et les onglets FTP / ALT laissent place à un onglet unique <b>MUT</b>. CM et TD y sont communs (TP aussi
-                s'ils sont communs à la promo) ; les TP distincts par face et les PT sont enregistrés à l'identique pour FTP et ALT,
-                chaque face gardant ses groupes (${_aUi('👥')} les présente tous). À l'ouverture, un bandeau signale ce que
+            <li>Dans un <b>semestre mutualisé</b> (${_aOng('Promotions › Groupes')}), une matière est d'office commune à la promo :
+                « Mutualisé » est coché et les onglets FTP / ALT laissent place à un onglet unique <b>MUT</b>. CM et TD y sont communs
+                (TP aussi s'ils sont communs à la promo) ; les TP distincts par face et les PT sont enregistrés à l'identique pour FTP et
+                ALT, chaque face gardant ses groupes (${_aUi('👥')} les présente tous). À l'ouverture, un bandeau signale ce que
                 l'enregistrement va aligner (heures FTP et ALT différentes, heures encore saisies par face). Exception : une SAÉ
                 réalisée en entreprise par les alternants reste FTP seule ;</li>
+            <li><b>Démutualiser</b> une matière d'un semestre mutualisé : <b>décochez « Mutualisé »</b>. Les onglets FTP / ALT reviennent,
+                la saisie commune est recopiée sur les deux faces (à ajuster), et à l'enregistrement la matière a ses séances FTP et ALT
+                séparées — chacune avec les groupes de <b>sa face</b>, à régler dans ${_aOng('Promotions › Groupes')} (colonnes FTP / ALT
+                du semestre). La liste des matières la marque <span class="badge" style="font-size:.6rem;background:#f3e8ff;color:#6b21a8">FTP / ALT</span>.
+                Pour une matière à sous-matières, la case « Démutualiser aussi … » fait de même pour les autres ; recocher
+                « Mutualisé » la remutualise. Le passage du semestre en mutualisé ou en TP communs ne touche pas une matière
+                démutualisée ;</li>
             <li>Pour une SAÉ, ${_aUi('🏭 ALT : SAÉ réalisée en entreprise')} : les alternants la font dans leur entreprise. Aucune heure côté ALT
                 (la face ALT est vidée et la mutualisation retirée) ; leurs notes sont saisies par le responsable ALT (ou l'administration),
                 dans la ${_aLien('promo-saisie', 'Saisie Notes')} ou directement dans les ${_aLien('promo-bulletins', 'Bulletins')}.
@@ -1439,7 +1446,9 @@ function _aidePromotions() {
         (le CM compte toujours 1). Ce réglage alimente le ${_aLien('bilan', 'Bilan Global')} (heures × groupes) et la répartition.${
         _aSiModif('promo:groupes', ` ${_aUi('Enregistrer')} après modification.`)}</p>
         <ul>
-            <li><b>Mutualisé</b> : FTP et ALT suivent le semestre ensemble ; toutes ses matières passent en MUT et les groupes se définissent pour la promotion entière.</li>
+            <li><b>Mutualisé</b> : FTP et ALT suivent le semestre ensemble ; toutes ses matières passent en MUT et les groupes se définissent pour la promotion entière.
+                Une matière <b>démutualisée</b> dans sa fiche (${_aOng('Service › Matières')}) garde ses séances FTP et ALT : le semestre
+                affiche alors aussi des colonnes FTP / ALT pour TD et PT, les groupes de ces matières.</li>
             <li><b>TP distincts</b> (semestre mutualisé) : les TP gardent des lignes FTP et ALT séparées ; décoché, une seule ligne de TP commune à la promo.</li>
             <li><b>Apprentis</b> : dans des TP communs, le nombre de groupes d'alternants — ils occupent toujours les <b>derniers</b> groupes.</li>
         </ul>
