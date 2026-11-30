@@ -230,7 +230,9 @@
         .pl-cours.pl-aut { background: repeating-linear-gradient(45deg, #f8fafc 0 5px, #eef2f6 5px 10px);
                            border: 1px dashed #94a3b8; border-left: 4px solid #94a3b8; color: #475569; }
         .pl-cours.pl-inc .pl-grp { color: #b45309; }
-        .pl-cours .pl-memo { font-style: italic; color: #7c2d12; }   /* mémo d'Hyperplanning (« DS MECA 3 ») */
+        .pl-cours .pl-memo { font-style: italic; font-weight: 600; color: #9a3412; }   /* mémo d'Hyperplanning (« DS MECA 3 ») */
+        .pl-def-memo { margin: 4px 0 2px; padding: 3px 8px; background: #fff7ed; border-left: 3px solid #f97316;
+            border-radius: 3px; color: #9a3412; font-style: italic; }
         .pl-cours.pl-aut .pl-grp { color: #475569; }
         .pl-q { display: inline-block; min-width: 13px; text-align: center; font-size: .66rem; font-weight: 800; color: #fff;
                 background: #f59e0b; border-radius: 999px; line-height: 1.35; }
@@ -21293,7 +21295,7 @@ function _plBlocHors(x, o) {
         + `left:calc(${x.voie * larg}% + 1px);width:calc(${larg}% - 2px)">
         <div>${inc ? '<span class="pl-q">?</span> ' : ''}<b>${esc(h.code ? h.code + ' ' + h.matiere : h.matiere)}</b></div>
         ${choix.length ? `<div class="pl-memo">${esc(choix.join(' ou '))} ?</div>` : ''}
-        ${h.memo ? `<div class="pl-memo">${esc(h.memo)}</div>` : ''}
+        ${h.memo ? `<div class="pl-memo">📝 ${esc(h.memo)}</div>` : ''}
         ${o.tous ? `<div class="pl-c4">${esc(promo)}</div>` : ''}
         <div class="pl-grp">${esc([h.type_hp, _plGroupesHp(h)].filter(Boolean).join(' · '))}</div>
         <div class="pl-c3">${esc(ens || '—')}</div>
@@ -21328,7 +21330,7 @@ function _plBloc(x, o = {}) {
         + `style="--pl-t:${_plTeinte(s.course_code)};top:${(x.d - _PL_DEBUT) / 30 * H}px;`
         + `height:${(x.f - x.d) / 30 * H - 1}px;left:calc(${x.voie * larg}% + 1px);width:calc(${larg}% - 2px)">
         <div>${repere}<b>${esc(s.course_code || '')}</b></div>
-        ${s.hp && s.hp.memo ? `<div class="pl-memo">${esc(s.hp.memo)}</div>` : ''}
+        ${s.hp && s.hp.memo ? `<div class="pl-memo">📝 ${esc(s.hp.memo)}</div>` : ''}
         ${o.tous ? `<div class="pl-c4">${esc(plPromoLib(s))}</div>` : ''}
         ${s.course_name ? `<div class="pl-c2">${esc(s.course_name)}</div>` : ''}
         <div class="pl-grp">${esc(groupe)}</div>
@@ -21424,14 +21426,13 @@ function _plRendreFiltres() {
     const nAut = (_pl.hors || []).length - nInc;
     document.getElementById('pl-f-types').innerHTML = _PL_TYPES.map(t => `<button type="button"
         class="pl-promo-btn${f.types.has(t) ? ' on' : ''}" onclick="plType('${t}')" title="${t} : afficher / masquer">${t}</button>`).join('')
-        + `<button type="button" class="pl-promo-btn inc${f.types.has('INC') ? ' on' : ''}" onclick="plType('INC')"
-            title="Cours GIM d'Hyperplanning qu'aucune séance de l'appli ne reprend, à définir d'un clic droit : afficher / masquer"
+        + `<button type="button" class="pl-promo-btn inc${_plSeulsInc() ? ' on' : ''}" onclick="plSeulsIncertains()"
+            title="${_plSeulsInc() ? 'Réafficher tous les cours'
+                : 'N\'afficher que les cours GIM d\'Hyperplanning qu\'aucune séance de l\'appli ne reprend, à définir d\'un clic droit'}"
             ><span class="pl-q">?</span> À définir${nInc ? ` (${nInc})` : ''}</button>`
         + `<button type="button" class="pl-promo-btn aut${f.types.has('AUT') ? ' on' : ''}" onclick="plType('AUT')"
             title="Cours GIM d'Hyperplanning qui ne sont pas des cours de la maquette (aide à la réussite, réunion, réservation…) : afficher / masquer"
-            >Autres${nAut ? ` (${nAut})` : ''}</button>`
-        + (nInc ? `<button type="button" class="pl-promo-btn" onclick="plSeulsIncertains()"
-            title="Ne montrer que les cours à définir de la semaine">seuls les ?</button>` : '');
+            >Autres${nAut ? ` (${nAut})` : ''}</button>`;
     const remplir = (id, vide, paires, val) => {
         const el = document.getElementById(id);
         const vus = new Map(paires);
@@ -21488,9 +21489,12 @@ function plFiltresRaz() {
     _plRendre();
 }
 
-// Les seuls cours à définir de la semaine (« Tout afficher » rend les autres)
+// Bouton « À définir » : n'affiche que les cours à définir de la semaine ; un second clic
+// réaffiche tous les types (les autres filtres restent)
+function _plSeulsInc() { const t = _pl.f.types; return t.size === 1 && t.has('INC'); }
+
 function plSeulsIncertains() {
-    _pl.f.types = new Set(['INC']);
+    _pl.f.types = _plSeulsInc() ? new Set(_PL_TYPES_TOUS) : new Set(['INC']);
     _plRendre();
 }
 
@@ -21687,7 +21691,8 @@ async function plDefinir(ev, id) {
     if (!adminPower('svc:planning')) return false;
     try {
         const d = await api(`/planning/hp/definir/${id}` + svcQ());
-        _plDef = { id, d, choix: new Set((d.cours.seances || []).map(([s, g]) => s + '|' + g)) };
+        // tout : toutes les séances de l'année proposées, même quand le code matière les restreint
+        _plDef = { id, d, tout: false, choix: new Set((d.cours.seances || []).map(([s, g]) => s + '|' + g)) };
         _plDefOuvrir();
     } catch (e) {
         toast('Erreur : ' + e.message, 'error');
@@ -21712,7 +21717,7 @@ function _plDefOuvrir() {
             dit laquelle (dans Hyperplanning, un mémo « TMF.a : … » ou au nom de la sous-matière la donne aux prochains imports)`
         : '<span class="pl-q">?</span> Aucune séance de l\'appli ne le reprend : à définir';
     document.getElementById('pl-def-info').innerHTML = `<b>${esc(c.code ? c.code + ' ' + c.matiere : c.matiere)}</b>${c.type_hp ? ' · ' + esc(c.type_hp) : ''}
-        · ${esc(groupes)}${c.memo ? ` · mémo <i>« ${esc(c.memo)} »</i>` : ''}<br>S${c.semaine} ${_EDTG_JOURS[c.jour] || ''}${dates ? ' ' + _plJJMM(dates[c.jour]) : ''}
+        · ${esc(groupes)}${c.memo ? `<div class="pl-def-memo">📝 Mémo d'Hyperplanning : <b>« ${esc(c.memo)} »</b></div>` : '<br>'}S${c.semaine} ${_EDTG_JOURS[c.jour] || ''}${dates ? ' ' + _plJJMM(dates[c.jour]) : ''}
         ${esc(c.debut)}–${esc(c.fin)} · ${esc(c.enseignants.map(t => t.name).join(', ') || 'sans enseignant')}${
         c.salle ? ' · ' + esc(c.salle) : ''}<br><span class="edtg-note">${actuel}${d.regle ? ` — votre définition, pour ${
             d.regle.portee === 'cours' ? 'ce cours seulement' : 'tous les cours semblables'}` : ''}</span>`;
@@ -21738,11 +21743,42 @@ function _plDefOuvrir() {
     openModal('modal-pl-def');
 }
 
+// Séances qui correspondent à ce qu'Hyperplanning dit du cours, quand son code matière est
+// lu : celles de cette matière (sous-matières comprises), puis, si des séances les ont, celles
+// de son type, de son groupe (TD_2, TP12_3) et de sa promotion (FTP / ALT) — proposées
+// seules. null : rien à restreindre
+// (pas de code, ou aucune séance de cette matière dans l'appli).
+function _plDefCorrespondantes(d) {
+    const c = d.cours;
+    if (!c.code) return null;
+    let l = d.seances.filter(s => s.meme_matiere);
+    if (!l.length) return null;
+    const crit = [c.code];
+    const groupes = [...new Set((c.unites || []).map(u => u[1]).filter(Boolean))];
+    const promos = [...new Set((c.unites || []).map(u => u[0]).filter(Boolean))];
+    // le groupe avant la promotion : en 3e année, TP12_2 est le groupe des apprentis (TP12_ALT)
+    for (const [k, lib] of [['meme_type', c.type_hp], ['meme_groupe', groupes.join(', ')], ['public', promos.join(', ')]]) {
+        const r = l.filter(s => s[k]);
+        if (r.length) { l = r; crit.push(lib); }
+    }
+    return { liste: new Set(l), crit };
+}
+
+function plDefTout(tout) {
+    _plDef.tout = tout;
+    plDefListe();
+    return false;
+}
+
 // Séances proposées : celles des enseignants du cours d'abord ; dans chaque bloc, celles
 // de sa promotion (FTP / ALT), les sous-matières à choisir, la matière de son code (R1.05),
-// son type, son groupe (TD_2), au nom ressemblant ; en gris, celles d'une autre face
+// son type, son groupe (TD_2), au nom ressemblant ; en gris, celles d'une autre face.
+// Code matière lu : seulement les séances correspondantes (et celles déjà cochées), sauf
+// « voir toutes les séances ».
 function plDefListe() {
     const d = _plDef.d, q = _plNorm(document.getElementById('pl-def-q').value.trim());
+    const corr = _plDefCorrespondantes(d), seules = corr && !_plDef.tout;
+    const vue = seules ? d.seances.filter(s => corr.liste.has(s) || _plDef.choix.has(s.sid + '|' + s.g)) : d.seances;
     const tri = (a, b) => (b.public - a.public) || (b.vise - a.vise) || (b.meme_matiere - a.meme_matiere)
         || (b.meme_type - a.meme_type) || (b.meme_groupe - a.meme_groupe) || (b.score - a.score)
         || a.code.localeCompare(b.code, 'fr', { numeric: true }) || a.lib.localeCompare(b.lib, 'fr', { numeric: true });
@@ -21756,17 +21792,23 @@ function plDefListe() {
             esc(s.lib)} — ${esc(s.nom)} <span class="edtg-note">· ${esc(s.semestre || '')}
             · ${_PL_FACES[s.formation] || ''} · ${_plDuree(s.duree)} · ${esc(s.enseignant || 'sans enseignant')}</span></span></label>`;
     };
-    const siens = d.seances.filter(s => s.sien && garde(s)).sort(tri);
-    const autres = d.seances.filter(s => !s.sien && garde(s)).sort(tri);
+    const siens = vue.filter(s => s.sien && garde(s)).sort(tri);
+    const autres = vue.filter(s => !s.sien && garde(s)).sort(tri);
     const annees = [...new Set(d.seances.map(s => s.annee))].sort().map(a => a + 'A').join(', ');
     const MAX = 250;
-    document.getElementById('pl-def-liste').innerHTML = (siens.length || autres.length)
+    // bandeau : ce qui restreint la liste, et de quoi l'élargir (ou la restreindre à nouveau)
+    const tete = !corr ? ''
+        : seules ? `<div class="t">Séances correspondantes : ${esc(corr.crit.filter(Boolean).join(' · '))} —
+            <a href="#" onclick="return plDefTout(true)">voir toutes les séances</a></div>`
+        : `<div class="t"><a href="#" onclick="return plDefTout(false)">Ne proposer que les séances correspondantes</a>
+            (${esc(corr.crit.filter(Boolean).join(' · '))})</div>`;
+    document.getElementById('pl-def-liste').innerHTML = tete + ((siens.length || autres.length)
         ? (siens.length ? `<div class="t">Séances de ${esc(d.cours.enseignants.map(t => t.name).join(', '))}</div>`
             + siens.slice(0, MAX).map(ligne).join('') : '')
           + (autres.length ? `<div class="t">Autres séances${annees ? ' (' + annees + ')' : ''}${
             autres.length > MAX ? ` — ${MAX} premières sur ${autres.length}, précisez la recherche` : ''}</div>`
             + autres.slice(0, MAX).map(ligne).join('') : '')
-        : '<div class="edtg-note" style="padding:6px 8px">Aucune séance avec ce texte.</div>';
+        : '<div class="edtg-note" style="padding:6px 8px">Aucune séance avec ce texte.</div>');
     _plDefSel();
 }
 

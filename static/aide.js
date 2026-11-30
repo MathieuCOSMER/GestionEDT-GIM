@@ -1078,13 +1078,16 @@ function _aideService() {
         de leur promotion : en orange pointillé avec <span class="pl-q">?</span> ceux qui sont <b>à définir</b> (« Matière à préciser »,
         nom que la maquette ne connaît pas…), hachurés en gris les <b>autres</b> (aide à la réussite, réunion, réservation de salle,
         conférence, forum, rentrée : d'office). Une pastille orange marque dans la barre les semaines qui en ont ; ${_aUi('Voir ▶')},
-        dans le bandeau, va à la suivante. Les boutons ${_aUi('? À définir')} et ${_aUi('Autres')} du filtre ${_aUi('Type')} les
-        montrent ou les masquent, ${_aUi('seuls les ?')} ne garde qu'eux.</p>
+        dans le bandeau, va à la suivante. Dans le filtre ${_aUi('Type')}, ${_aUi('? À définir')} n'affiche <b>que</b> les cours à
+        définir (un second clic réaffiche tout) ; ${_aUi('Autres')} montre ou masque les autres.</p>
         <p>Un <b>clic droit</b> (ou un clic) sur l'un d'eux ouvre ${_aUi('Définir ce cours d\'Hyperplanning')} :</p>
         <ul>
             <li>${_aUi('Une matière de la maquette')} : cochez la séance qu'il fait (plusieurs pour un cours qui réunit des groupes) ;
             la liste propose d'abord les séances de ses enseignants, celles de sa promotion (FTP / ALT) et de son type en tête, et se
-            filtre par code, nom, groupe ou enseignant. Le cours entre dans l'EDT à sa place Hyperplanning, figé 📌 ou libre ;</li>
+            filtre par code, nom, groupe ou enseignant. Quand l'export donne le <b>code de la matière</b>, elle ne propose que les
+            séances <b>correspondantes</b> : cette matière (ses sous-matières comprises), puis son type, son groupe (TD_2, TP12_3)
+            et sa promotion, chaque fois qu'une séance les a ; ${_aUi('voir toutes les séances')} élargit la liste. Le cours entre
+            dans l'EDT à sa place Hyperplanning, figé 📌 ou libre ;</li>
             <li>${_aUi('Autre')} : pas un cours de la maquette ; il reste affiché et bloque ses enseignants ;</li>
             <li>${_aUi('À définir')} (quand une définition existe) : la retire ;</li>
             <li>pour <b>ce cours seulement</b>, ou pour <b>tous les cours semblables</b> de l'année (même matière, type, groupes et
@@ -1093,8 +1096,8 @@ function _aideService() {
             <li>pour une <b>sous-matière à choisir</b>, la fenêtre nomme les sous-matières possibles (marquées
             <span class="pl-q">?</span>) et les met en tête de liste, celles du groupe du cours d'abord.</li>
         </ul>
-        <p>Le <b>mémo</b> d'un cours dans Hyperplanning (« DS MECA 3 », « Oral info 3 ») est repris : il s'affiche en italique
-        dans le cours et au survol. Un cours <b>« Aide à la réussite »</b> dont le mémo commence par <b>DS</b> est le DS de la
+        <p>Le <b>mémo</b> d'un cours dans Hyperplanning (« DS MECA 3 », « Oral info 3 ») est repris : il s'affiche (📝, en
+        italique) dans le cours, au survol et en tête de la fenêtre du clic droit. Un cours <b>« Aide à la réussite »</b> dont le mémo commence par <b>DS</b> est le DS de la
         matière qu'il nomme (code « R1.05 », « SAé 1-02 », ou nom et numéro de semestre : « MECA 3 », « TMF3 », « Autom 3 ») :
         il va à la <b>ligne DS</b> de cette matière dans la ${_aLien('rep-annuelle', 'Répartition Calendaire')}, créée à l'import si
         elle manque (sans heures : la Comparaison montre l'écart). Un mémo que l'appli ne relie à aucune matière (« DS », « DS MM5 »)

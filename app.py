@@ -5480,6 +5480,20 @@ def _ical_types_deduits(groupe):
     return None
 
 
+def _ical_groupe_accepte(grp, e):
+    """La séance `e` (événement du solveur) peut-elle être celle du groupe d'Hyperplanning
+    `grp` (en capitales, sans espaces) ? FTP : pas une séance de la face ALT ; « …ALT »
+    (TP12_ALT, le groupe des apprentis) : la face ALT, ou le dernier groupe d'une séance
+    MUT ; numéroté (TD_2, TP12_2, GP1) : ce numéro de groupe, hors face ALT — en 3e
+    année, TP12_2 est ainsi le « TP12_ALT » de l'appli (dernier groupe d'un TP MUT)."""
+    if grp == 'FTP':
+        return e.formation != 1
+    if 'ALT' in grp:
+        return e.formation == 1 or (e.formation == 2 and e.groupe == e.nb_groupes and e.nb_groupes > 1)
+    n = re.search(r'(\d+)$', grp)
+    return not n or (e.formation != 1 and e.groupe == int(n.group(1)))
+
+
 def _ical_rapprocher(u, cands, pas, noms_cours, remplis=frozenset(), sous_mat=None):
     """Séance de l'appli (événement du solveur) qui correspond à une unité d'un cours
     GIM d'Hyperplanning, parmi les séances de son enseignant (toutes celles de l'année :
@@ -5530,16 +5544,8 @@ def _ical_rapprocher(u, cands, pas, noms_cours, remplis=frozenset(), sous_mat=No
         if sans_type and not grp and e.nb_groupes > 1:
             continue                    # toute la promotion, sans type : pas une séance d'un groupe
         if grp:
-            if grp == 'FTP':
-                if e.formation == 1:
-                    continue
-            elif 'ALT' in grp:
-                if not (e.formation == 1 or (e.formation == 2 and e.groupe == e.nb_groupes and e.nb_groupes > 1)):
-                    continue
-            else:
-                n = re.search(r'(\d+)$', grp)
-                if n and (e.formation == 1 or e.groupe != int(n.group(1))):
-                    continue
+            if not _ical_groupe_accepte(grp, e):
+                continue
         elif e.nb_groupes > 1 and e.type.startswith('TP'):
             continue                    # TP par groupe : un cours sans groupe n'en est pas un
         out.append(e)
@@ -6244,16 +6250,17 @@ def planning_hp_definir_lire(bid):
     type_hp = _ICAL_TYPES.get(hp_pdf.cle_nom(r['type_hp']))
     code_mat = r['code_matiere'] or ''
     choix = _hp_choix_liste(r['choix'])
-    groupes_hp = {_ical_norm(g) for _, g in unites if g}
+    groupes_hp = [str(g).upper().replace(' ', '') for _, g in unites if g]
     # sien : séance d'un enseignant du cours ; public : elle s'adresse à sa promotion
     # (FTP / ALT) ; meme_type : CM, TD, TP, PT comme dans Hyperplanning ; score : nom
     # ressemblant ; meme_matiere : la matière que donne le code de l'export (R1.05) ;
-    # vise : une des sous-matières entre lesquelles choisir ; meme_groupe : le groupe
-    # d'Hyperplanning (TD_2, TP12_3)
+    # vise : une des sous-matières entre lesquelles choisir ; meme_groupe : celle du groupe
+    # d'Hyperplanning comme l'entend l'import (TD_2 -> groupe 2 : TD_2, PT_2… ; cf.
+    # _ical_groupe_accepte)
     seances = [{'sid': e.session_id, 'g': e.groupe, 'code': e.code, 'nom': noms_cours.get(e.course_id, ''),
                 'meme_matiere': bool(code_mat) and _mat_base_key(e.code) == _mat_base_key(code_mat),
                 'vise': e.code in choix,
-                'meme_groupe': _ical_norm(_lib_groupe(e, tp_types.get(e.course_id))) in groupes_hp,
+                'meme_groupe': any(_ical_groupe_accepte(g, e) for g in groupes_hp),
                 'lib': _lib_groupe(e, tp_types.get(e.course_id)), 'type': e.type, 'semestre': e.semestre,
                 'annee': e.annee, 'formation': e.formation, 'duree': e.lon * don.reg.pas,
                 'enseignant_id': e.enseignant, 'enseignant': noms.get(e.enseignant) if e.enseignant else None,
