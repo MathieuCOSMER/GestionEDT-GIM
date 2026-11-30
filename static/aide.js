@@ -1605,7 +1605,7 @@ function _aidePromotions() {
 
     { id: 'promo-jury', rub: R, titre: 'Jury', chemin: 'Promotions › Jury',
       onglet: 'promo:jury', cible: 'promotions/jury',
-      mots: 'jury décision adm admj ajac aj red cmp ue validée compensée passage redoublant ajourné ue terminale gim moyenne générale',
+      mots: 'jury statistiques stats taux réussite admis ajournés nombre décision adm admj ajac aj red cmp ue validée compensée passage redoublant ajourné ue terminale gim moyenne générale',
       html: () => `
         <p>Pour une sous-cohorte (ou <b>FTP+ALT</b> : les deux, par ordre alphabétique, avec une colonne FTP / ALT) et une année :
         chaque UE avec ses deux moyennes de semestre, sa <b>moyenne annuelle</b> et son <b>code</b>,
@@ -1632,6 +1632,12 @@ function _aidePromotions() {
             <li>UE1, UE2, UE4 et UE5 validées, UE3 à 8,7 : 4 UE validées, la terminale comprise → ${_aDec('AJAC')}.</li>
             <li>UE1 à UE4 validées, UE5 à 9,2 : 4 UE validées mais la terminale ne l'est pas → ${_aDec('AJ')}.
                 Si le jury pose ${_aUe('ADMJ')} sur UE5, toutes les UE sont validées → ${_aDec('ADMJ')}.</li></ul>`)}
+        <h3>Statistiques</h3>
+        <p>Le bloc ${_aUi('📊 Statistiques')}, au-dessus de la grille, reprend celui des ${_aLien('promo-bulletins', 'Bulletins')} pour l'année entière :
+        nombre et pourcentage de chaque décision (une ligne par sous-cohorte en FTP+ALT), moyenne générale, et pour chaque UE
+        les résultats des deux semestres (acquises, compensées, non acquises, VAQ / MI) puis les <b>codes d'UE</b> de l'année
+        (ADM, ADMJ, CMP, AJ). Les abandons sont comptés à part. Un ADMJ ou un RED choisi dans la grille s'y reflète aussitôt ;
+        la décision d'année qu'un ADMJ peut changer se recalcule à l'enregistrement.</p>
         <h3>Ce que la décision entraîne</h3>
         <p>Un ${_aDec('AJ')} ou un ${_aDec('RED')} ne passe pas dans l'année suivante de la cohorte (l'${_aLien('promo-effectifs', 'effectif')} se recalcule).
         Pour un redoublant, la suite se décide dans le ${_aLien('promo-devenir', 'Devenir')} : réinscription dans la promotion suivante, ou départ.</p>

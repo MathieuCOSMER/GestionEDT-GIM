@@ -15278,8 +15278,9 @@ def _jury_payload(pdb, pid, year, formation=None):
     year_avgs, ue_by_year = comp['year_avgs'], comp['ue_by_year']
     ue_codes, decisions = comp['ue_codes'], comp['decisions']
     names_by_num = {v: k for k, v in nums.items()}
+    # abandon_annee : abandons comptés à part dans les statistiques du Jury
     students = [dict(r) for r in pdb.execute(
-        '''SELECT s.id, s.statut, s.formation, e.numero, e.nom, e.prenom
+        '''SELECT s.id, s.statut, s.abandon_annee, s.formation, e.numero, e.nom, e.prenom
            FROM promotion_students s %s WHERE s.promotion_id=?
            ORDER BY e.nom COLLATE NOCASE, e.prenom COLLATE NOCASE''' % _FICHE_JOIN, (pid,))]
     roster = _year_rosters(pdb, pid, comp).get(year, set())
@@ -15317,7 +15318,15 @@ def _jury_payload(pdb, pid, year, formation=None):
         rows[sid] = {'ues': per_ue, 'gim': gim, 'decision': dec,
                      'red_eligible': dec in ('AJ', 'RED')}
     mob = _mobility_map(pdb, pid)
-    return {'year': year, 'semesters': [s_odd, s_even],
+    # UE validées par acquis : {sid: {semestre: [n° d'UE]}} — sans moyenne ce
+    # semestre, les statistiques du Jury les comptent à part (VAQ / MI)
+    vaq = {}
+    for sm in (s_odd, s_even):
+        for _sid, noms in _ue_vaq_map(pdb, pid, sm).items():
+            ns = sorted(nums[nm] for nm in noms if nm in nums)
+            if ns:
+                vaq.setdefault(str(_sid), {})[sm] = ns
+    return {'year': year, 'semesters': [s_odd, s_even], 'vaq': vaq,
             # {sid: {semestre: établissement}} limité aux 2 semestres de l'année
             'mobility': {str(k): {sm: et for sm, et in v.items() if sm in (s_odd, s_even)}
                          for k, v in mob.items()

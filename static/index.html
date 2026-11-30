@@ -14986,17 +14986,17 @@ function renderNotesGrid() {
     applyPromoReadOnly();
 }
 
-// ===== Statistiques des Bulletins =====
+// ===== Statistiques des Bulletins et du Jury =====
 // Bloc repliable au-dessus de la grille : combien d'admis, d'AJAC, d'ajournés…
-// (colonne Statut = décision de l'année, calculée par le serveur sur les notes
-// ENREGISTRÉES), la moyenne générale, et UE par UE acquises / compensées / non
-// acquises. Moyennes et UE suivent la frappe (refreshStudentAverages). Comme
-// l'onglet Statistiques, un abandon survenu avant ou pendant l'année est compté
-// à part et sort des pourcentages.
+// (statut = décision de l'année calculée par le serveur), la moyenne générale,
+// et UE par UE les résultats. Chaque onglet traduit ses données en un modèle
+// commun (`_notesStatsModele`, `_juryStatsModele`) que `_statsInner` met en
+// forme. Comme l'onglet Statistiques, un abandon survenu avant ou pendant
+// l'année est compté à part et sort des pourcentages.
 const _NZ_DECS = ['ADM', 'ADMJ', 'AJAC', 'AJ', 'RED'];
 
-function _nzParti(d, s) {
-    const y = d.year || 1;
+function _nzParti(s, year) {
+    const y = year || 1;
     return s.statut === 'Abandon' && (s.abandon_annee || y) <= y;
 }
 
@@ -15007,7 +15007,7 @@ function _nzResume(vals) {
     return { n: v.length, moy: v.reduce((a, b) => a + b, 0) / v.length, min: Math.min(...v), max: Math.max(...v) };
 }
 
-// Un semestre a-t-il au moins une moyenne d'UE ?
+// Un semestre a-t-il au moins une moyenne d'UE ? ({sid: {ue: moyenne}})
 function _nzNote(avgs) {
     return Object.values(avgs || {}).some(r => Object.values(r || {}).some(v => v !== null && v !== undefined));
 }
@@ -15019,21 +15019,47 @@ function _nzCompte(n, total) {
     return `<strong>${n}</strong>${pct}`;
 }
 
-function _notesStatsInner(d) {
-    const sem = d.semester, year = d.year || 1;
-    const faces = _notesFaces(d);
-    const tous = d.students || [];
-    const suivis = tous.filter(s => !_nzParti(d, s));
-    // Lignes du tableau des décisions : une par sous-cohorte, plus l'ensemble en FTP+ALT
-    const groupes = faces.map(f => ({ nom: f, eleves: tous.filter(s => !d.faces || _faceOf(s) === f) }));
+// Colonne d'UE : `etat(s)` → [clé de ligne, moyenne] pour chaque étudiant suivi.
+// Compte par clé, et résumé des moyennes des étudiants évalués.
+function _nzColonne(code, nom, suivis, etat, extra) {
+    const n = {}, vals = [];
+    suivis.forEach(s => {
+        const [k, v] = etat(s);
+        n[k] = (n[k] || 0) + 1;
+        if (k !== 'none' && k !== 'eq') vals.push(v);
+    });
+    return { code, nom, n, r: _nzResume(vals), ...(extra || {}) };
+}
+
+// Lignes possibles du tableau des UE. `cols` : types de colonnes concernés
+// ('sem' = UE d'un semestre, 'an' = UE de l'année) ; une ligne `opt` ne s'affiche
+// que si elle compte quelqu'un ; `pct` : pourcentage des UE évaluées.
+const _NZ_LIGNES = [
+    { cle: 'ok', lib: 'Acquises', title: 'Moyenne ≥ 10 (code ADM)', fond: '#f0fdf4', pct: true },
+    { cle: 'comp', lib: 'Compensées', title: 'Moyenne du semestre < 10 mais moyenne annuelle de la compétence ≥ 10', fond: '#fefce8', pct: true, cols: ['sem'] },
+    { cle: 'admj', lib: 'ADMJ', title: 'Admise par décision de jury', fond: '#fefce8', pct: true, cols: ['an'], opt: true },
+    { cle: 'cmp', lib: 'CMP', title: 'Validée à un niveau supérieur', fond: '#eff6ff', pct: true, cols: ['an'], opt: true },
+    { cle: 'ko', lib: 'Non acquises', title: 'Moyenne < 10 (au semestre : et moyenne annuelle < 10 ; à l\'année : code AJ)', fond: '#fef2f2', pct: true },
+    { cle: 'eq', lib: 'VAQ / MI', title: 'Validées par acquis ou par équivalence (mobilité internationale) : sans moyenne ce semestre', cols: ['sem'], opt: true },
+    { cle: 'none', lib: 'Sans note', title: 'Aucune moyenne pour cette UE', opt: true },
+];
+const _NZ_EVAL = ['ok', 'comp', 'admj', 'cmp', 'ko'];
+
+// m = { year, face (libellé si une seule sous-cohorte), eleves: [{s, face, dec, gim}],
+//       faces: [...], groupesUe: [{titre, fond, couleur, type: 'sem'|'an', cols}],
+//       manque: [semestres sans aucune note], note: pied du bloc }
+function _statsInner(m) {
+    const year = m.year || 1;
+    const tous = m.eleves;
+    // Lignes du tableau des décisions : une par sous-cohorte, plus l'ensemble à deux sous-cohortes
+    const groupes = m.faces.map(f => ({ nom: f, eleves: m.faces.length > 1 ? tous.filter(e => e.face === f) : tous }));
     if (groupes.length > 1) groupes.push({ nom: 'Ensemble', eleves: tous, total: true });
     const lignes = groupes.map(g => {
-        const partis = g.eleves.filter(s => _nzParti(d, s));
-        const ok = g.eleves.filter(s => !_nzParti(d, s));
+        const ok = g.eleves.filter(e => !e.parti);
         const dec = {};
-        ok.forEach(s => { const k = (d.year_decision || {})[s.id] || ''; dec[k] = (dec[k] || 0) + 1; });
-        const gim = ok.map(s => (d.year_gim || {})[s.id]);
-        return { ...g, n: ok.length, partis: partis.length, dec, gim: _nzResume(gim),
+        ok.forEach(e => { const k = e.dec || ''; dec[k] = (dec[k] || 0) + 1; });
+        const gim = ok.map(e => e.gim);
+        return { ...g, n: ok.length, partis: g.eleves.length - ok.length, dec, gim: _nzResume(gim),
                  sup10: gim.filter(v => v !== null && v !== undefined && v >= 10).length };
     });
     const tot = lignes[lignes.length - 1];
@@ -15046,20 +15072,20 @@ function _notesStatsInner(d) {
     const resume = decs.filter(k => tot.dec[k]).map(k =>
         `${pill(k)} ${tot.dec[k]} <span style="color:#6b7280">(${Math.round(100 * tot.dec[k] / (tot.n || 1))} %)</span>`).join(' · ');
     const summary = `<summary style="cursor:pointer;font-size:.85rem;color:#111827;padding:2px 0">
-        <strong>📊 Statistiques</strong> — année ${year}${d.faces ? '' : ', ' + esc(faces[0])} :
+        <strong>📊 Statistiques</strong> — année ${year}${m.face ? ', ' + esc(m.face) : ''} :
         ${tot.n} étudiant(s)${tot.partis ? ` <span style="color:#6b7280">(+ ${tot.partis} abandon(s))</span>` : ''}
         ${resume ? ' · ' + resume : ''}
         ${tot.gim ? ` · moyenne générale <strong>${_fmtAvg(tot.gim.moy)}</strong>` : ''}</summary>`;
     // Décisions et moyenne générale
-    const th = (t, title, extra) => `<th title="${esc(title || '')}" style="padding:3px 8px;font-size:.75rem;background:#f3f4f6;text-align:center;white-space:nowrap${extra || ''}">${t}</th>`;
-    const td = (h, extra) => `<td style="padding:3px 8px;text-align:center;white-space:nowrap;font-size:.82rem${extra || ''}">${h}</td>`;
+    const th = (t, title, extra) => `<th title="${esc(title || '')}" style="padding:3px 6px;font-size:.75rem;background:#f3f4f6;text-align:center;white-space:nowrap${extra || ''}">${t}</th>`;
+    const td = (h, extra) => `<td style="padding:3px 6px;text-align:center;white-space:nowrap;font-size:.82rem${extra || ''}">${h}</td>`;
     const sep = ';border-left:2px solid #d1d5db';
     const tabDec = `<table style="border-collapse:collapse;margin:6px 0 10px">
         <thead><tr>${th('', '')}${th('Étudiants', 'Étudiants qui suivent l\'année (hors abandons)')}
             ${decs.map((k, i) => th(pill(k), _JURY_DEC_TITLE[k], i === 0 ? sep : '')).join('')}
             ${sansDec ? th('—', 'Aucune décision (aucune note)') : ''}
             ${avecPartis ? th('Abandons', 'Partis avant ou pendant l\'année : hors pourcentages', sep) : ''}
-            ${th('Moyenne générale', `Moyenne de la colonne Moyenne (GIM${year}) sur les étudiants notés`, sep)}
+            ${th('Moyenne générale', `Moyenne générale de l'année (GIM${year}) sur les étudiants notés`, sep)}
             ${th('Min', '')}${th('Max', '')}${th('≥ 10', 'Moyenne générale d\'au moins 10')}</tr></thead>
         <tbody>${lignes.map(l => `<tr${l.total ? ' style="border-top:2px solid #d1d5db;font-weight:600"' : ''}>
             ${td(`<strong>${esc(l.nom)}</strong>`, ';text-align:left')}${td(l.n)}
@@ -15069,72 +15095,118 @@ function _notesStatsInner(d) {
             ${td(l.gim ? `<strong>${_fmtAvg(l.gim.moy)}</strong>` : '—', sep)}
             ${td(l.gim ? _fmtAvg(l.gim.min) : '—')}${td(l.gim ? _fmtAvg(l.gim.max) : '—')}
             ${td(l.gim ? _nzCompte(l.sup10, l.gim.n) : '—')}</tr>`).join('')}</tbody></table>`;
-    // UE du semestre puis UE de l'année
-    const semNum = parseInt((sem || 'S0').slice(1)) || 0;
-    const comps = d.competences || [], ycomps = d.year_competences || [];
-    const colsSem = comps.map((c, ci) => {
-        const st = { ok: 0, comp: 0, ko: 0, none: 0, eq: 0 }, vals = [];
-        suivis.forEach(s => {
-            if ((d.mobility || {})[s.id] !== undefined || _ueVaqList(d, s.id).includes(ci)) { st.eq++; return; }
-            const v = ((d.averages || {})[s.id] || {})[ci];
-            const k = _ueStatus(v, ((d.year_averages || {})[s.id] || {})[ci]);
-            st[k]++;
-            if (k !== 'none') vals.push(v);
-        });
-        return { code: `UE${semNum}${_ueNum(d, c.name, ci)}`, nom: c.name, st, r: _nzResume(vals), sem: true };
-    });
-    const colsAn = ycomps.map((name, ci) => {
-        const st = { ok: 0, comp: 0, ko: 0, none: 0, eq: 0 }, vals = [];
-        suivis.forEach(s => {
-            const v = ((d.year_averages || {})[s.id] || {})[ci];
-            const k = _yearUeStatus(v);
-            st[k]++;
-            if (k !== 'none') vals.push(v);
-        });
-        return { code: `UE${_ueNum(d, name, ci)}N${year}`, nom: name, st, r: _nzResume(vals) };
-    });
-    const cols = [...colsSem, ...colsAn];
+    // Résultats par UE, groupe de colonnes par groupe de colonnes (semestres, année)
+    const gues = (m.groupesUe || []).filter(g => g.cols.length);
     let tabUe = '';
-    if (cols.length) {
-        const bord = c => c === colsAn[0] ? sep : '';
-        const eval_ = c => c.st.ok + c.st.comp + c.st.ko;
-        const ligne = (lib, title, f, fond) => `<tr${fond ? ` style="background:${fond}"` : ''}>${td(`<span title="${esc(title)}">${lib}</span>`, ';text-align:left;font-weight:600')}${cols.map(c => td(f(c), bord(c))).join('')}</tr>`;
-        const avecEq = cols.some(c => c.st.eq), avecNone = cols.some(c => c.st.none);
+    if (gues.length) {
+        const cols = gues.flatMap(g => g.cols.map((c, i) => ({ ...c, type: g.type, bord: i === 0 && g !== gues[0] ? sep : '' })));
+        const evalues = c => _NZ_EVAL.reduce((a, k) => a + (c.n[k] || 0), 0);
+        const vaut = (l, c) => !l.cols || l.cols.includes(c.type);
+        const ligne = (lib, title, f, fond) => `<tr${fond ? ` style="background:${fond}"` : ''}>${td(`<span title="${esc(title)}">${lib}</span>`, ';text-align:left;font-weight:600')}${cols.map(c => td(f(c), c.bord)).join('')}</tr>`;
+        const comptes = _NZ_LIGNES
+            .filter(l => cols.some(c => vaut(l, c)) && (!l.opt || cols.some(c => vaut(l, c) && c.n[l.cle])))
+            .map(l => ligne(l.lib, l.title, c => vaut(l, c) ? _nzCompte(c.n[l.cle], l.pct ? evalues(c) : 0) : '', l.fond))
+            .join('');
         tabUe = `<table style="border-collapse:collapse;margin:6px 0 4px">
-            <thead><tr>${th('', '')}${colsSem.length ? `<th colspan="${colsSem.length}" style="padding:3px 8px;font-size:.75rem;background:#ede9fe;color:#4c1d95">Semestre ${esc(sem)}</th>` : ''}${colsAn.length ? `<th colspan="${colsAn.length}" style="padding:3px 8px;font-size:.75rem;background:#dcfce7;color:#166534${sep}">Année ${year} (${(d.year_semesters || []).join('–')})</th>` : ''}</tr>
-            <tr>${th('', '')}${cols.map(c => th(esc(c.code), c.nom, bord(c))).join('')}</tr></thead>
+            <thead><tr>${th('', '')}${gues.map((g, i) => `<th colspan="${g.cols.length}" style="padding:3px 8px;font-size:.75rem;background:${g.fond};color:${g.couleur}${i ? sep : ''}">${esc(g.titre)}</th>`).join('')}</tr>
+            <tr>${th('', '')}${cols.map(c => th(esc(c.code), c.nom, c.bord)).join('')}</tr></thead>
             <tbody>
             ${ligne('Moyenne', 'Moyenne de l\'UE sur les étudiants notés', c => c.r ? `<strong>${_fmtAvg(c.r.moy)}</strong>` : '—')}
-            ${ligne('Min – max', '', c => c.r ? `${_fmtAvg(c.r.min)} – ${_fmtAvg(c.r.max)}` : '—')}
-            ${ligne('Acquises', 'Moyenne ≥ 10', c => _nzCompte(c.st.ok, eval_(c)), '#f0fdf4')}
-            ${ligne('Compensées', 'Semestre : moyenne < 10 mais moyenne annuelle de la compétence ≥ 10', c => c.sem ? _nzCompte(c.st.comp, eval_(c)) : '', '#fefce8')}
-            ${ligne('Non acquises', 'Moyenne < 10 (au semestre : et moyenne annuelle < 10)', c => _nzCompte(c.st.ko, eval_(c)), '#fef2f2')}
-            ${avecEq ? ligne('VAQ / MI', 'Validées par acquis ou par équivalence (mobilité internationale) : sans moyenne ce semestre', c => c.sem ? _nzCompte(c.st.eq, 0) : '') : ''}
-            ${avecNone ? ligne('Sans note', 'Aucune moyenne pour cette UE', c => _nzCompte(c.st.none, 0)) : ''}
+            ${ligne('Min – max', '', c => c.r ? `<span style="font-size:.72rem;color:#4b5563">${_fmtAvg(c.r.min)}–${_fmtAvg(c.r.max)}</span>` : '—')}
+            ${comptes}
             </tbody></table>`;
     }
     // Statuts provisoires : un semestre de l'année n'a encore aucune note
-    const manque = [];
-    if (!_nzNote(d.averages)) manque.push(sem);
-    if (d.other_semester && !_nzNote(d.other_averages)) manque.push(d.other_semester);
-    const avert = manque.length && manque.length < 2
+    const manque = m.manque || [];
+    const avert = manque.length === 1
         ? `<div style="color:#92400e;font-size:.78rem;margin-top:4px">⚠ Le ${esc(manque[0])} n'a encore aucune note : statuts et moyennes de l'année portent sur un seul semestre, ils sont <strong>provisoires</strong>.</div>`
         : '';
     return summary + `<div style="overflow:auto">${tabDec}${tabUe}</div>${avert}
-        <div style="color:#6b7280;font-size:.74rem;margin-top:4px">Statuts = décision de l'année (colonne Statut), d'après les notes <strong>enregistrées</strong> ;
-        moyennes et UE suivent la saisie en cours. ADMJ et RED se posent dans le Jury.</div>`;
+        <div style="color:#6b7280;font-size:.74rem;margin-top:4px">${m.note || ''}</div>`;
 }
 
-function _notesStatsHtml(d) {
-    const open = localStorage.getItem('notesStatsOpen') !== '0';
-    return `<details id="notes-stats"${open ? ' open' : ''} ontoggle="localStorage.setItem('notesStatsOpen', this.open ? '1' : '0')"
-        style="font-size:.8rem;margin-bottom:10px;background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:6px 12px">${_notesStatsInner(d)}</details>`;
+// Le bloc lui-même ; replié / déplié est retenu sous la clé `cle`
+function _statsDetails(id, cle, inner) {
+    const open = localStorage.getItem(cle) !== '0';
+    return `<details id="${id}"${open ? ' open' : ''} ontoggle="localStorage.setItem('${cle}', this.open ? '1' : '0')"
+        style="font-size:.8rem;margin-bottom:10px;background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:6px 12px">${inner}</details>`;
 }
+
+// --- Bulletins : statut et moyennes de la grille ; moyennes et UE suivent la frappe
+// (refreshStudentAverages), les statuts restent ceux des notes enregistrées.
+function _notesStatsModele(d) {
+    const year = d.year || 1, sem = d.semester;
+    const eleves = (d.students || []).map(s => ({ s, face: _faceOf(s), parti: _nzParti(s, year),
+        dec: (d.year_decision || {})[s.id], gim: (d.year_gim || {})[s.id] }));
+    const suivis = eleves.filter(e => !e.parti).map(e => e.s);
+    const semNum = parseInt((sem || 'S0').slice(1)) || 0;
+    const colsSem = (d.competences || []).map((c, ci) => _nzColonne(`UE${semNum}${_ueNum(d, c.name, ci)}`, c.name, suivis, s => {
+        if ((d.mobility || {})[s.id] !== undefined || _ueVaqList(d, s.id).includes(ci)) return ['eq', null];
+        const v = ((d.averages || {})[s.id] || {})[ci];
+        return [_ueStatus(v, ((d.year_averages || {})[s.id] || {})[ci]), v];
+    }));
+    const colsAn = (d.year_competences || []).map((name, ci) => _nzColonne(`UE${_ueNum(d, name, ci)}N${year}`, name, suivis, s => {
+        const v = ((d.year_averages || {})[s.id] || {})[ci];
+        return [_yearUeStatus(v), v];
+    }));
+    const manque = [];
+    if (!_nzNote(d.averages)) manque.push(sem);
+    if (d.other_semester && !_nzNote(d.other_averages)) manque.push(d.other_semester);
+    const faces = _notesFaces(d);
+    return { year, face: d.faces ? '' : faces[0], eleves, faces, manque,
+        groupesUe: [{ titre: `Semestre ${sem}`, fond: '#ede9fe', couleur: '#4c1d95', type: 'sem', cols: colsSem },
+                    { titre: `Année ${year} (${(d.year_semesters || []).join('–')})`, fond: '#dcfce7', couleur: '#166534', type: 'an', cols: colsAn }],
+        note: `Statuts = décision de l'année (colonne Statut), d'après les notes <strong>enregistrées</strong> ;
+            moyennes et UE suivent la saisie en cours. ADMJ et RED se posent dans le Jury.` };
+}
+
+function _notesStatsHtml(d) { return _statsDetails('notes-stats', 'notesStatsOpen', _statsInner(_notesStatsModele(d))); }
 
 // Mise à jour pendant la saisie, sans toucher à l'état replié / déplié
 function refreshNotesStats() {
     const el = document.getElementById('notes-stats');
-    if (el && _notesData) el.innerHTML = _notesStatsInner(_notesData);
+    if (el && _notesData) el.innerHTML = _statsInner(_notesStatsModele(_notesData));
+}
+
+// --- Jury : décisions, codes d'UE (ADM / ADMJ / CMP / AJ) et moyennes des deux
+// semestres. Les menus AJ ↔ ADMJ et AJ ↔ RED s'y reflètent aussitôt ; la décision
+// d'année qu'un ADMJ peut changer se recalcule à l'enregistrement.
+const _JURY_CODE_CLE = { ADM: 'ok', ADMJ: 'admj', CMP: 'cmp', AJ: 'ko' };
+
+function _juryStatsModele(d) {
+    const year = d.year || 1;
+    const mix = _jurySub === SUB_MIX;
+    const row = s => d.rows[s.id] || { ues: {} };
+    const eleves = (d.students || []).map(s => ({ s, face: _faceOf(s), parti: _nzParti(s, year),
+        dec: row(s).decision, gim: row(s).gim }));
+    const suivis = eleves.filter(e => !e.parti).map(e => e.s);
+    const [sOdd, sEven] = d.semesters;
+    const semCols = (sem, part) => d.ues.map(u => _nzColonne(`UE${sem.slice(1)}${u.num}`, u.name, suivis, s => {
+        if (((d.mobility || {})[s.id] || {})[sem] !== undefined
+            || (((d.vaq || {})[s.id] || {})[sem] || []).includes(u.num)) return ['eq', null];
+        const v = row(s).ues[u.num] || {};
+        return [_ueStatus(v[part], v.annual), v[part]];
+    }));
+    const colsAn = d.ues.map(u => _nzColonne(`UE${u.num}N${year}`, u.name, suivis, s => {
+        const v = row(s).ues[u.num] || {};
+        return [_JURY_CODE_CLE[v.code] || 'none', v.annual];
+    }));
+    const notee = part => suivis.some(s => Object.values(row(s).ues).some(v => v[part] !== null && v[part] !== undefined));
+    const faces = mix ? ['FTP', 'ALT'].filter(f => eleves.some(e => e.face === f)) : [_jurySub === 'ALT' ? 'ALT' : 'FTP'];
+    return { year, face: mix ? '' : faces[0], eleves, faces,
+        manque: [notee('odd') ? null : sOdd, notee('even') ? null : sEven].filter(Boolean),
+        groupesUe: [{ titre: `Semestre ${sOdd}`, fond: '#faf5ff', couleur: '#6b21a8', type: 'sem', cols: semCols(sOdd, 'odd') },
+                    { titre: `Semestre ${sEven}`, fond: '#ede9fe', couleur: '#4c1d95', type: 'sem', cols: semCols(sEven, 'even') },
+                    { titre: `Année ${year} — codes d'UE`, fond: '#dcfce7', couleur: '#166534', type: 'an', cols: colsAn }],
+        note: `Décisions et codes d'UE d'après le calcul <strong>enregistré</strong> ; un choix ADMJ ou RED dans la grille
+            s'y reflète aussitôt, la décision d'année qui en découle se recalcule à l'enregistrement.` };
+}
+
+function _juryStatsHtml(d) { return _statsDetails('jury-stats', 'juryStatsOpen', _statsInner(_juryStatsModele(d))); }
+
+function refreshJuryStats() {
+    const el = document.getElementById('jury-stats');
+    if (el && _juryData) { _harvestJuryEdits(); el.innerHTML = _statsInner(_juryStatsModele(_juryData)); }
 }
 
 // ===== Bandeau « moyennes incomplètes » =====
@@ -15735,6 +15807,7 @@ function renderJuryGrid() {
         .some(v => (v.odd_red && (v.odd_red.source === 'ancienne' || v.odd_red.force))
                 || (v.even_red && (v.even_red.source === 'ancienne' || v.even_red.force))));
     el.innerHTML = `
+        ${_juryStatsHtml(d)}
         <div style="font-size:.8rem;color:#6b7280;margin-bottom:10px">
             <strong>Codes UE :</strong>
             <span style="padding:1px 6px;border-radius:4px;${_JURY_CODE_STYLE.ADM}">ADM</span> moyenne annuelle ≥ 10 ·
@@ -15765,12 +15838,14 @@ function onJuryCodeChange(sel) {
     sel.style.cssText = sel.style.cssText.replace(/background:[^;]*;?|color:[^;]*;?/g, '')
         + ';' + _JURY_CODE_STYLE[sel.value];
     sel.title = _JURY_CODE_TITLE[sel.value];
+    refreshJuryStats();
 }
 
 function onJuryDecChange(sel) {
     sel.style.cssText = sel.style.cssText.replace(/background:[^;]*;?|color:[^;]*;?/g, '')
         + ';' + _JURY_DEC_STYLE[sel.value];
     sel.title = _JURY_DEC_TITLE[sel.value];
+    refreshJuryStats();
 }
 
 async function saveJuryDecisions() {
