@@ -973,7 +973,7 @@ function _aideService() {
 
     { id: 'planning', rub: R, titre: 'Planning (EDT par promotion, import d\'Hyperplanning)', chemin: 'Service › Planning',
       onglet: 'svc:planning', cible: 'planning',
-      mots: 'planning emploi du temps edt grille semaine promotion imprimer pdf généré enregistré couleur matière hyperplanning ical ics import figé libre bloqué optimiser générer automatique solveur aperçu poids jours fériés ponts réinitialiser vider effacer incertain à définir clic droit autre matière à préciser définition',
+      mots: 'planning emploi du temps edt grille semaine promotion imprimer pdf généré enregistré couleur matière hyperplanning ical ics import figé libre bloqué optimiser générer automatique solveur aperçu poids jours fériés ponts réinitialiser vider effacer incertain à définir clic droit autre hors programme conférence forum matière à préciser définition',
       html: () => `
         <p>L'emploi du temps <b>enregistré</b> de l'appli, présenté comme dans un logiciel d'emploi du temps : les jours en colonnes, les
         heures de 8 h à 20 h en lignes, sur toute la largeur de l'écran, un rectangle par cours (matière, groupe, enseignant, salle),
@@ -1076,10 +1076,10 @@ function _aideService() {
         <h3>Cours d'Hyperplanning à définir (clic droit)</h3>
         <p>Les cours GIM qu'aucune séance de l'appli ne reprend restent <b>visibles dans le Planning</b>, à leur place, dans la grille
         de leur promotion : en orange pointillé avec <span class="pl-q">?</span> ceux qui sont <b>à définir</b> (« Matière à préciser »,
-        nom que la maquette ne connaît pas…), hachurés en gris les <b>autres</b> (aide à la réussite, réunion, réservation de salle,
-        conférence, forum, rentrée : d'office). Une pastille orange marque dans la barre les semaines qui en ont ; ${_aUi('Voir ▶')},
-        dans le bandeau, va à la suivante. Dans le filtre ${_aUi('Type')}, ${_aUi('? À définir')} n'affiche <b>que</b> les cours à
-        définir (un second clic réaffiche tout) ; ${_aUi('Autres')} montre ou masque les autres.</p>
+        nom que la maquette ne connaît pas…), hachurés en gris les cours <b>hors programme</b> (aide à la réussite, réunion,
+        réservation de salle, conférence, forum, rentrée : d'office). Une pastille orange marque dans la barre les semaines qui en
+        ont ; ${_aUi('Voir ▶')}, dans le bandeau, va à la suivante. Dans le filtre ${_aUi('Type')}, ${_aUi('? À définir')} n'affiche
+        <b>que</b> les cours à définir (un second clic réaffiche tout) ; ${_aUi('Hors programme')} montre ou masque les autres.</p>
         <p>Un <b>clic droit</b> (ou un clic) sur l'un d'eux ouvre ${_aUi('Définir ce cours d\'Hyperplanning')} :</p>
         <ul>
             <li>${_aUi('Une matière de la maquette')} : cochez la séance qu'il fait (plusieurs pour un cours qui réunit des groupes) ;
@@ -1088,7 +1088,9 @@ function _aideService() {
             séances <b>correspondantes</b> : cette matière (ses sous-matières comprises), puis son type, son groupe (TD_2, TP12_3)
             et sa promotion, chaque fois qu'une séance les a ; ${_aUi('voir toutes les séances')} élargit la liste. Le cours entre
             dans l'EDT à sa place Hyperplanning, figé 📌 ou libre ;</li>
-            <li>${_aUi('Autre')} : pas un cours de la maquette ; il reste affiché et bloque ses enseignants ;</li>
+            <li>${_aUi('Hors programme')} : pas un cours de la maquette (une conférence ponctuelle, un forum, une réunion…) ; il
+            <b>n'est plus à définir</b>, reste affiché (grisé) et bloque ses enseignants. Ce choix vaut d'office pour
+            <b>ce cours seulement</b> : les cours semblables (même matière, type, groupes) restent à définir ;</li>
             <li>${_aUi('À définir')} (quand une définition existe) : la retire ;</li>
             <li>pour <b>ce cours seulement</b>, ou pour <b>tous les cours semblables</b> de l'année (même matière, type, groupes et
             enseignants dans Hyperplanning) — d'office ce cours seulement pour une « Matière à préciser » ou une sous-matière à
@@ -1101,7 +1103,7 @@ function _aideService() {
         matière qu'il nomme (code « R1.05 », « SAé 1-02 », ou nom et numéro de semestre : « MECA 3 », « TMF3 », « Autom 3 ») :
         il va à la <b>ligne DS</b> de cette matière dans la ${_aLien('rep-annuelle', 'Répartition Calendaire')}, créée à l'import si
         elle manque (sans heures : la Comparaison montre l'écart). Un mémo que l'appli ne relie à aucune matière (« DS », « DS MM5 »)
-        laisse le cours « autre » : un clic droit le définit. Un Contrôle ou un Examen va de préférence à la ligne DS de sa matière.</p>
+        laisse le cours « hors programme » : un clic droit le définit. Un Contrôle ou un Examen va de préférence à la ligne DS de sa matière.</p>
         <p>La définition est <b>retenue</b> : les imports suivants l'appliquent avant tout rapprochement. Le clic droit sur un cours
         repris d'Hyperplanning (📌 ou <span class="pl-hp-libre">HP</span>) ouvre la même fenêtre, pour corriger la séance choisie à
         l'import. Un cours défini comme la séance d'un autre enseignant reste à celui qui le fait dans Hyperplanning.</p>

@@ -5434,7 +5434,9 @@ def _ical_ds_matiere(memo, annees, pair, tids, cours_info, cours_de_ens):
 def _ical_sous_matiere(memo, subs):
     """Sous-matière que désigne le mémo d'un cours d'Hyperplanning, parmi subs = [(code,
     nom)] les sous-matières de sa matière (R1.05a TMF1 Dessin, R1.05b TMF1 Usinage) :
-      - par sa lettre : « TMF.a : CAO », « Math.b », « R1.05.a », ou son code « R1.05a » ;
+      - par sa lettre après un point, minuscule ou majuscule, suivie d'un espace, de « : »
+        ou de la fin : « TMF.a : CAO », « TM1.A : CAO », « Math.b », « R1.05.a », ou son
+        code « R1.05a » ;
       - sinon par un mot propre à son nom : « Usinage » -> TMF1 Usinage, « Matériaux » ->
         Mat 3 (« Mécanique » -> Méca 3) ; les mots communs à toutes (TMF1) ne comptent pas.
     -> code de la sous-matière, ou None (pas de mémo, ou il ne désigne aucune d'elles :
@@ -5449,9 +5451,9 @@ def _ical_sous_matiere(memo, subs):
     m = re.search(r'\b(R|SAE?)\s?(\d)\.(\d{1,2})\.?([a-zA-Z])(?![A-Za-zÀ-ÿ0-9])', memo, re.I)
     if m and _mat_base_key(f"{'R' if m.group(1).upper() == 'R' else 'SAE'}{m.group(2)}.{m.group(3)}") == base:
         lettre = m.group(4).lower()
-    else:                       # lettre minuscule après un point : « TMF.a » (pas « S.A.V. »)
-        m = re.search(r'[A-Za-zÀ-ÿ0-9]\.([a-z])(?![A-Za-zÀ-ÿ0-9])', memo)
-        lettre = m.group(1) if m else None
+    else:                       # lettre après un point : « TMF.a », « TM1.A : CAO » (pas « S.A.V. »)
+        m = re.search(r'[A-Za-zÀ-ÿ0-9]\.([a-zA-Z])(?=[\s:;,)\-]|$)', memo)
+        lettre = m.group(1).lower() if m else None
     if lettre:
         codes = par_lettre.get(lettre, [])
         return codes[0] if len(codes) == 1 else None
@@ -5796,7 +5798,15 @@ def _ical_preparer(db, cours, bornes, associations, libres):
                 continue                     # aide à la réussite, réservation… : jamais une séance de l'appli
             dans_ce_cours = set()            # une séance par unité du cours, pas deux fois la même
             trouves, a_choisir = [], set()
+            # publics (année, face) des séances de toute la promotion déjà retenues pour ce cours :
+            # un cours d'Hyperplanning pour « BUT 2 … ALT » et « BUT 2 … Temps plein » repris
+            # comme un CM MUT n'a qu'une séance — l'autre promotion n'en reçoit pas une seconde
+            # (sans cela : CM et TD MUT en parallèle pour le même enseignant)
+            couverts = set()
             for k, (cl, g) in enumerate(unites):
+                pubs = {(a2, f2) for a2, f2 in _ical_publics([(cl, None)])} if not g else set()
+                if pubs and pubs <= couverts:
+                    continue
                 u = {'classe': cl, 'groupe': g, 'type': typ, 'matiere': c['matiere'], 'duree': b - a,
                      'sans_type': c.get('sans_type'), 'pair': pair_de(w), 'base': c.get('base'),
                      'memo': c.get('memo'), 'examen': cle_type in ('CONTROLE', 'EXAMEN', 'DS', 'EVALUATION')}
@@ -5810,6 +5820,8 @@ def _ical_preparer(db, cours, bornes, associations, libres):
                     continue
                 dans_ce_cours.add((e.session_id, e.groupe))
                 trouves.append((k, e, ambigu))
+                if e.nb_groupes == 1:
+                    couverts.update((a2, f2) for a2, f2, *_ in e.public)
             if a_choisir:                    # sous-matière à choisir : tout le cours attend l'admin
                 lu['choix'] = sorted(a_choisir)
                 continue
@@ -5867,7 +5879,7 @@ def _ical_preparer(db, cours, bornes, associations, libres):
         if ecr is None:
             continue
         sans = [o for o in ecr['occupe'] if o['gim'] and o['nature'] != 'couvert']
-        quoi = {'incertain': 'à définir', 'autre': 'autre'}
+        quoi = {'incertain': 'à définir', 'autre': 'hors programme'}
 
         def pourquoi(o):
             if o['nature'] == 'incertain' and o.get('choix'):

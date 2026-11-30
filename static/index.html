@@ -2187,14 +2187,14 @@
 
 <!-- ===== MODAL DÉFINIR UN COURS D'HYPERPLANNING (clic droit dans le Planning) =====
      Un cours GIM que l'import n'a rapproché d'aucune séance (ou repris, à corriger) :
-     une ou des séances de la maquette, ou « autre » ; pour ce cours ou tous les cours
-     semblables ; retenu pour les imports suivants. -->
+     une ou des séances de la maquette, ou « hors programme » (nature 'autre') ; pour ce
+     cours ou tous les cours semblables ; retenu pour les imports suivants. -->
 <div class="modal-backdrop" id="modal-pl-def">
     <div class="modal" style="max-width:820px">
         <h2 style="font-size:1.05rem;margin-bottom:6px">Définir ce cours d'Hyperplanning</h2>
         <div id="pl-def-info" class="pl-def-info"></div>
         <div class="form-group pl-def-choix">
-            <label><input type="radio" name="pl-def-nature" value="matiere" onchange="plDefMaj()">
+            <label><input type="radio" name="pl-def-nature" value="matiere" onchange="plDefNature()">
                 <b>Une matière de la maquette</b> : la ou les séances de l'appli que ce cours fait</label>
             <div id="pl-def-mat" style="margin:2px 0 8px 22px">
                 <input type="search" id="pl-def-q" oninput="plDefListe()" placeholder="Chercher : code, matière, groupe, enseignant…"
@@ -2204,10 +2204,10 @@
                 <label style="margin-top:6px"><input type="checkbox" id="pl-def-fige" checked> Figé 📌 à sa place Hyperplanning
                     (« Optimiser l'EDT » ne le bouge pas)</label>
             </div>
-            <label><input type="radio" name="pl-def-nature" value="autre" onchange="plDefMaj()">
-                <b>Autre</b> : pas un cours de la maquette (réunion, aide à la réussite, réservation, conférence…) ; il reste
-                dans le Planning et bloque ses enseignants</label>
-            <label id="pl-def-inc-l"><input type="radio" name="pl-def-nature" value="incertain" onchange="plDefMaj()">
+            <label><input type="radio" name="pl-def-nature" value="autre" onchange="plDefNature()">
+                <b>Hors programme</b> : pas un cours de la maquette (conférence ponctuelle, forum, réunion, aide à la réussite,
+                réservation…) ; il n'est plus à définir, reste affiché (grisé) dans le Planning et bloque ses enseignants</label>
+            <label id="pl-def-inc-l"><input type="radio" name="pl-def-nature" value="incertain" onchange="plDefNature()">
                 <b>À définir</b> : retirer la définition (le prochain import le rapprochera d'une séance s'il le peut)</label>
         </div>
         <div class="form-group pl-def-choix" id="pl-def-portee"></div>
@@ -2234,8 +2234,8 @@
             est <strong>figé</strong> (« Optimiser l'EDT » ne le bouge plus) ou <strong>libre</strong> (posé là, mais le calcul
             peut le déplacer). Les autres cours (autres départements, cours GIM sans séance dans l'appli, aide à la réussite,
             réunions…) rendent le créneau <strong>indisponible</strong> pour leurs enseignants. Les cours GIM sans séance
-            restent visibles dans le Planning — <span class="pl-q">?</span> <strong>à définir</strong>, ou « autres » — et s'y
-            définissent d'un <strong>clic droit</strong> (une matière de la maquette, ou autre) ; ces définitions sont
+            restent visibles dans le Planning — <span class="pl-q">?</span> <strong>à définir</strong>, ou « hors programme » — et
+            s'y définissent d'un <strong>clic droit</strong> (une matière de la maquette, ou hors programme) ; ces définitions sont
             reprises aux imports suivants.</p>
         <p style="color:#6b7280;font-size:.84rem;margin:0 0 8px">
             Pour chaque enseignant du fichier, un nouvel import remplace les semaines qu'il couvre ; les indisponibilités
@@ -21286,7 +21286,7 @@ function _plBlocHors(x, o) {
         ens || 'sans enseignant', h.salle ? 'Salle ' + h.salle : '',
         choix.length ? `? Sous-matière à choisir : ${choix.join(' ou ')} (aucun mémo ne la désigne, « TMF.a : … » par exemple)`
         : inc ? '? Cours d\'Hyperplanning qu\'aucune séance de l\'appli ne reprend : à définir'
-            : 'Autre : pas un cours de la maquette (aide à la réussite, réunion, réservation…)',
+            : 'Hors programme : pas un cours de la maquette (conférence, forum, réunion, aide à la réussite, réservation…)',
         'Il bloque ses enseignants pour « Optimiser l\'EDT »',
         ...(cliquable ? ['Clic ou clic droit : le définir (une matière de la maquette, ou autre)'] : [])].filter(Boolean).join('\n');
     const act = cliquable ? ` onclick="plDefinir(event, ${h.id})" oncontextmenu="return plDefinir(event, ${h.id})"` : '';
@@ -21431,8 +21431,8 @@ function _plRendreFiltres() {
                 : 'N\'afficher que les cours GIM d\'Hyperplanning qu\'aucune séance de l\'appli ne reprend, à définir d\'un clic droit'}"
             ><span class="pl-q">?</span> À définir${nInc ? ` (${nInc})` : ''}</button>`
         + `<button type="button" class="pl-promo-btn aut${f.types.has('AUT') ? ' on' : ''}" onclick="plType('AUT')"
-            title="Cours GIM d'Hyperplanning qui ne sont pas des cours de la maquette (aide à la réussite, réunion, réservation…) : afficher / masquer"
-            >Autres${nAut ? ` (${nAut})` : ''}</button>`;
+            title="Cours GIM d'Hyperplanning hors programme, pas des cours de la maquette (conférence, forum, réunion, aide à la réussite, réservation…) : afficher / masquer"
+            >Hors programme${nAut ? ` (${nAut})` : ''}</button>`;
     const remplir = (id, vide, paires, val) => {
         const el = document.getElementById(id);
         const vus = new Map(paires);
@@ -21711,7 +21711,8 @@ function _plDefOuvrir() {
     const groupes = (c.unites || []).map(([cl, g]) => g ? `${cl} › ${g}` : cl).join(', ') || 'GIM';
     const actuel = c.nature === 'repris' ? `Rapproché à l'import de : <b>${c.seances.map(([s, g]) => esc(_plDefSeanceLib(d, s, g))).join(', ')}</b>`
         : c.nature === 'matiere' ? `Défini comme : <b>${c.seances.map(([s, g]) => esc(_plDefSeanceLib(d, s, g))).join(', ')}</b>`
-        : c.nature === 'autre' ? (d.regle ? 'Défini « autre »' : '« Autre » d\'office (aide à la réussite, réunion, réservation, conférence…)')
+        : c.nature === 'autre' ? (d.regle ? 'Défini « hors programme »'
+            : '« Hors programme » d\'office (aide à la réussite, réunion, réservation, conférence, forum…)')
         : (c.choix || []).length ? `<span class="pl-q">?</span> <b>Sous-matière à choisir</b> : ${c.choix.map(x =>
             `<b>${esc(x.code)}</b>${x.nom ? ' ' + esc(x.nom) : ''}`).join(' ou ')} — l'enseignant les a toutes et aucun mémo ne
             dit laquelle (dans Hyperplanning, un mémo « TMF.a : … » ou au nom de la sous-matière la donne aux prochains imports)`
@@ -21732,11 +21733,14 @@ function _plDefOuvrir() {
     const sems = [...new Set(d.semblables.map(x => x.semaine))].map(w => 'S' + w).join(', ');
     const tous = d.regle ? d.regle.portee === 'semblables'
         : !/^mati[eè]re [aà] pr[eé]ciser/i.test(c.matiere) && !(c.nature === 'incertain' && (c.choix || []).length);
+    // portée d'office, et choisie à la main ? (sinon « Hors programme » la met à « ce cours »)
+    _plDef.porteeDefaut = tous ? 'semblables' : 'cours';
+    _plDef.porteeTouchee = false;
     document.getElementById('pl-def-portee').innerHTML = `
-        <label><input type="radio" name="pl-def-portee" value="semblables"${tous ? ' checked' : ''}>
+        <label><input type="radio" name="pl-def-portee" value="semblables"${tous ? ' checked' : ''} onchange="_plDef.porteeTouchee = true">
             <b>Tous les cours semblables</b> de l'année (même matière, type, groupes et enseignants) : ${n} cours
             <span class="edtg-note">(${esc(sems)})</span>, et ceux des prochains imports</label>
-        <label><input type="radio" name="pl-def-portee" value="cours"${tous ? '' : ' checked'}>
+        <label><input type="radio" name="pl-def-portee" value="cours"${tous ? '' : ' checked'} onchange="_plDef.porteeTouchee = true">
             <b>Ce cours seulement</b> (S${c.semaine} ${_EDTG_JOURS[c.jour] || ''} ${esc(c.debut)})</label>`;
     plDefListe();
     plDefMaj();
@@ -21828,6 +21832,18 @@ function _plDefSel() {
         : 'Cochez la séance que fait ce cours (plusieurs pour un cours qui réunit plusieurs groupes).';
 }
 
+// Choix de la nature : « Hors programme » vaut d'office pour ce cours seulement (une
+// conférence, un forum sont ponctuels ; les cours semblables restent à définir), tant que
+// la portée n'a pas été choisie à la main ; revenir à une matière rend la portée d'office
+function plDefNature() {
+    const nat = (document.querySelector('input[name="pl-def-nature"]:checked') || {}).value;
+    if (!_plDef.porteeTouchee) {
+        const v = nat === 'autre' && !(_plDef.d.regle && _plDef.d.regle.portee === 'semblables') ? 'cours' : _plDef.porteeDefaut;
+        document.querySelectorAll('input[name="pl-def-portee"]').forEach(r => { r.checked = r.value === v; });
+    }
+    plDefMaj();
+}
+
 function plDefMaj() {
     const nat = (document.querySelector('input[name="pl-def-nature"]:checked') || {}).value;
     document.getElementById('pl-def-mat').style.opacity = nat === 'matiere' ? 1 : .5;
@@ -21844,7 +21860,7 @@ async function plDefEnregistrer() {
             id: _plDef.id, nature, portee, fige: document.getElementById('pl-def-fige').checked,
             seances: nature === 'matiere' ? [..._plDef.choix].map(k => k.split('|').map(Number)) : [] }) });
         toast(nature === 'matiere' ? `${r.cours} cours défini(s) : ${r.crees} cours placé(s) dans l'EDT`
-            : nature === 'autre' ? `${r.cours} cours défini(s) « autre »` : `${r.cours} cours à nouveau à définir`);
+            : nature === 'autre' ? `${r.cours} cours défini(s) « hors programme »` : `${r.cours} cours à nouveau à définir`);
         closeModal('modal-pl-def');
         _pl.forcer = _pl.semaine;
         await loadPlanning();
@@ -21966,7 +21982,7 @@ function _plHpEtat() {
             hp.sous_matiere ? ` <span class="edtg-note">(dont ${hp.sous_matiere} : sous-matière à choisir)</span>` : ''}
             <button type="button" class="btn btn-secondary btn-sm" style="margin-left:4px" onclick="plIncertainSuivant()"
                 title="Aller à la semaine suivante qui a des cours d'Hyperplanning à définir (pastille orange)">Voir ▶</button>` : ''}${
-        hp.autres ? ` · ${hp.autres} autre(s) <span class="edtg-note">(aide à la réussite, réunions…)</span>` : ''}${
+        hp.autres ? ` · ${hp.autres} hors programme <span class="edtg-note">(aide à la réussite, réunions, conférences…)</span>` : ''}${
         hp.source ? ` · « ${esc(hp.source)} »` : ''}${hp.date ? ` le ${_dateFr(hp.date)}` : ''}${outil
         ? `<button type="button" class="btn btn-secondary btn-sm" onclick="icalRetirer()"
               title="Retirer les cours repris et les créneaux bloqués par l'import">Retirer l'import</button>` : ''}`;
@@ -22148,8 +22164,8 @@ function _icalBloquesHtml(e) {
     const t = [];
     if (e.nb_autres) t.push(`${e.nb_autres} d'autres départements`);
     if (e.nb_non_rapproches) t.push(`<span title="${esc('Cours GIM sans séance correspondante dans l’appli : ils restent '
-        + 'visibles dans le Planning, à définir d’un clic droit (une matière de la maquette, ou autre) ; aide à la réussite, '
-        + 'réunion, réservation, conférence… y sont « autres » d’office :\n' + (e.non_rapproches || []).join('\n'))}"
+        + 'visibles dans le Planning, à définir d’un clic droit (une matière de la maquette, ou hors programme) ; aide à la '
+        + 'réussite, réunion, réservation, conférence… y sont « hors programme » d’office :\n' + (e.non_rapproches || []).join('\n'))}"
         style="text-decoration:underline dotted">${e.nb_non_rapproches} GIM sans séance dans l'appli${
         e.nb_incertains ? `, dont <b style="color:#b45309">${e.nb_incertains} à définir</b>${
             e.nb_sous_matiere ? ` (${e.nb_sous_matiere} : sous-matière à choisir)` : ''}` : ''}</span>`);
