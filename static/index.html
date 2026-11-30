@@ -18,6 +18,10 @@
         /* Page Programme : deux tableaux de semestre côte à côte → pleine largeur */
         main:has(#page-programme.active) { max-width: none; }
         main:has(#page-planning.active) { max-width: none; }
+        /* Service › Comparaison : les tableaux (semaines, répartition semaine par semaine)
+           prennent jusqu'à la largeur de la fenêtre ; les explications restent lisibles */
+        main:has(#page-comparaison.active) { max-width: none; }
+        #page-comparaison .card > p { max-width: 1150px; }
         /* Onglet Jury : large tableau (UE × 4 colonnes) → pleine largeur si nécessaire */
         main:has(#page-promotions.active #promo-subtab-jury.active) { max-width: none; }
         main:has(#page-promotions.active #promo-subtab-saisie.active) { max-width: none; }
