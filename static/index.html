@@ -21276,12 +21276,14 @@ function _plGroupesHp(h) {
 function _plBlocHors(x, o) {
     const s = x.s, h = s.hors, H = _PL_H, larg = 100 / x.nb;
     const inc = h.nature === 'incertain', cliquable = o.clic;
+    const choix = inc ? (h.choix || []) : [];      // sous-matières entre lesquelles choisir
     const ens = (h.teachers || []).map(t => t.name).join(', ');
     const promo = (h.publics || []).length ? plPromoLib(s) : 'GIM';
-    const info = [`${h.matiere}${h.type_hp ? ' · ' + h.type_hp : ''}`, h.memo ? `Mémo : ${h.memo}` : '',
+    const info = [`${h.code ? h.code + ' ' : ''}${h.matiere}${h.type_hp ? ' · ' + h.type_hp : ''}`, h.memo ? `Mémo : ${h.memo}` : '',
         `${_plGroupesHp(h)} · ${(h.unites || []).map(u => u[0]).join(', ') || promo} · ${h.start_time}–${h.end_time}`,
         ens || 'sans enseignant', h.salle ? 'Salle ' + h.salle : '',
-        inc ? '? Cours d\'Hyperplanning qu\'aucune séance de l\'appli ne reprend : à définir'
+        choix.length ? `? Sous-matière à choisir : ${choix.join(' ou ')} (aucun mémo ne la désigne, « TMF.a : … » par exemple)`
+        : inc ? '? Cours d\'Hyperplanning qu\'aucune séance de l\'appli ne reprend : à définir'
             : 'Autre : pas un cours de la maquette (aide à la réussite, réunion, réservation…)',
         'Il bloque ses enseignants pour « Optimiser l\'EDT »',
         ...(cliquable ? ['Clic ou clic droit : le définir (une matière de la maquette, ou autre)'] : [])].filter(Boolean).join('\n');
@@ -21289,7 +21291,8 @@ function _plBlocHors(x, o) {
     return `<div class="pl-cours ${inc ? 'pl-inc' : 'pl-aut'}${cliquable ? ' pl-clic' : ''}"${act} title="${esc(info)}" `
         + `style="top:${(x.d - _PL_DEBUT) / 30 * H}px;height:${(x.f - x.d) / 30 * H - 1}px;`
         + `left:calc(${x.voie * larg}% + 1px);width:calc(${larg}% - 2px)">
-        <div>${inc ? '<span class="pl-q">?</span> ' : ''}<b>${esc(h.matiere)}</b></div>
+        <div>${inc ? '<span class="pl-q">?</span> ' : ''}<b>${esc(h.code ? h.code + ' ' + h.matiere : h.matiere)}</b></div>
+        ${choix.length ? `<div class="pl-memo">${esc(choix.join(' ou '))} ?</div>` : ''}
         ${h.memo ? `<div class="pl-memo">${esc(h.memo)}</div>` : ''}
         ${o.tous ? `<div class="pl-c4">${esc(promo)}</div>` : ''}
         <div class="pl-grp">${esc([h.type_hp, _plGroupesHp(h)].filter(Boolean).join(' · '))}</div>
@@ -21385,9 +21388,11 @@ function _plRacine(code) { return String(code || '').replace(/[a-z]$/, ''); }
 // Cours gardé par les filtres ? Le filtre de groupe garde aussi les cours de toute la promotion (CM…)
 function _plGarde(s) {
     const f = _pl.f, tt = String(s.teaching_type || '').toUpperCase();
-    if (s.hors) {               // cours d'Hyperplanning sans séance : pas de matière de l'appli
+    if (s.hors) {               // cours d'Hyperplanning sans séance : la matière de son code (R1.05), s'il en a un
         const h = s.hors, gs = (h.unites || []).map(u => u[1]).filter(Boolean);
-        return f.types.has(h.nature === 'incertain' ? 'INC' : 'AUT') && !f.mat
+        const v = f.mat.slice(2), choix = h.nature === 'incertain' ? (h.choix || []) : [];
+        return f.types.has(h.nature === 'incertain' ? 'INC' : 'AUT')
+            && (!f.mat || (f.mat.startsWith('m:') ? !!h.code && h.code === v : choix.includes(v)))
             && (!f.groupe || !gs.length || gs.includes(f.groupe))
             && (!f.ens || (h.teachers || []).some(t => String(t.id) === f.ens))
             && (!f.salle || String(h.room_id) === f.salle);
@@ -21448,6 +21453,8 @@ function _plRendreFiltres() {
     (_pl.hors || []).forEach(({ hors: h }) => {
         (h.teachers || []).forEach(t => { if (t.id != null && !ens.has(String(t.id))) ens.set(String(t.id), t.name || '?'); });
         if (h.room_id != null && !salles.has(String(h.room_id))) salles.set(String(h.room_id), h.salle || '?');
+        if (h.code && !mats.has('m:' + h.code)) mats.set('m:' + h.code, h.code);     // matière de son code
+        if (h.nature === 'incertain') (h.choix || []).forEach(c => { if (!mats.has('c:' + c)) mats.set('c:' + c, `   ${c}`); });
     });
     // libellés retenus d'une semaine à l'autre (un choix absent de la semaine reste lisible)
     _pl.libelles = _pl.libelles || {};
@@ -21700,8 +21707,11 @@ function _plDefOuvrir() {
     const actuel = c.nature === 'repris' ? `Rapproché à l'import de : <b>${c.seances.map(([s, g]) => esc(_plDefSeanceLib(d, s, g))).join(', ')}</b>`
         : c.nature === 'matiere' ? `Défini comme : <b>${c.seances.map(([s, g]) => esc(_plDefSeanceLib(d, s, g))).join(', ')}</b>`
         : c.nature === 'autre' ? (d.regle ? 'Défini « autre »' : '« Autre » d\'office (aide à la réussite, réunion, réservation, conférence…)')
+        : (c.choix || []).length ? `<span class="pl-q">?</span> <b>Sous-matière à choisir</b> : ${c.choix.map(x =>
+            `<b>${esc(x.code)}</b>${x.nom ? ' ' + esc(x.nom) : ''}`).join(' ou ')} — l'enseignant les a toutes et aucun mémo ne
+            dit laquelle (dans Hyperplanning, un mémo « TMF.a : … » ou au nom de la sous-matière la donne aux prochains imports)`
         : '<span class="pl-q">?</span> Aucune séance de l\'appli ne le reprend : à définir';
-    document.getElementById('pl-def-info').innerHTML = `<b>${esc(c.matiere)}</b>${c.type_hp ? ' · ' + esc(c.type_hp) : ''}
+    document.getElementById('pl-def-info').innerHTML = `<b>${esc(c.code ? c.code + ' ' + c.matiere : c.matiere)}</b>${c.type_hp ? ' · ' + esc(c.type_hp) : ''}
         · ${esc(groupes)}${c.memo ? ` · mémo <i>« ${esc(c.memo)} »</i>` : ''}<br>S${c.semaine} ${_EDTG_JOURS[c.jour] || ''}${dates ? ' ' + _plJJMM(dates[c.jour]) : ''}
         ${esc(c.debut)}–${esc(c.fin)} · ${esc(c.enseignants.map(t => t.name).join(', ') || 'sans enseignant')}${
         c.salle ? ' · ' + esc(c.salle) : ''}<br><span class="edtg-note">${actuel}${d.regle ? ` — votre définition, pour ${
@@ -21711,10 +21721,12 @@ function _plDefOuvrir() {
     document.getElementById('pl-def-inc-l').style.display = d.regle ? '' : 'none';
     document.getElementById('pl-def-q').value = '';
     document.getElementById('pl-def-fige').checked = true;
-    // Portée : tous les semblables, sauf une « Matière à préciser » (nom passe-partout)
+    // Portée : tous les semblables, sauf une « Matière à préciser » (nom passe-partout) ou une
+    // sous-matière à choisir (les semblables peuvent être de l'une ou de l'autre)
     const n = d.semblables.length;
     const sems = [...new Set(d.semblables.map(x => x.semaine))].map(w => 'S' + w).join(', ');
-    const tous = d.regle ? d.regle.portee === 'semblables' : !/^mati[eè]re [aà] pr[eé]ciser/i.test(c.matiere);
+    const tous = d.regle ? d.regle.portee === 'semblables'
+        : !/^mati[eè]re [aà] pr[eé]ciser/i.test(c.matiere) && !(c.nature === 'incertain' && (c.choix || []).length);
     document.getElementById('pl-def-portee').innerHTML = `
         <label><input type="radio" name="pl-def-portee" value="semblables"${tous ? ' checked' : ''}>
             <b>Tous les cours semblables</b> de l'année (même matière, type, groupes et enseignants) : ${n} cours
@@ -21727,10 +21739,12 @@ function _plDefOuvrir() {
 }
 
 // Séances proposées : celles des enseignants du cours d'abord ; dans chaque bloc, celles
-// de sa promotion (FTP / ALT), de son type, au nom ressemblant ; en gris, celles d'une autre face
+// de sa promotion (FTP / ALT), les sous-matières à choisir, la matière de son code (R1.05),
+// son type, son groupe (TD_2), au nom ressemblant ; en gris, celles d'une autre face
 function plDefListe() {
     const d = _plDef.d, q = _plNorm(document.getElementById('pl-def-q').value.trim());
-    const tri = (a, b) => (b.public - a.public) || (b.meme_type - a.meme_type) || (b.score - a.score)
+    const tri = (a, b) => (b.public - a.public) || (b.vise - a.vise) || (b.meme_matiere - a.meme_matiere)
+        || (b.meme_type - a.meme_type) || (b.meme_groupe - a.meme_groupe) || (b.score - a.score)
         || a.code.localeCompare(b.code, 'fr', { numeric: true }) || a.lib.localeCompare(b.lib, 'fr', { numeric: true });
     const garde = s => _plDef.choix.has(s.sid + '|' + s.g)
         || !q || _plNorm(`${s.code} ${s.lib} ${s.nom} ${s.enseignant || ''} ${s.semestre} ${_PL_FACES[s.formation]}`).includes(q);
@@ -21738,7 +21752,8 @@ function plDefListe() {
         const k = s.sid + '|' + s.g;
         return `<label class="${s.public ? '' : 'loin'}" title="${esc(s.public ? '' : 'Séance d\'une autre face (FTP / ALT) que la promotion du cours')}">
             <input type="checkbox" data-k="${k}"${_plDef.choix.has(k) ? ' checked' : ''} onchange="plDefCocher(this)">
-            <span><b>${esc(s.code)}</b> ${esc(s.lib)} — ${esc(s.nom)} <span class="edtg-note">· ${esc(s.semestre || '')}
+            <span>${s.vise ? '<span class="pl-q" title="Une des sous-matières à choisir">?</span> ' : ''}<b>${esc(s.code)}</b> ${
+            esc(s.lib)} — ${esc(s.nom)} <span class="edtg-note">· ${esc(s.semestre || '')}
             · ${_PL_FACES[s.formation] || ''} · ${_plDuree(s.duree)} · ${esc(s.enseignant || 'sans enseignant')}</span></span></label>`;
     };
     const siens = d.seances.filter(s => s.sien && garde(s)).sort(tri);
@@ -21905,7 +21920,8 @@ function _plHpEtat() {
     el.innerHTML = `<b>Repris d'Hyperplanning</b> : ${hp.cours} cours GIM (${hp.figes} figés 📌, ${hp.libres} libres
         <span class="pl-hp-libre">HP</span>) · ${hp.bloques} créneaux bloqués pour ${hp.enseignants_bloques} enseignant(s)
         <span class="edtg-note">(autres départements, cours GIM sans séance dans l'appli)</span>${
-        hp.incertains ? ` · <b style="color:#b45309"><span class="pl-q">?</span> ${hp.incertains} cours GIM à définir</b>
+        hp.incertains ? ` · <b style="color:#b45309"><span class="pl-q">?</span> ${hp.incertains} cours GIM à définir</b>${
+            hp.sous_matiere ? ` <span class="edtg-note">(dont ${hp.sous_matiere} : sous-matière à choisir)</span>` : ''}
             <button type="button" class="btn btn-secondary btn-sm" style="margin-left:4px" onclick="plIncertainSuivant()"
                 title="Aller à la semaine suivante qui a des cours d'Hyperplanning à définir (pastille orange)">Voir ▶</button>` : ''}${
         hp.autres ? ` · ${hp.autres} autre(s) <span class="edtg-note">(aide à la réussite, réunions…)</span>` : ''}${
@@ -22031,6 +22047,13 @@ function _icalRapportHtml(imp) {
                 <button type="button" data-m="libre" onclick="icalChoixTout('libre')" title="Posés à leur place, mais « Optimiser l'EDT » peut les déplacer">Tous libres</button>
             </span> <span class="edtg-note" id="ical-compte-tout"></span>
             · <b>${nBloq}</b> autres cours bloquent le créneau de leur enseignant.</p>
+        ${rap.par_code ? `<p style="font-size:.85rem;margin:0 0 8px">🔖 <b>${rap.par_code} cours GIM</b> portent leur code matière
+            (« T3IR105 » → R1.05) : chacun ne va qu'à une séance de sa matière.</p>` : ''}
+        ${rap.sous_matiere ? `<p style="font-size:.85rem;margin:0 0 8px;padding:6px 10px;background:#fffbeb;border:1px solid #fcd34d;border-radius:6px">
+            <b style="color:#b45309"><span class="pl-q">?</span> ${rap.sous_matiere} cours</b> d'une matière à sous-matières
+            (R1.05a, R1.05b…) dont l'enseignant a plusieurs : aucun mémo ne dit laquelle, ils restent <b>à définir</b> dans le
+            Planning, où vous la choisissez d'un clic droit. Dans Hyperplanning, un mémo « <b>TMF.a</b> : CAO » (la lettre de la
+            sous-matière après un point) ou à son nom (« Usinage ») la donne aux prochains imports.</p>` : ''}
         ${rap.ds ? `<p style="font-size:.85rem;margin:0 0 8px">📝 <b>${rap.ds} DS</b> posés en « Aide à la réussite » (mémo « DS … »)
             rattachés à la <b>ligne DS</b> de leur matière (Répartition Calendaire)${(rap.lignes_ds_a_creer || []).length
                 ? ` — lignes DS créées à l'import : ${rap.lignes_ds_a_creer.map(esc).join(', ')} (sans heures : posez-les dans la
@@ -22086,7 +22109,8 @@ function _icalBloquesHtml(e) {
         + 'visibles dans le Planning, à définir d’un clic droit (une matière de la maquette, ou autre) ; aide à la réussite, '
         + 'réunion, réservation, conférence… y sont « autres » d’office :\n' + (e.non_rapproches || []).join('\n'))}"
         style="text-decoration:underline dotted">${e.nb_non_rapproches} GIM sans séance dans l'appli${
-        e.nb_incertains ? `, dont <b style="color:#b45309">${e.nb_incertains} à définir</b>` : ''}</span>`);
+        e.nb_incertains ? `, dont <b style="color:#b45309">${e.nb_incertains} à définir</b>${
+            e.nb_sous_matiere ? ` (${e.nb_sous_matiere} : sous-matière à choisir)` : ''}` : ''}</span>`);
     if (e.nb_couverts) t.push(`<span title="Cours GIM à plusieurs enseignants, repris dans l'EDT sous un autre d'entre eux">${
         e.nb_couverts} GIM repris sous un co-enseignant</span>`);
     if (!t.length) return 'aucun';

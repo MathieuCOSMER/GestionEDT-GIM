@@ -2398,9 +2398,11 @@ def _apply_migrations(db):
     #                 l'utilisateur) comme la séance session_id, groupe group_index : le
     #                 cours de l'EDT le montre, la ligne ne bloque rien (solveur) ;
     #   NULL        : cours d'un autre département.
-    # memo : le « Mémo » du cours dans Hyperplanning (« DS MECA 3 »…)
+    # memo : le « Mémo » du cours dans Hyperplanning (« DS MECA 3 »…) ; code_matiere : la
+    # matière d'ici que donne le code Apogée de l'export (R1.05) ; choix : sous-matières
+    # entre lesquelles l'admin choisit (JSON ["R1.05a", "R1.05b"]), aucun mémo ne la désignant
     for col in ('matiere TEXT', 'type_hp TEXT', 'unites TEXT', 'salle TEXT', 'cle TEXT', 'nature TEXT',
-                'session_id INTEGER', 'group_index INTEGER', 'memo TEXT'):
+                'session_id INTEGER', 'group_index INTEGER', 'memo TEXT', 'code_matiere TEXT', 'choix TEXT'):
         try:
             db.execute(f'ALTER TABLE teacher_busy_hp ADD COLUMN {col}')
         except sqlite3.OperationalError:
@@ -5085,6 +5087,9 @@ _ICAL_PAS_COURS = ('RESERVATIONDESALLE', 'MATIEREAPRECISER', 'REUNION')
 # … dont celles qui sont « autre » d'office dans le Planning (une « Matière à préciser »
 # de type CM, TD… reste à définir)
 _ICAL_AUTRES = ('RESERVATIONDESALLE', 'REUNION')
+# Matière précédée de son code Apogée : « T3IR105:RES - Techno Méca Fluid 1 » (le code
+# donne la matière d'ici, R1.05 : cf. _hp_course_code)
+_ICAL_CODE_MAT = re.compile(r'^\s*([A-Z]+\d[A-Z0-9]*)(?::[A-Z]+)?\s+-\s+(.+)$')
 
 
 def _ical_norm(s):
@@ -5097,12 +5102,15 @@ def _ical_cle_cours(c):
     """Identité d'un cours d'Hyperplanning d'un export à l'autre, clé des définitions
     faites dans le Planning : matière, type, classes et groupes GIM, enseignants — et
     son mémo pour une matière passe-partout (aide à la réussite, matière à préciser :
-    « DS MECA 3 » n'est pas « Oral info 3 »)."""
+    « DS MECA 3 » n'est pas « Oral info 3 ») ou quand il désigne une sous-matière
+    (c['sous'], « TMF.a : CAO ») : la définition des cours sans mémo ne s'y applique pas.
+    Le nom de la matière, sans son code Apogée : même clé avec ou sans code dans l'export."""
     import hp_pdf
     unites = sorted(f'{_ical_norm(cl)}/{_ical_norm(g)}' for cl, g in c['unites'] if 'GIM' in cl.upper())
     parts = [_ical_norm(c['matiere']), _ical_norm(c['type']), ';'.join(unites),
              ';'.join(sorted(_ical_norm(n) for n in c['enseignants']))]
-    if c.get('memo') and (_hors_repartition(c['matiere']) or hp_pdf.cle_nom(c['matiere']).startswith('MATIEREAPRECISER')):
+    if c.get('memo') and (c.get('sous') or _hors_repartition(c['matiere'])
+                          or hp_pdf.cle_nom(c['matiere']).startswith('MATIEREAPRECISER')):
         parts.append(_ical_norm(c['memo']))
     return '|'.join(parts)[:600]
 
@@ -5174,7 +5182,7 @@ def _hp_regle_de(regles, cle, semaine, jour, debut):
 
 
 _HP_BUSY_COLS = ('teacher_id, week_number, day_of_week, start_time, end_time, libelle, gim, source, imported_at, '
-                 'matiere, type_hp, unites, salle, cle, nature, session_id, group_index, memo')
+                 'matiere, type_hp, unites, salle, cle, nature, session_id, group_index, memo, code_matiere, choix')
 _HP_BUSY_PH = ','.join('?' * len(_HP_BUSY_COLS.split(',')))
 # Lignes de teacher_busy_hp qui bloquent leur enseignant (pas celles d'un cours repris
 # dans l'EDT : c'est lui qui compte) — même règle dans solveur_edt.Donnees
@@ -5185,7 +5193,25 @@ def _hp_busy_valeurs(tid, o, source, quand):
     """Ligne de teacher_busy_hp (colonnes _HP_BUSY_COLS) d'un cours d'Hyperplanning."""
     return (tid, o['semaine'], o['jour'], o['debut'], o['fin'], o.get('libelle'), int(bool(o.get('gim'))), source, quand,
             o.get('matiere'), o.get('type_hp'), o.get('unites'), o.get('salle'), o.get('cle'), o.get('nature'),
-            o.get('session_id'), o.get('group_index'), o.get('memo') or None)
+            o.get('session_id'), o.get('group_index'), o.get('memo') or None, o.get('code_matiere') or None,
+            _hp_choix_json(o.get('choix')))
+
+
+def _hp_choix_json(choix):
+    """Colonne `choix` de teacher_busy_hp : liste JSON des sous-matières entre lesquelles
+    choisir (déjà en JSON quand elle vient de la base), ou NULL."""
+    if not choix:
+        return None
+    return choix if isinstance(choix, str) else json.dumps(list(choix), ensure_ascii=False)
+
+
+def _hp_choix_liste(val):
+    """Colonne `choix` de teacher_busy_hp -> liste de codes de sous-matières."""
+    try:
+        out = json.loads(val or '[]')
+    except ValueError:
+        return []
+    return [str(x) for x in out] if isinstance(out, list) else []
 
 
 def _ical_utc_vers_paris(dt):
@@ -5232,7 +5258,8 @@ def _ical_texte(v):
 
 def _ical_lire(texte):
     """Export iCal d'Hyperplanning -> (cours, bornes). cours = [{uid, debut, fin
-    (datetime locaux), matiere, type, enseignants [« M. NOM »], complet (« NOM Prénom »
+    (datetime locaux), matiere (nom), code_hp (code Apogée « T3IR105 » quand l'export le
+    donne, sinon ''), type, enseignants [« M. NOM »], complet (« NOM Prénom »
     du titulaire de l'export, lu dans l'UID), unites [(classe, groupe | None)], gim,
     salle}] ; bornes = (date, date) de X-CALSTART / X-CALEND, ou None. Les journées
     entières (fériés, vacances) sont laissées."""
@@ -5265,20 +5292,33 @@ def _ical_lire(texte):
             k, sep, v = l.partition(' : ')
             if sep:
                 desc[k.strip()] = v.strip()
-        ens = [n.strip() for n in (desc.get('Enseignants') or desc.get('Enseignant') or '').split(',') if n.strip()]
+        # l'export qui donne les codes les donne aussi devant les enseignants (« 5706 - M.
+        # BOTTIN ») et les promotions (« T3GIM1:820 - BUT 1 GIM - MUT ») : retirés, pour
+        # les mêmes noms (et clés de cours) qu'avec les autres exports
+        ens = [re.sub(r'^\d+\s*-\s*', '', n.strip())
+               for n in (desc.get('Enseignants') or desc.get('Enseignant') or '').split(',') if n.strip()]
+        sans_code = lambda cl: re.sub(r'^[A-Z0-9]+:\d+\s*-\s*', '', cl.strip())    # noqa: E731
         # groupes (« <BUT 1 GIM - MUT> TD_1 »), sinon promotions entières
-        unites = [(c.strip(), g.strip()) for c, g in re.findall(r'<([^<>]+)>\s*([^,<]+)', desc.get('TD', ''))]
+        unites = [(sans_code(c), g.strip()) for c, g in re.findall(r'<([^<>]+)>\s*([^,<]+)', desc.get('TD', ''))]
         vues = {c for c, _ in unites}
         for k in ('Promotions', 'Promotion'):
             for c in (desc.get(k) or '').split(','):
-                if c.strip() and c.strip() not in vues:
-                    unites.append((c.strip(), None))
-                    vues.add(c.strip())
+                c = sans_code(c)
+                if c and c not in vues:
+                    unites.append((c, None))
+                    vues.add(c)
         m = re.match(r'^Cours-\d+-\d+-(.+)-Index-Education$', uid)
         salle = desc.get('Salle') or desc.get('Salles') or _ical_texte(e.get('LOCATION') or '')
+        # « T3IR105:RES - Techno Méca Fluid 1 » : code Apogée de la matière, puis son nom
+        # (les exports sans code donnent le nom seul) ; le nom sert aux clés des cours
+        matiere = desc.get('Matière')
+        if not matiere:
+            morceaux = _ical_texte(e.get('SUMMARY') or '').split(' - ')
+            matiere = ' - '.join(morceaux[:2] if _ICAL_CODE_MAT.match(' - '.join(morceaux[:2])) else morceaux[:1]).strip()
+        mc = _ICAL_CODE_MAT.match(matiere)
         cours.append({
             'uid': uid, 'debut': d0, 'fin': d1,
-            'matiere': desc.get('Matière') or _ical_texte(e.get('SUMMARY') or '').split(' - ')[0].strip(),
+            'matiere': mc.group(2).strip() if mc else matiere, 'code_hp': mc.group(1) if mc else '',
             # l'export « Classe » n'a pas de ligne « Type » : sans_type
             'type': desc.get('Type', ''), 'sans_type': 'Type' not in desc, 'enseignants': ens,
             'memo': (desc.get('Mémo') or desc.get('Memo') or '').strip(),
@@ -5391,6 +5431,39 @@ def _ical_ds_matiere(memo, annees, pair, tids, cours_info, cours_de_ens):
     return min(sel, key=cle)[1]
 
 
+def _ical_sous_matiere(memo, subs):
+    """Sous-matière que désigne le mémo d'un cours d'Hyperplanning, parmi subs = [(code,
+    nom)] les sous-matières de sa matière (R1.05a TMF1 Dessin, R1.05b TMF1 Usinage) :
+      - par sa lettre : « TMF.a : CAO », « Math.b », « R1.05.a », ou son code « R1.05a » ;
+      - sinon par un mot propre à son nom : « Usinage » -> TMF1 Usinage, « Matériaux » ->
+        Mat 3 (« Mécanique » -> Méca 3) ; les mots communs à toutes (TMF1) ne comptent pas.
+    -> code de la sous-matière, ou None (pas de mémo, ou il ne désigne aucune d'elles :
+    « TP1 », « CAO », « DS »)."""
+    if not memo or len(subs) < 2:
+        return None
+    par_lettre = {}
+    for code, _ in subs:
+        if code and code[-1].isalpha() and code[-1].islower():
+            par_lettre.setdefault(code[-1], []).append(code)
+    base = _mat_base_key(subs[0][0])
+    m = re.search(r'\b(R|SAE?)\s?(\d)\.(\d{1,2})\.?([a-zA-Z])(?![A-Za-zÀ-ÿ0-9])', memo, re.I)
+    if m and _mat_base_key(f"{'R' if m.group(1).upper() == 'R' else 'SAE'}{m.group(2)}.{m.group(3)}") == base:
+        lettre = m.group(4).lower()
+    else:                       # lettre minuscule après un point : « TMF.a » (pas « S.A.V. »)
+        m = re.search(r'[A-Za-zÀ-ÿ0-9]\.([a-z])(?![A-Za-zÀ-ÿ0-9])', memo)
+        lettre = m.group(1) if m else None
+    if lettre:
+        codes = par_lettre.get(lettre, [])
+        return codes[0] if len(codes) == 1 else None
+    # Par le nom : mots propres à chaque sous-matière, retrouvés dans le mémo
+    mots = {c: _ical_mots(n) for c, n in subs}
+    communs = set.intersection(*mots.values()) if mots else set()
+    mots_memo = _ical_mots(memo) - _ICAL_MOTS_VIDES
+    touches = [c for c, ms in mots.items()
+               if any(a.startswith(x) or x.startswith(a) for a in ms - communs for x in mots_memo)]
+    return touches[0] if len(touches) == 1 else None
+
+
 def _ical_types_deduits(groupe):
     """Cours sans « Type » (l'export « Emploi du temps Classe » d'Hyperplanning n'en
     donne pas) : types de séance possibles d'après le nom de son groupe, constatés dans
@@ -5407,7 +5480,7 @@ def _ical_types_deduits(groupe):
     return None
 
 
-def _ical_rapprocher(u, cands, pas, noms_cours, remplis=frozenset()):
+def _ical_rapprocher(u, cands, pas, noms_cours, remplis=frozenset(), sous_mat=None):
     """Séance de l'appli (événement du solveur) qui correspond à une unité d'un cours
     GIM d'Hyperplanning, parmi les séances de son enseignant (toutes celles de l'année :
     la Répartition Calendaire n'entre pas en compte ; à égalité, une séance hors de
@@ -5415,7 +5488,12 @@ def _ical_rapprocher(u, cands, pas, noms_cours, remplis=frozenset()):
     u = {classe, groupe, type (CM/TD/TP/PT, None = tout type), matiere, duree (min),
     sans_type (le fichier ne donne pas le type : il se déduit du groupe, cf.
     `_ical_types_deduits`, et un cours de toute la promotion ne va qu'à une séance
-    d'un seul groupe)}.
+    d'un seul groupe), base (matière d'ici d'après le code Apogée de l'export, R1.05 :
+    seules ses séances conviennent ; None sans code), memo}.
+    Sous-matières (sous_mat = {matière: [(code, nom)]}, R1.05a / R1.05b) : le mémo du
+    cours en désigne une (`_ical_sous_matiere`), sinon, si plusieurs conviennent
+    autant, rien n'est choisi : u['choix'] reçoit leurs codes, et le cours est à définir
+    dans le Planning (l'admin choisit).
     Indices : année (« BUT 1 »), formation (« ISP ALT », « Temps plein »), groupe (TD_1,
     TP12_3, TP12_ALT, GP2, FTP, ALT ; aucun = promotion entière), type, numéro de
     semestre en fin de nom de matière (« Anglais 3 ») ; puis, pour choisir : ressemblance
@@ -5426,7 +5504,8 @@ def _ical_rapprocher(u, cands, pas, noms_cours, remplis=frozenset()):
     classe, grp = u['classe'].upper(), (u['groupe'] or '').upper().replace(' ', '')
     m = re.search(r'BUT\s*(\d)', classe)
     annee = int(m.group(1)) if m else None
-    m = re.search(r'(\d)\s*$', u['matiere'])
+    base = u.get('base')
+    m = re.match(r'^(?:R|SAE)(\d)\.', base) if base else re.search(r'(\d)\s*$', u['matiere'])
     sem = f'S{m.group(1)}' if m else None
     alt_classe = 'ALT' in classe.replace('GIM', '')
     plein = 'TEMPS PLEIN' in classe
@@ -5437,6 +5516,8 @@ def _ical_rapprocher(u, cands, pas, noms_cours, remplis=frozenset()):
     for e in cands:
         # lignes DS / AaR d'une matière : un DS seulement pour une épreuve (Contrôle, Examen…)
         if e.type in ('DS', 'AAR') and (e.type == 'AAR' or not examen):
+            continue
+        if base and _mat_base_key(e.code) != base:
             continue
         if annee and e.annee != annee:
             continue
@@ -5476,10 +5557,28 @@ def _ical_rapprocher(u, cands, pas, noms_cours, remplis=frozenset()):
     out.sort(key=cle)
     # Aucun nom ressemblant parmi les séances possibles, alors que l'enseignant a une séance
     # de cette matière (d'un autre type ou d'un autre groupe) : ce n'est pas une autre
-    # matière, le cours n'est pas rapproché (il bloque le créneau)
-    if cle(out[0])[0] == 0 and any(_ical_nom_score(mots, sigle, noms_cours.get(e.course_id, '')) > 0
-                                   for e in cands):
+    # matière, le cours n'est pas rapproché (il bloque le créneau). Avec le code de la
+    # matière, le nom ne compte plus.
+    if not base and cle(out[0])[0] == 0 and any(_ical_nom_score(mots, sigle, noms_cours.get(e.course_id, '')) > 0
+                                                for e in cands):
         return None, False
+    # Sous-matières de la matière (R1.05a / R1.05b) : celle que désigne le mémo ; sans
+    # mémo qui en désigne une, si plusieurs conviennent autant que la première (même
+    # matière, même ressemblance du nom, même préférence d'épreuve), l'admin choisit
+    b0 = base or _mat_base_key(out[0].code)
+    subs = (sous_mat or {}).get(b0, [])
+    if len(subs) > 1:
+        vise = _ical_sous_matiere(u.get('memo'), subs)
+        if vise:
+            out = [e for e in out if e.code == vise]
+            if not out:
+                return None, False
+        else:
+            k2 = cle(out[0])[:2]
+            codes = sorted({e.code for e in out if _mat_base_key(e.code) == b0 and cle(e)[:2] == k2})
+            if len(codes) > 1:
+                u['choix'] = codes
+                return None, False
     k0 = cle(out[0])[:4]
     ambigu = len({(e.session_id, e.groupe) for e in out if cle(e)[:4] == k0}) > 1
     return out[0], ambigu
@@ -5557,6 +5656,10 @@ def _ical_preparer(db, cours, bornes, associations, libres):
                   for r in db.execute('''SELECT c.id, c.code, c.name, s.code, s.year_group FROM courses c
                                          JOIN semesters s ON s.id = c.semester_id''') if not _hors_repartition(r[2])]
     infos_cours = {k['id']: k for k in cours_info}
+    # Sous-matières de chaque matière (R1.05 -> [(R1.05a, TMF1 Dessin), (R1.05b, TMF1 Usinage)])
+    sous_mat = defaultdict(list)
+    for k in sorted(cours_info, key=lambda k: k['code']):
+        sous_mat[_mat_base_key(k['code'])].append((k['code'], k['nom']))
     cours_de_ens = defaultdict(set)
     for e in catalogue.values():
         if e.enseignant is not None:
@@ -5609,6 +5712,13 @@ def _ical_preparer(db, cours, bornes, associations, libres):
         for n in c['enseignants']:
             par_nom[n].append(c)
         if c['gim']:
+            # matière d'ici d'après le code Apogée (si l'appli la connaît), et sous-matière
+            # désignée par le mémo (« TMF.a : CAO ») : avant la clé, qui garde alors le mémo
+            b = _hp_course_code(c.get('code_hp')) if c.get('code_hp') else None
+            c['base'] = b if b in sous_mat else None
+            c['sous'] = _ical_sous_matiere(c.get('memo'), sous_mat.get(c['base'], [])) if c['base'] else None
+            # code de la matière tel que l'appli l'écrit (SAE3.2, R1.05 : sans lettre de sous-matière)
+            c['code_aff'] = re.sub(r'[a-z]$', '', sous_mat[c['base']][0][0]) if c['base'] else None
             c['cle'] = _ical_cle_cours(c)
     rapport, ecritures = [], {}
     repris_uids = set()         # cours GIM repris dans l'EDT (sous l'un de leurs enseignants)
@@ -5679,18 +5789,25 @@ def _ical_preparer(db, cours, bornes, associations, libres):
                     or hp_pdf.cle_nom(c['matiere']).startswith(_ICAL_PAS_COURS):
                 continue                     # aide à la réussite, réservation… : jamais une séance de l'appli
             dans_ce_cours = set()            # une séance par unité du cours, pas deux fois la même
+            trouves, a_choisir = [], set()
             for k, (cl, g) in enumerate(unites):
                 u = {'classe': cl, 'groupe': g, 'type': typ, 'matiere': c['matiere'], 'duree': b - a,
-                     'sans_type': c.get('sans_type'), 'pair': pair_de(w),
-                     'examen': cle_type in ('CONTROLE', 'EXAMEN', 'DS', 'EVALUATION')}
+                     'sans_type': c.get('sans_type'), 'pair': pair_de(w), 'base': c.get('base'),
+                     'memo': c.get('memo'), 'examen': cle_type in ('CONTROLE', 'EXAMEN', 'DS', 'EVALUATION')}
                 # à égalité, la séance qui n'a pas encore tout son volume (nb de séances)
                 remplis = {k2 for k2, n in nb_repris.items() if n >= volume.get(k2[0], 0)}
                 e, ambigu = _ical_rapprocher(
                     u, [x for x in cands if (x.session_id, x.groupe) not in dans_ce_cours],
-                    don.reg.pas, noms_cours, remplis)
+                    don.reg.pas, noms_cours, remplis, sous_mat)
+                a_choisir.update(u.get('choix') or ())
                 if e is None:
                     continue
                 dans_ce_cours.add((e.session_id, e.groupe))
+                trouves.append((k, e, ambigu))
+            if a_choisir:                    # sous-matière à choisir : tout le cours attend l'admin
+                lu['choix'] = sorted(a_choisir)
+                continue
+            for k, e, ambigu in trouves:
                 nb_repris[(e.session_id, e.groupe)] += 1
                 lu['repris'].append((k, e, ambigu))
         for lu in lus:
@@ -5700,7 +5817,10 @@ def _ical_preparer(db, cours, bornes, associations, libres):
             # de quoi montrer le cours dans le Planning et le définir (clic droit)
             hp = {'matiere': c['matiere'][:200], 'type_hp': (c['type'] or '')[:60], 'salle': (c['salle'] or '')[:120],
                   'unites': json.dumps([[cl, g] for cl, g in c['unites'] if 'GIM' in cl.upper()], ensure_ascii=False),
-                  'cle': c.get('cle'), 'libelle': libelle, 'fin': hm(b), 'memo': (c.get('memo') or '')[:200]}
+                  'cle': c.get('cle'), 'libelle': libelle, 'fin': hm(b), 'memo': (c.get('memo') or '')[:200],
+                  'code_matiere': c.get('code_aff'), 'choix': lu.get('choix')}
+            if c.get('code_aff'):
+                texte = f"{c['code_aff']} {texte}"
             if c.get('memo'):
                 texte = f"{texte} ({c['memo']})"
             for k, e, ambigu in sorted(lu['repris'], key=lambda x: x[0]):
@@ -5742,11 +5862,17 @@ def _ical_preparer(db, cours, bornes, associations, libres):
             continue
         sans = [o for o in ecr['occupe'] if o['gim'] and o['nature'] != 'couvert']
         quoi = {'incertain': 'à définir', 'autre': 'autre'}
+
+        def pourquoi(o):
+            if o['nature'] == 'incertain' and o.get('choix'):
+                return 'sous-matière à choisir : ' + ' ou '.join(o['choix'])
+            return quoi.get(o['nature'], o['nature'])
         ligne.update({'nb_non_rapproches': len(sans),
                       'nb_incertains': sum(1 for o in sans if o['nature'] == 'incertain'),
+                      'nb_sous_matiere': sum(1 for o in sans if o['nature'] == 'incertain' and o.get('choix')),
                       'nb_couverts': sum(1 for o in ecr['occupe'] if o['nature'] == 'couvert'),
                       'non_rapproches': [f"S{o['semaine']} {_ICAL_JOURS[o['jour']]} {o['debut']} {o['texte']}"
-                                         f" ({quoi.get(o['nature'], o['nature'])})" for o in sans[:60]],
+                                         f" ({pourquoi(o)})" for o in sans[:60]],
                       'exemples_bloques': [
                           f"S{o['semaine']} {_ICAL_JOURS[o['jour']]} {o['debut']}–{o['fin']} {o['libelle']}"
                           for o in ecr['occupe'][:4]]})
@@ -5760,6 +5886,11 @@ def _ical_preparer(db, cours, bornes, associations, libres):
              'absents': [n for i, n in profs if i not in vus],
              'profs': [{'id': i, 'name': n} for i, n in profs],
              'semaines': sorted(couvertes, key=ordre), 'nb_cours': len(cours), 'hors_annee': hors,
+             # cours GIM dont l'export donne le code matière (rapprochés par lui), et cours
+             # dont la sous-matière est à choisir (sans mémo qui la désigne), une fois chacun
+             'par_code': sum(1 for c in cours if c['gim'] and c.get('base')),
+             'sous_matiere': len({o['uid'] for e in ecritures.values() for o in e['occupe']
+                                  if o.get('choix') and o['nature'] == 'incertain'}),
              # export « Classe » : cours GIM sans type (rapprochés d'après le groupe), et
              # aucun cours d'un autre département pour bloquer les enseignants
              'sans_type': sum(1 for c in cours if c['gim'] and c.get('sans_type')),
@@ -5940,12 +6071,15 @@ def _planning_hp_etat(db):
         n = {k: v for k, v in db.execute('''SELECT nature, COUNT(DISTINCT cle || '|' || week_number || '|' || day_of_week
                                                    || '|' || start_time) FROM teacher_busy_hp
                                             WHERE nature IN ('incertain', 'autre') GROUP BY nature''')}
+        # … dont ceux qui attendent le choix de leur sous-matière
+        ns = db.execute('''SELECT COUNT(DISTINCT cle || '|' || week_number || '|' || day_of_week || '|' || start_time)
+                           FROM teacher_busy_hp WHERE nature = 'incertain' AND choix IS NOT NULL''').fetchone()
         w = db.execute('''SELECT DISTINCT week_number FROM teacher_busy_hp WHERE nature = 'incertain' ''').fetchall()
     except sqlite3.OperationalError:
         return None
     return {'cours': r[0] or 0, 'figes': r[1] or 0, 'libres': (r[0] or 0) - (r[1] or 0),
             'bloques': o[0] or 0, 'enseignants_bloques': o[1] or 0,
-            'incertains': n.get('incertain', 0), 'autres': n.get('autre', 0),
+            'incertains': n.get('incertain', 0), 'autres': n.get('autre', 0), 'sous_matiere': ns[0] or 0,
             'semaines_incertains': sorted(x[0] for x in w),
             'source': d[0] if d else None, 'date': d[1] if d else None}
 
@@ -5989,7 +6123,9 @@ def _hp_planning_semaine(db, semaine, slots):
             h = hors[k] = {'id': r['id'], 'ids': [], 'nature': r['nature'], 'day_of_week': r['day_of_week'],
                            'start_time': str(r['start_time'])[:5], 'end_time': str(r['end_time'])[:5],
                            'matiere': r['matiere'] or r['libelle'] or '', 'type_hp': r['type_hp'] or '',
-                           'memo': r['memo'] or '',
+                           'memo': r['memo'] or '', 'code': r['code_matiere'] or '',
+                           # sous-matières entre lesquelles choisir (à définir seulement)
+                           'choix': _hp_choix_liste(r['choix']) if r['nature'] == 'incertain' else [],
                            'unites': unites, 'salle': r['salle'] or '', 'room_id': salle_id(r['salle']),
                            'teachers': [], 'publics': _ical_publics(unites)}
         h['ids'].append(r['id'])
@@ -6049,7 +6185,8 @@ def _hp_appliquer_definition(db, cle, semaine, jour, debut, nature, seances, cat
         nat = 'autre' if nature == 'autre' else _ical_nature_auto(base['matiere'], base['type_hp'])
         nouvelles = [(t, nat, None, None) for t in tids]
     o = {'semaine': semaine, 'jour': jour, 'debut': debut, 'fin': str(base['end_time'])[:5], 'gim': True,
-         **{k: base[k] for k in ('libelle', 'matiere', 'type_hp', 'unites', 'salle', 'cle', 'memo')}}
+         **{k: base.get(k) for k in ('libelle', 'matiere', 'type_hp', 'unites', 'salle', 'cle', 'memo',
+                                     'code_matiere', 'choix')}}
     db.executemany(f'INSERT INTO teacher_busy_hp ({_HP_BUSY_COLS}) VALUES ({_HP_BUSY_PH})',
                    [_hp_busy_valeurs(t, dict(o, nature=n, session_id=sid, group_index=g),
                                      base['source'], base['imported_at']) for t, n, sid, g in nouvelles])
@@ -6100,13 +6237,23 @@ def planning_hp_definir_lire(bid):
     don, catalogue = _hp_catalogue(db)
     annees = {p[0] for p in _ical_publics(unites)}
     noms_cours = {x[0]: x[1] or '' for x in db.execute('SELECT id, name FROM courses')}
+    noms_par_code = {x[0]: x[1] or '' for x in db.execute('SELECT code, name FROM courses')}
     tp_types = {x[0]: x[1] for x in db.execute('SELECT id, tp_type FROM courses')}
     mots, sigle = _ical_mots(r['matiere']), _ical_sigle(r['matiere'])
     publics = {tuple(p) for p in _ical_publics(unites)}
     type_hp = _ICAL_TYPES.get(hp_pdf.cle_nom(r['type_hp']))
+    code_mat = r['code_matiere'] or ''
+    choix = _hp_choix_liste(r['choix'])
+    groupes_hp = {_ical_norm(g) for _, g in unites if g}
     # sien : séance d'un enseignant du cours ; public : elle s'adresse à sa promotion
-    # (FTP / ALT) ; meme_type : CM, TD, TP, PT comme dans Hyperplanning ; score : nom ressemblant
+    # (FTP / ALT) ; meme_type : CM, TD, TP, PT comme dans Hyperplanning ; score : nom
+    # ressemblant ; meme_matiere : la matière que donne le code de l'export (R1.05) ;
+    # vise : une des sous-matières entre lesquelles choisir ; meme_groupe : le groupe
+    # d'Hyperplanning (TD_2, TP12_3)
     seances = [{'sid': e.session_id, 'g': e.groupe, 'code': e.code, 'nom': noms_cours.get(e.course_id, ''),
+                'meme_matiere': bool(code_mat) and _mat_base_key(e.code) == _mat_base_key(code_mat),
+                'vise': e.code in choix,
+                'meme_groupe': _ical_norm(_lib_groupe(e, tp_types.get(e.course_id))) in groupes_hp,
                 'lib': _lib_groupe(e, tp_types.get(e.course_id)), 'type': e.type, 'semestre': e.semestre,
                 'annee': e.annee, 'formation': e.formation, 'duree': e.lon * don.reg.pas,
                 'enseignant_id': e.enseignant, 'enseignant': noms.get(e.enseignant) if e.enseignant else None,
@@ -6118,7 +6265,8 @@ def planning_hp_definir_lire(bid):
     return jsonify({
         'cours': {'id': bid, 'cle': r['cle'], 'semaine': w, 'jour': j, 'debut': debut,
                   'fin': str(r['end_time'])[:5], 'matiere': r['matiere'] or '', 'type_hp': r['type_hp'] or '',
-                  'memo': r['memo'] or '',
+                  'memo': r['memo'] or '', 'code': code_mat,
+                  'choix': [{'code': k, 'nom': noms_par_code.get(k, '')} for k in choix],
                   'unites': unites, 'salle': r['salle'] or '',
                   'enseignants': [{'id': t, 'name': noms.get(t, '?')} for t in tids],
                   'nature': next((l['nature'] for l in lignes if l['nature'] in ('matiere', 'repris')),

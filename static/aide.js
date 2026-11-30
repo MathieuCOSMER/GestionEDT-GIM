@@ -1053,6 +1053,12 @@ function _aideService() {
             type, numéro de semestre, nom de la matière — sigles compris : « Génie électrique 3 » pour GE 3 —, puis semestre de la
             saison et durée ; « ? » signale un choix incertain) et repris dans l'emploi du temps de l'appli, à sa place Hyperplanning,
             à la place de la même séance placée par l'appli cette semaine-là ;</li>
+            <li>quand l'export donne le <b>code de la matière</b> (« T3IR105:RES - Techno Méca Fluid 1 »), le cours ne va qu'à
+            une séance de cette matière (T3IR105 → R1.05, T3IS302 → SAE3.2), quel que soit son nom. Si la matière a des
+            <b>sous-matières</b> (R1.05a, R1.05b…) et que l'enseignant en a plusieurs, c'est le <b>mémo</b> du cours qui dit
+            laquelle : sa lettre après un point (« <b>TMF.a</b> : CAO », « R1.05b ») ou un mot de son nom (« Usinage »,
+            « Matériaux »). Sans mémo qui la désigne, l'appli ne choisit pas : le cours reste <b>à définir</b> dans le Planning
+            (« R1.05a ou R1.05b ? »), et vous choisissez d'un clic droit ;</li>
             <li>la <b>Répartition Calendaire n'entre pas en compte</b> : un cours qu'Hyperplanning pose une autre semaine que la
             répartition est repris quand même, là où il est. ${_aOng('Service › Comparaison')} montre ensuite ces écarts (séances
             « à placer » ou « en trop ») ; ${_aUi('Optimiser l\'EDT')} garde ces cours figés à leur place ;</li>
@@ -1082,7 +1088,10 @@ function _aideService() {
             <li>${_aUi('Autre')} : pas un cours de la maquette ; il reste affiché et bloque ses enseignants ;</li>
             <li>${_aUi('À définir')} (quand une définition existe) : la retire ;</li>
             <li>pour <b>ce cours seulement</b>, ou pour <b>tous les cours semblables</b> de l'année (même matière, type, groupes et
-            enseignants dans Hyperplanning) — d'office ce cours seulement pour une « Matière à préciser ».</li>
+            enseignants dans Hyperplanning) — d'office ce cours seulement pour une « Matière à préciser » ou une sous-matière à
+            choisir (les cours semblables peuvent être de l'une ou de l'autre).</li>
+            <li>pour une <b>sous-matière à choisir</b>, la fenêtre nomme les sous-matières possibles (marquées
+            <span class="pl-q">?</span>) et les met en tête de liste, celles du groupe du cours d'abord.</li>
         </ul>
         <p>Le <b>mémo</b> d'un cours dans Hyperplanning (« DS MECA 3 », « Oral info 3 ») est repris : il s'affiche en italique
         dans le cours et au survol. Un cours <b>« Aide à la réussite »</b> dont le mémo commence par <b>DS</b> est le DS de la
