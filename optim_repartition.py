@@ -189,9 +189,11 @@ class Probleme:
         return [w for w in perm if w in plage or w in deja] or perm
 
     def cible(self, r):
-        """Séances à placer : total actuel (mode stable, ligne déjà placée) ou fiche Matières."""
+        """Séances à placer : total actuel (mode stable, ligne déjà placée) ou fiche Matières,
+        moins les DS de la matière pris sur ces heures (`ds_pris`, lignes DS « sur le CM / TD »)."""
         slot = r.get('slot_duration') or 1.5
         fiche = int(r.get('nb_sessions') or 0) or int(round((r.get('total_hours') or 0) / slot))
+        fiche = max(0, fiche - int(round((r.get('ds_pris') or 0) / slot)))
         if self.mode == 'stable':
             n0 = sum(self.actuel[_cle(r)].values())
             if n0 > 0:

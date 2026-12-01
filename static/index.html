@@ -2158,9 +2158,15 @@
             <label for="rep-ligne-slot">Durée d'une séance (h)</label>
             <input type="number" id="rep-ligne-slot" min="0.5" max="8" step="0.25" style="width:110px">
         </div>
-        <p class="edtg-note" style="margin:0">Ses heures comptent comme du TD dans le service de l'enseignant, et se prennent
-            sur l'aide à la réussite du semestre (colonne Reste). « Optimiser l'EDT » ne les place pas : les DS se posent dans
-            Hyperplanning.</p>
+        <div class="form-group" id="rep-ligne-source-grp">
+            <label for="rep-ligne-source">Heures du DS prises sur</label>
+            <select id="rep-ligne-source" onchange="repLigneSourceNote()">
+                <option value="AAR">la réserve d'aide à la réussite (heures en plus)</option>
+                <option value="CM">les heures de CM du module</option>
+                <option value="TD">les heures de TD du module</option>
+            </select>
+        </div>
+        <p class="edtg-note" style="margin:0" id="rep-ligne-note"></p>
         <div class="form-actions" style="margin-top:14px">
             <button type="button" class="btn btn-secondary" onclick="closeModal('modal-rep-ligne')">Annuler</button>
             <button type="button" class="btn btn-primary" onclick="repLigneEnregistrer()">Enregistrer</button>
@@ -20715,15 +20721,60 @@ function typeDisp(r) {
 // Leur volume est ce qui est posé ; la colonne Reste donne ce qui reste d'aide à la réussite.
 function repEstLigneAar(r) { return !!r && ['DS', 'AAR'].includes((r.type || '').toUpperCase()); }
 
+// Ligne DS dont les heures sont prises sur celles de CM / TD du module (pas sur la réserve
+// d'aide à la réussite) : 'CM' | 'TD' | null
+function repDsSurModule(r) {
+    return r && (r.type || '').toUpperCase() === 'DS' && ['CM', 'TD'].includes(r.ds_source) ? r.ds_source : null;
+}
+// Lignes dont un tel DS consomme les heures : même matière, type choisi, face du DS, sinon
+// mutualisées, sinon (DS mutualisé) de chaque face ; tous les groupes (= _ds_lignes_cibles)
+function repDsCibles(ds) {
+    const typ = repDsSurModule(ds);
+    if (!typ || !_repartitionData) return [];
+    const all = _repartitionData.allRows || _repartitionData.rows;
+    const siennes = all.filter(r => r.course_id === ds.course_id && (r.type || '').toUpperCase() === typ);
+    for (const f of [ds.formation, 'MUT']) {
+        const meme = siennes.filter(r => r.formation === f);
+        if (meme.length) return meme;
+    }
+    return ds.formation === 'MUT' ? siennes : [];
+}
+// Heures de DS (copie de travail) prises sur une ligne de CM / TD
+function repDsPris(row) {
+    if (!_repartitionData || !['CM', 'TD'].includes((row.type || '').toUpperCase())) return 0;
+    const all = _repartitionData.allRows || _repartitionData.rows;
+    return all.filter(ds => ds.course_id === row.course_id && repDsSurModule(ds) && repDsCibles(ds).includes(row))
+        .reduce((s, ds) => s + Object.values(ds.by_week || {}).reduce((a, h) => a + h, 0), 0);
+}
+// Reste d'une ligne ordinaire : volume − posé − DS pris sur ses heures ; et le titre de sa case
+function repResteLigne(r) {
+    const placed = Object.values(r.by_week || {}).reduce((s, v) => s + v, 0);
+    const ds = repDsPris(r);
+    const fmt = h => String(Math.round(h * 100) / 100).replace('.', ',');
+    return { reste: Math.round((r.total_hours - placed - ds) * 100) / 100, ds,
+             titre: ds ? `${fmt(r.total_hours)} h au module − ${fmt(placed)} h posées − ${fmt(ds)} h de DS pris sur ces heures (ligne DS)` : '' };
+}
+// Réaffiche la case Reste d'une ligne ordinaire
+function repMajReste(r) {
+    const td = document.querySelector(`td[data-row-total="${r.session_id}_${r.group_index || 1}"]`);
+    if (!td || repEstLigneAar(r)) return;
+    const x = repResteLigne(r);
+    td.textContent = r.total_hours > 0 ? x.reste + 'h' : '';
+    td.classList.toggle('col-total-bad', Math.abs(x.reste) > 0.001);
+    if (x.titre) td.title = x.titre; else td.removeAttribute('title');
+}
+
 function _repFacesDe(f) { return f === 'MUT' ? ['FTP', 'ALT'] : [f]; }
 
 // Reste d'aide à la réussite pour une ligne DS / AaR (copie de travail) :
-// { reste, total, pris, texte (détail par face) } ; null si le semestre n'en a pas
+// { reste, total, pris, texte (détail par face) } ; null si le semestre n'en a pas.
+// Les lignes DS prises sur les heures de CM / TD du module n'y comptent pas.
 function repAarReste(r) {
     const d = _repartitionData;
     const budget = ((d && d.aarBySem) || {})[r.semester] || [];
     if (!budget.length) return null;
-    const lignes = ((d && (d.allRows || d.rows)) || []).filter(x => x.semester === r.semester && repEstLigneAar(x));
+    const lignes = ((d && (d.allRows || d.rows)) || []).filter(x => x.semester === r.semester && repEstLigneAar(x)
+                                                                    && !repDsSurModule(x));
     const pose = x => Object.values(x.by_week || {}).reduce((s, v) => s + v, 0);
     const fmt = h => String(Math.round(h * 100) / 100).replace('.', ',');
     const mut = budget.find(b => b.formation === 'MUT');
@@ -20791,14 +20842,45 @@ async function repLigneAjouter(cid, type, face, code) {
 
 let _repLigne = null;     // ligne DS / AaR dont l'enseignant / la durée se modifie
 
-function repLigneOuvrir(r) {
+async function repLigneOuvrir(r) {
     _repLigne = r;
     document.getElementById('rep-ligne-titre').textContent = `${r.course_code} · ligne ${typeDisp(r)} ${r.formation}`;
+    // Enseignants de l'année : la Répartition ne les charge pas d'elle-même (liste vide en y
+    // arrivant directement : « Enregistrer » aurait retiré l'enseignant de la ligne)
+    if (!(state.teachers || []).length) {
+        try { state.teachers = await api('/teachers' + svcQ()); } catch (e) { /* liste réduite à l'enseignant actuel */ }
+    }
     const ens = (state.teachers || []).slice().sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    if (r.teacher_id != null && !ens.some(t => t.id === r.teacher_id))
+        ens.unshift({ id: r.teacher_id, name: r.teacher || `enseignant n° ${r.teacher_id}` });
     document.getElementById('rep-ligne-ens').innerHTML = '<option value="">— sans enseignant —</option>'
         + ens.map(t => `<option value="${t.id}"${t.id === r.teacher_id ? ' selected' : ''}>${esc(t.name || '')}</option>`).join('');
     document.getElementById('rep-ligne-slot').value = r.slot_duration || 1.5;
+    // Ligne DS : ses heures viennent de la réserve d'aide à la réussite ou du CM / TD du module
+    // (seulement les types qui ont des heures dans la matière)
+    const estDs = (r.type || '').toUpperCase() === 'DS';
+    document.getElementById('rep-ligne-source-grp').style.display = estDs ? '' : 'none';
+    if (estDs) {
+        const all = (_repartitionData && (_repartitionData.allRows || _repartitionData.rows)) || [];
+        const sel = document.getElementById('rep-ligne-source');
+        [...sel.options].forEach(o => {
+            o.disabled = o.value !== 'AAR' && !all.some(x => x.course_id === r.course_id
+                && (x.type || '').toUpperCase() === o.value && x.total_hours > 0);
+        });
+        sel.value = r.ds_source || 'AAR';
+    }
+    repLigneSourceNote();
     openModal('modal-rep-ligne');
+}
+
+function repLigneSourceNote() {
+    const r = _repLigne;
+    if (!r) return;
+    const estDs = (r.type || '').toUpperCase() === 'DS';
+    const src = estDs ? document.getElementById('rep-ligne-source').value : 'AAR';
+    document.getElementById('rep-ligne-note').textContent = src === 'AAR'
+        ? `Ses heures s'ajoutent à celles du module : prises sur l'aide à la réussite du semestre (colonne Reste), elles comptent comme du TD dans le service de l'enseignant. « Optimiser l'EDT » ne les place pas : les DS se posent dans Hyperplanning.`
+        : `Le DS se fait sur les heures de ${src} du module : la ligne ${src} de la matière les déduit de son reste (chaque groupe pour un TD), elles ne touchent pas l'aide à la réussite et ne sont pas recomptées au service. « Optimiser l'EDT » ne les place pas : les DS se posent dans Hyperplanning.`;
 }
 
 async function repLigneEnregistrer() {
@@ -20806,9 +20888,10 @@ async function repLigneEnregistrer() {
     if (!r) return;
     const v = document.getElementById('rep-ligne-ens').value;
     const slot = parseFloat(String(document.getElementById('rep-ligne-slot').value).replace(',', '.'));
+    const corps = { teacher_id: v ? parseInt(v) : null, slot_duration: slot };
+    if ((r.type || '').toUpperCase() === 'DS') corps.ds_source = document.getElementById('rep-ligne-source').value;
     try {
-        await api(`/repartition/lignes/${r.session_id}` + svcQ(), { method: 'PUT',
-            body: JSON.stringify({ teacher_id: v ? parseInt(v) : null, slot_duration: slot }) });
+        await api(`/repartition/lignes/${r.session_id}` + svcQ(), { method: 'PUT', body: JSON.stringify(corps) });
         closeModal('modal-rep-ligne');
         toast(`${r.course_code} · ${typeDisp(r)} ${r.formation} : enregistré`);
         await loadRepartition();
@@ -23622,9 +23705,8 @@ function renderRepartition({ weeks, rows, special_weeks, specialBySem }) {
             ? `<span class="grp-tag${r.alt_group ? ' grp-tag-alt' : ''}">${esc(grpLabel)}</span>` : '';
         const badge = `<span class="badge ${typeColors[typeKey] || 'badge-cm'}">${esc(typeDisp(r))}</span>${grpTag}`;
         // Reste = total à placer − heures placées sur TOUTES les semaines (pas
-        // seulement celles affichées : le filtre Impair/Pair ne doit pas fausser le reste).
-        const placed = Object.values(r.by_week).reduce((s, v) => s + v, 0);
-        const remaining = Math.round((r.total_hours - placed) * 100) / 100;
+        // seulement celles affichées : le filtre Impair/Pair ne doit pas fausser le reste)
+        // − DS de la matière pris sur ces heures (repResteLigne)
         const sid = r.session_id;
         const rowKey = sid + '_' + grp;   // identité de ligne (session + groupe)
         const slot = r.slot_duration || 1.5;
@@ -23638,13 +23720,21 @@ function renderRepartition({ weeks, rows, special_weeks, specialBySem }) {
                      : `<td class="cell-empty ${cls}" ${attrs}>·</td>`;
         }).join('');
         const formTag = formCls === 'row-ftp' ? 'FTP' : formCls === 'row-alt' ? 'ALT' : formCls === 'row-mut' ? 'MUT' : '';
-        // Ligne DS / AaR : volume = ce qui est posé ; Reste = ce qui reste d'aide à la réussite au semestre
-        const aar = r.ligne_aar ? repAarReste(r) : null;
-        const totalCls = r.ligne_aar ? (aar && aar.reste < 0 ? ' col-total-bad' : '') : (remaining !== 0 ? ' col-total-bad' : '');
-        const totalTxt = r.ligne_aar ? (aar ? aar.reste + 'h' : '') : (r.total_hours > 0 ? remaining + 'h' : '');
-        const totalAttr = r.ligne_aar ? ` data-aar-sem="${esc(r.semester)}" title="${esc(aar ? aar.texte
-            : "Ce semestre n'a pas d'aide à la réussite (matière AaR) : rien à partager")}"` : '';
-        const modTitle = r.ligne_aar ? ` title="${esc(`Heures posées (${typeDisp(r)}, comptées en TD au service) : clic droit sur la ligne pour son enseignant ou la durée d'une séance`)}"` : '';
+        // Ligne DS / AaR : volume = ce qui est posé ; Reste = ce qui reste d'aide à la réussite au semestre,
+        // ou, pour une ligne DS prise sur les heures de CM / TD du module, « sur CM » / « sur TD »
+        // (la ligne CM / TD de la matière les déduit de son reste)
+        const surMod = repDsSurModule(r);
+        const aar = r.ligne_aar && !surMod ? repAarReste(r) : null;
+        const resteL = r.ligne_aar ? null : repResteLigne(r);
+        const totalCls = r.ligne_aar ? (aar && aar.reste < 0 ? ' col-total-bad' : '') : (resteL.reste !== 0 ? ' col-total-bad' : '');
+        const totalTxt = surMod ? `sur ${surMod}` : r.ligne_aar ? (aar ? aar.reste + 'h' : '') : (r.total_hours > 0 ? resteL.reste + 'h' : '');
+        const totalAttr = surMod ? ` title="${esc(`Heures prises sur celles de ${surMod} du module : la ligne ${surMod} de la matière les déduit de son reste (clic droit pour changer)`)}"`
+            : r.ligne_aar ? ` data-aar-sem="${esc(r.semester)}" title="${esc(aar ? aar.texte
+            : "Ce semestre n'a pas d'aide à la réussite (matière AaR) : rien à partager")}"`
+            : resteL.titre ? ` title="${esc(resteL.titre)}"` : '';
+        const modTitle = r.ligne_aar ? ` title="${esc(surMod
+            ? `Heures posées (DS pris sur les heures de ${surMod} du module : déjà dans son volume, pas recomptées au service) : clic droit sur la ligne pour son enseignant, la durée d'une séance ou l'origine des heures`
+            : `Heures posées (${typeDisp(r)}, prises sur l'aide à la réussite, comptées en TD au service) : clic droit sur la ligne pour son enseignant, la durée d'une séance${typeDisp(r) === 'DS' ? ' ou l\'origine des heures' : ''}`)}"` : '';
         // Colonne Formation fusionnée (rowspan) sur la 1re ligne du groupe uniquement
         const formColTd = formCell
             ? `<td class="s-col form-col form-${formCell.kind}" rowspan="${formCell.span}" style="left:0;z-index:2">${formCell.label}</td>`
@@ -23969,7 +24059,9 @@ function repRowMenu(tr) {
     if (repEstLigneAar(row)) {
         const vide = !Object.values(row.by_week).some(h => h > 0)
             && ![..._repDraft.cells.values()].some(c => c.sid === sid);
-        items.push({ label: 'Enseignant, durée de séance…', note: row.teacher || 'sans enseignant',
+        const estDs = (row.type || '').toUpperCase() === 'DS';
+        items.push({ label: estDs ? 'Enseignant, durée, heures prises sur…' : 'Enseignant, durée de séance…',
+                     note: (row.teacher || 'sans enseignant') + (estDs ? ` · ${repDsSurModule(row) ? 'sur ' + row.ds_source : 'sur AaR'}` : ''),
                      action: () => repLigneOuvrir(row) });
         items.push({ label: 'Retirer la ligne', note: vide ? '' : 'videz-la et enregistrez d\'abord',
                      disabled: !vide, action: () => repLigneRetirer(row) });
@@ -24602,12 +24694,10 @@ function repApplyCell(sid, week, group, newHours) {
                 const mod = document.querySelector(`td[data-row-mod="${rowKey}"]`);
                 if (mod) mod.textContent = row.total_hours > 0 ? row.total_hours + 'h' : '';
                 repAarRafraichir(row.semester);
+                // DS pris sur les heures de CM / TD du module : le reste de ces lignes change
+                repDsCibles(row).forEach(repMajReste);
             } else if (totalTd) {
-                const placed = Object.values(row.by_week).reduce((s, v) => s + v, 0);
-                const remaining = Math.round((row.total_hours - placed) * 100) / 100;
-                totalTd.textContent = row.total_hours > 0 ? remaining + 'h' : '';
-                if (Math.abs(remaining) > 0.001) totalTd.classList.add('col-total-bad');
-                else totalTd.classList.remove('col-total-bad');
+                repMajReste(row);
             }
 
             // Réaffiche les cellules « heures / semaine » des promos de la semaine éditée
