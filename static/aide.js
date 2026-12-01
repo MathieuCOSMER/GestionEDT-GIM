@@ -836,12 +836,15 @@ function _aideService() {
         ${_aUi('H. module')} est ce qui est posé, et leur ${_aUi('Reste')} donne ce qui <b>reste d'aide à la réussite</b> au semestre
         (en rouge s'il est dépassé ; le survol détaille par face — une ligne MUT compte pour les deux).</p>
         <ul>
-            <li>un DS se fait de deux façons : avec des <b>heures en plus</b>, prises sur la réserve d'aide à la réussite (par
-            défaut), ou <b>sur les heures du module</b>. ${_aUi('Enseignant, durée, heures prises sur…')}, au clic droit sur la ligne
-            DS, le choisit : réserve d'aide à la réussite, heures de <b>CM</b> ou heures de <b>TD</b> du module. Pris sur le CM ou le
-            TD, son ${_aUi('Reste')} affiche « sur CM » / « sur TD » : la ligne CM ou TD de la matière (chaque groupe pour un TD)
-            déduit ces heures de son propre reste, ${_aUi('Optimiser la répartition…')} lui fait placer autant de séances en moins,
-            et elles ne touchent ni l'aide à la réussite ni le service (déjà dans le volume du module) ;</li>
+            <li>un DS se fait de deux façons : avec des <b>heures en plus</b>, prises sur la réserve d'aide à la réussite, ou
+            <b>sur les heures du module</b> (CM ou TD) — et une même matière peut faire l'un et l'autre.
+            ${_aUi('Enseignant, durée, heures prises sur…')}, au clic droit sur la ligne DS, règle l'origine <b>par défaut</b> de
+            ses DS, puis celle de <b>chaque DS posé</b>, semaine par semaine (« comme la ligne », réserve, CM ou TD). Un DS pris sur
+            le module porte un petit repère CM / TD dans sa case (AaR pour un DS pris sur la réserve quand la ligne est par défaut sur
+            le module) ; la ligne CM ou TD de la matière (chaque groupe pour un TD) déduit ses heures de son propre reste,
+            ${_aUi('Optimiser la répartition…')} lui fait placer autant de séances en moins, et elles ne touchent ni l'aide à la
+            réussite ni le service (déjà dans le volume du module). Le ${_aUi('Reste')} de la ligne DS donne ce qui reste d'aide à la
+            réussite (« sur CM » si tous ses DS sont pris sur le module) ; le survol détaille ses DS par origine ;</li>
             <li>les heures prises sur l'aide à la réussite comptent comme du <b>TD</b> dans le service de l'enseignant de la ligne
             (${_aOng('Bilan Global')}) : par défaut celui de la matière, que le clic droit sur la ligne change ;</li>
             <li>${_aUi('Optimiser l\'EDT')} ne les place pas : les DS se posent dans Hyperplanning, et l'import de son EDT les
@@ -1140,9 +1143,11 @@ function _aideService() {
         elle manque (sans heures : la Comparaison montre l'écart). Un mémo que l'appli ne relie à aucune matière (« DS », « DS MM5 »)
         laisse le cours « hors programme » : un clic droit le définit. Un Contrôle ou un Examen va de préférence à la ligne DS de sa matière.
         Un cours de la matière elle-même au mémo « DS » avec <b>plusieurs enseignants</b> (ceux qui surveillent) va aussi à sa ligne
-        DS, compté pour un seul : l'enseignant de la ligne s'il en est, sinon le référent de la matière. Une ligne DS créée par l'import
-        prend ses heures sur l'aide à la réussite pour un DS posé en « Aide à la réussite », sur le CM (sinon le TD) du module pour
-        un DS posé dans le créneau de la matière — modifiable d'un clic droit dans la Répartition Calendaire.</p>
+        DS, compté pour un seul : l'enseignant de la ligne s'il en est, sinon le référent de la matière. Chaque DS repris garde la
+        façon dont il est posé : un DS posé en « Aide à la réussite » est pris sur la réserve d'aide à la réussite, un DS posé dans
+        le créneau de la matière sur ses heures de CM (sinon de TD). Une ligne DS créée par l'import prend cette origine par défaut ;
+        sur une ligne existante, l'import la note pour la semaine du DS quand elle diffère, sans toucher un choix fait à la main —
+        tout se modifie d'un clic droit dans la Répartition Calendaire.</p>
         <p>La définition est <b>retenue</b> : les imports suivants l'appliquent avant tout rapprochement. Le clic droit sur un cours
         repris d'Hyperplanning (📌 ou <span class="pl-hp-libre">HP</span>) ouvre la même fenêtre, pour corriger la séance choisie à
         l'import. Un cours défini comme la séance d'un autre enseignant reste à celui qui le fait dans Hyperplanning.</p>

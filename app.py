@@ -2448,6 +2448,16 @@ def _apply_migrations(db):
         db.execute('ALTER TABLE course_sessions ADD COLUMN ds_source TEXT')
     except sqlite3.OperationalError:
         pass
+    # … et, semaine par semaine, une autre origine que celle de la ligne : une même matière
+    # peut faire un DS sur ses heures et un autre sur la réserve d'aide à la réussite
+    db.execute('''
+        CREATE TABLE IF NOT EXISTS ds_semaines (
+            course_session_id INTEGER NOT NULL REFERENCES course_sessions(id) ON DELETE CASCADE,
+            week_number INTEGER NOT NULL,
+            source TEXT NOT NULL,
+            PRIMARY KEY (course_session_id, week_number)
+        )
+    ''')
     # Ordonnancement : la partie visée de la matière « pred » (toute la matière si
     # '', sinon CM / TD / TP / PT) doit être terminée avant le début de la partie
     # visée de la matière « succ ». Posé dans Contraintes Matière, sur la matière
@@ -5747,18 +5757,20 @@ def _ical_preparer(db, cours, bornes, associations, libres):
         tit = titulaire_module(k['id'], ft) if len(tids_c) > 1 else None
         if tit is not None:         # sous-matières (R1.01a / R1.01b) : celle du titulaire
             k = _ical_ds_matiere(texte, annees, pair_de(w), [tit], cours_info, cours_de_ens) or k
+        # origine des heures de CE DS : la réserve d'aide à la réussite s'il est posé en aide à la
+        # réussite, les heures du module (CM, sinon TD) s'il est posé dans le créneau de la matière
+        origine = 'AAR' if aar else next((t for t in ('CM', 'TD') if t in types_cours.get(k['id'], ())), 'AAR')
         e = lignes_ds.get((k['id'], ft))
         if e is None:
             lon = max(1, round(slot_aar.get((k['sem'], ft), 1.5) * 60 / don.reg.pas))
             e = lignes_ds[(k['id'], ft)] = solveur_edt.Evenement(
                 idx=-1, session_id=None, course_id=k['id'], code=k['code'], type='DS', formation=ft, annee=k['annee'],
                 groupe=1, nb_groupes=1, rang=0, lon=lon, enseignant=tit, salle=None, public=(), semestre=k['sem'])
-            source_ds[(k['id'], ft)] = 'AAR' if aar else next(
-                (t for t in ('CM', 'TD') if t in types_cours.get(k['id'], ())), 'AAR')
+            source_ds[(k['id'], ft)] = origine
         elif e.session_id is None and e.enseignant is None:
             e.enseignant = tit      # ligne à créer, vue d'abord sans titulaire
         qui = next((t for t in (e.enseignant, tit) if t is not None and t in tids_c), tids_c[0] if tids_c else None)
-        return e, qui
+        return e, qui, origine
     volume = {r[0]: int(r[1] or 0) for r in db.execute('SELECT id, nb_sessions FROM course_sessions')}
     # semaine du semestre pair (février → juillet) : départage les séances de même nom
     p0, p1 = cfg.get('semester_even_start_week'), cfg.get('semester_even_end_week')
@@ -5853,7 +5865,7 @@ def _ical_preparer(db, cours, bornes, associations, libres):
                 continue
             ds = ligne_ds(c, w)         # DS (mémo) : la ligne DS de sa matière, pour un seul enseignant
             if ds is not None:
-                e, qui = ds
+                e, qui, lu['ds_origine'] = ds
                 if (qui if qui is not None else tid) == tid:
                     lu['repris'].append((200, e, False))
                 else:
@@ -5927,6 +5939,8 @@ def _ical_preparer(db, cours, bornes, associations, libres):
                                      'creer': None if e.session_id else (
                                          e.course_id, e.formation, e.lon * don.reg.pas / 60, e.enseignant,
                                          source_ds.get((e.course_id, e.formation), 'AAR')),
+                                     # DS : origine de ses heures pour sa semaine (si elle diffère de la ligne)
+                                     'ds_origine': lu.get('ds_origine') if k == 200 else None,
                                      'hp': dict(hp, nature='matiere' if lu['regle'] else 'repris')})
             if lu['repris']:
                 repris_uids.add(c['uid'])
@@ -6118,6 +6132,20 @@ def planning_hp_importer():
                        AND COALESCE(origine, '') <> 'hp' ''', cle)]
             db.executemany('DELETE FROM timetable_slots WHERE id = ?', [(i,) for i in ids])
             remplaces += len(ids)
+    # Origine des heures de chaque DS repris, pour sa semaine, quand elle diffère de celle de
+    # sa ligne (DS posé en aide à la réussite sur une ligne « sur le CM », ou l'inverse) ; un
+    # choix déjà fait à la main pour cette semaine est gardé
+    defauts = {r[0]: _ds_source(r[1]) for r in db.execute(
+        "SELECT id, ds_source FROM course_sessions WHERE UPPER(teaching_type) = 'DS'")}
+    origines = 0
+    for ecr in ecritures.values():
+        for r in ecr['cours']:
+            o = r.get('ds_origine')
+            if o and r['session_id'] in defauts and o != defauts[r['session_id']]:
+                origines += db.execute('''INSERT OR IGNORE INTO ds_semaines (course_session_id, week_number, source)
+                                          VALUES (?, ?, ?)''', (r['session_id'], r['semaine'], o)).rowcount
+    if origines:
+        _sync_lignes_aar(db)
     db.commit()
     try:
         os.remove(chemin)
@@ -19745,7 +19773,9 @@ def get_course_wishes():
         for r in db.execute('''
                 SELECT c.id AS course_id, c.tp_type, c.name AS course_name, s.code AS semester_code,
                        cs.formation_type, cs.teaching_type, cs.nb_sessions, COALESCE(c.demutualisee, 0) AS demut,
-                       cs.total_hours, cs.slot_duration, t.name AS teacher_name
+                       cs.total_hours, cs.slot_duration, t.name AS teacher_name,
+                       (SELECT SUM(wh.hours) FROM weekly_hours wh WHERE wh.course_session_id = cs.id
+                           AND COALESCE(wh.group_index, 1) = 1) AS posees
                 FROM course_sessions cs
                 JOIN courses c ON c.id = cs.course_id
                 JOIN semesters s ON s.id = c.semester_id
@@ -19759,7 +19789,10 @@ def get_course_wishes():
                                                     'limites': dispo.get(r['semester_code']),
                                                     'semaines': listes.get(r['semester_code'])})
             slot = r['slot_duration'] or 1.5
-            nb = r['nb_sessions'] or (round((r['total_hours'] or 0) / slot) if slot > 0 else 0)
+            # ligne DS : tous ses DS posés, qu'ils viennent de l'aide à la réussite ou des heures
+            # du module (son volume ne garde que la part prise sur l'aide à la réussite)
+            nb = (round((r['posees'] or 0) / slot) if tt == 'DS' and slot > 0
+                  else r['nb_sessions'] or (round((r['total_hours'] or 0) / slot) if slot > 0 else 0))
             try:
                 groups = int(_group_multiplier(sg_map, mut_set, tpsep_set, r['semester_code'],
                                                ft, tt, r['tp_type'], demut=r['demut']) or 1)
@@ -22458,8 +22491,10 @@ def _hors_repartition(nom):
 _LIGNES_AAR = ('DS', 'AAR')
 _LIGNES_AAR_SQL = "UPPER(cs.teaching_type) IN ('DS', 'AAR')"
 _FACES_CODE = {'FTP': 0, 'ALT': 1, 'MUT': 2}
-# D'où viennent les heures d'une ligne DS (course_sessions.ds_source) : la réserve d'aide à la
-# réussite du semestre (heures en plus), ou les heures de CM / TD du module
+# D'où viennent les heures d'un DS : la réserve d'aide à la réussite du semestre (heures en
+# plus), ou les heures de CM / TD du module. Origine par défaut de la ligne DS
+# (course_sessions.ds_source), qu'une semaine peut changer (ds_semaines) : une même matière
+# fait ainsi un DS sur ses heures et un autre sur la réserve
 _DS_SOURCES = ('AAR', 'CM', 'TD')
 
 
@@ -22468,12 +22503,30 @@ def _ds_source(v):
     return v if v in _DS_SOURCES else 'AAR'
 
 
-def _ds_lignes_cibles(ds, rows):
-    """Lignes de la Répartition (mêmes dicts que _repartition_payload) dont une ligne DS
-    prise sur les heures de CM / TD du module consomme les heures : celles du type choisi
-    dans la même matière, de la face du DS, sinon mutualisées, sinon (DS mutualisé) de
-    chaque face ; tous leurs groupes (même règle dans la page : repDsCibles)."""
-    typ = ds.get('ds_source')
+def _ds_semaines(db, sids=None):
+    """Origines choisies semaine par semaine : {séance DS: {semaine: 'AAR' | 'CM' | 'TD'}}."""
+    out = {}
+    for r in db.execute('SELECT course_session_id, week_number, source FROM ds_semaines'):
+        if sids is None or r[0] in sids:
+            out.setdefault(r[0], {})[r[1]] = _ds_source(r[2])
+    return out
+
+
+def _ds_heures_par_source(ds):
+    """Heures posées d'une ligne DS (dict de _repartition_payload) par origine :
+    {'AAR': h, 'CM': h, 'TD': h} — la semaine choisie, sinon celle de la ligne."""
+    out = {s: 0.0 for s in _DS_SOURCES}
+    sem = ds.get('ds_semaines') or {}
+    for w, h in (ds.get('by_week') or {}).items():
+        out[sem.get(w) or ds.get('ds_source') or 'AAR'] += h or 0
+    return out
+
+
+def _ds_lignes_cibles(ds, rows, typ):
+    """Lignes de la Répartition (mêmes dicts que _repartition_payload) dont un DS pris sur
+    les heures de `typ` (CM / TD) du module consomme les heures : celles de ce type dans la
+    même matière, de la face du DS, sinon mutualisées, sinon (DS mutualisé) de chaque face ;
+    tous leurs groupes (même règle dans la page : repDsCibles)."""
     if typ not in ('CM', 'TD'):
         return []
     siennes = [r for r in rows if r['course_id'] == ds['course_id'] and (r['type'] or '').upper() == typ]
@@ -22486,17 +22539,19 @@ def _ds_lignes_cibles(ds, rows):
 
 def _sync_lignes_aar(db):
     """Volume (heures, nombre de séances) des lignes DS / AaR = heures posées dans la
-    Répartition Calendaire — sauf une ligne DS prise sur les heures de CM / TD du module :
-    ces heures sont déjà dans le volume du module, son volume reste nul (le service ne les
-    compte pas deux fois). L'appelant valide."""
-    somme = '''COALESCE((SELECT SUM(wh.hours) FROM weekly_hours wh WHERE wh.course_session_id = course_sessions.id
-                         AND COALESCE(wh.group_index, 1) = 1), 0)'''
+    Répartition Calendaire qui viennent de la réserve d'aide à la réussite : les semaines
+    d'une ligne DS dont le DS est pris sur les heures de CM / TD du module (la semaine, sinon
+    la ligne) n'y comptent pas — déjà dans le volume du module, le service ne les compte pas
+    deux fois. L'appelant valide."""
+    source = '''COALESCE((SELECT UPPER(d.source) FROM ds_semaines d WHERE d.course_session_id = wh.course_session_id
+                                AND d.week_number = wh.week_number),
+                         UPPER(COALESCE(course_sessions.ds_source, 'AAR')))'''
+    somme = f'''COALESCE((SELECT SUM(wh.hours) FROM weekly_hours wh WHERE wh.course_session_id = course_sessions.id
+                          AND COALESCE(wh.group_index, 1) = 1
+                          AND (UPPER(course_sessions.teaching_type) = 'AAR' OR {source} NOT IN ('CM', 'TD'))), 0)'''
     db.execute(f'''UPDATE course_sessions SET total_hours = {somme},
                        nb_sessions = CAST(ROUND({somme} / COALESCE(NULLIF(slot_duration, 0), 1.5)) AS INTEGER)
-                   WHERE UPPER(teaching_type) = 'AAR'
-                      OR (UPPER(teaching_type) = 'DS' AND UPPER(COALESCE(ds_source, 'AAR')) NOT IN ('CM', 'TD'))''')
-    db.execute('''UPDATE course_sessions SET total_hours = 0, nb_sessions = 0
-                  WHERE UPPER(teaching_type) = 'DS' AND UPPER(COALESCE(ds_source, 'AAR')) IN ('CM', 'TD')''')
+                   WHERE UPPER(teaching_type) IN ('DS', 'AAR')''')
 
 
 def _slots_aar(db):
@@ -22577,21 +22632,46 @@ def _ligne_aar(db, sid):
 @app.route('/api/repartition/lignes/<int:sid>', methods=['PUT'])
 def modifier_ligne_aar(sid):
     """Enseignant, durée de séance ou (ligne DS) origine des heures d'une ligne DS / AaR.
-    Corps {teacher_id: id | null, slot_duration: heures, ds_source: 'AAR' | 'CM' | 'TD'}
-    (un ou plusieurs)."""
+    Corps {teacher_id: id | null, slot_duration: heures, ds_source: 'AAR' | 'CM' | 'TD'
+    (origine par défaut de la ligne), ds_semaines: {semaine: 'AAR' | 'CM' | 'TD' | null}
+    (origine d'un DS ; null ou celle de la ligne : la semaine suit la ligne)} (un ou plusieurs)."""
     data = request.get_json(silent=True) or {}
     db = get_db()
     r = _ligne_aar(db, sid)
     if not r:
         return error_response('Ligne DS / AaR introuvable', 404)
+    est_ds = (r['teaching_type'] or '').upper() == 'DS'
+    if ('ds_source' in data or 'ds_semaines' in data) and not est_ds:
+        return error_response('L\'origine des heures ne se choisit que pour une ligne DS', 400)
+    types_ok = {t[0] for t in db.execute('''SELECT DISTINCT UPPER(teaching_type) FROM course_sessions WHERE course_id = ?
+                                            AND (nb_sessions > 0 OR total_hours > 0)''', (r['course_id'],))} | {'AAR'}
+
+    def origine(v):
+        src = str(v or '').upper()
+        if src not in _DS_SOURCES:
+            raise LookupError('Origine des heures : AAR, CM ou TD')
+        if src not in types_ok:
+            raise LookupError(f'{r["code"]} n\'a pas d\'heures de {src}')
+        return src
+    try:
+        defaut = origine(data['ds_source']) if 'ds_source' in data else _ds_source(r['ds_source'])
+        semaines = {}
+        for w, v in (data.get('ds_semaines') or {}).items():
+            semaines[int(w)] = None if v in (None, '') else origine(v)
+    except LookupError as e:
+        return error_response(str(e), 400)
+    except (TypeError, ValueError, AttributeError):
+        return error_response('Semaine invalide', 400)
     if 'ds_source' in data:
-        src = str(data.get('ds_source') or '').upper()
-        if (r['teaching_type'] or '').upper() != 'DS' or src not in _DS_SOURCES:
-            return error_response('Origine des heures : AAR, CM ou TD, pour une ligne DS', 400)
-        if src != 'AAR' and not db.execute('''SELECT 1 FROM course_sessions WHERE course_id = ? AND UPPER(teaching_type) = ?
-                                              AND (nb_sessions > 0 OR total_hours > 0)''', (r['course_id'], src)).fetchone():
-            return error_response(f'{r["code"]} n\'a pas d\'heures de {src}', 400)
-        db.execute('UPDATE course_sessions SET ds_source = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', (src, sid))
+        db.execute('UPDATE course_sessions SET ds_source = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', (defaut, sid))
+    for w, src in semaines.items():
+        if src is None or src == defaut:
+            db.execute('DELETE FROM ds_semaines WHERE course_session_id = ? AND week_number = ?', (sid, w))
+        else:
+            db.execute('''INSERT INTO ds_semaines (course_session_id, week_number, source) VALUES (?, ?, ?)
+                          ON CONFLICT(course_session_id, week_number) DO UPDATE SET source = excluded.source''',
+                       (sid, w, src))
+    if 'ds_source' in data or semaines:
         _sync_lignes_aar(db)
     if 'teacher_id' in data:
         tid = data.get('teacher_id')
@@ -22633,6 +22713,7 @@ def retirer_ligne_aar(sid):
                               'd\'abord dans le Planning (clic droit)', 409)
     db.execute('DELETE FROM weekly_hours WHERE course_session_id = ?', (sid,))
     db.execute('DELETE FROM course_group_teachers WHERE course_session_id = ?', (sid,))
+    db.execute('DELETE FROM ds_semaines WHERE course_session_id = ?', (sid,))
     db.execute('DELETE FROM course_sessions WHERE id = ?', (sid,))
     db.commit()
     _audit('REPARTITION_LIGNE_DELETE', ip=_client_ip(), user=session.get('user'), matiere=r['code'],
@@ -22843,17 +22924,24 @@ def _repartition_payload(semester_code):
 
     # Lignes DS / AaR : leur volume est ce qui est posé (rien « à placer ») ; elles se
     # partagent le total d'aide à la réussite du semestre (`aar`)
+    sem_ds = _ds_semaines(db, {r['session_id'] for r in out_rows if (r['type'] or '').upper() == 'DS'})
     for r in out_rows:
         if (r['type'] or '').upper() in _LIGNES_AAR:
             r['ligne_aar'] = True
             r['total_hours'] = round(sum(r['by_week'].values()), 2)
-    # Ligne DS prise sur les heures de CM / TD du module : ses heures posées comptent dans
-    # celles de ces lignes (`ds_pris`, h ; chaque groupe de TD passe le DS)
+            r['nb_sessions'] = int(round(r['total_hours'] / (r['slot_duration'] or 1.5)))
+        if (r['type'] or '').upper() == 'DS':
+            r['ds_semaines'] = sem_ds.get(r['session_id'], {})    # {semaine: origine} choisie à la semaine
+    # DS pris sur les heures de CM / TD du module (la semaine, sinon la ligne) : ils comptent
+    # dans les heures de ces lignes (`ds_pris`, h ; chaque groupe de TD passe le DS)
     for ds in out_rows:
-        if ds.get('ds_source') in ('CM', 'TD'):
-            h = sum(ds['by_week'].values())
-            for r in _ds_lignes_cibles(ds, out_rows):
-                r['ds_pris'] = round(r.get('ds_pris', 0) + h, 2)
+        if (ds['type'] or '').upper() != 'DS':
+            continue
+        par = _ds_heures_par_source(ds)
+        for typ in ('CM', 'TD'):
+            if par[typ]:
+                for r in _ds_lignes_cibles(ds, out_rows, typ):
+                    r['ds_pris'] = round(r.get('ds_pris', 0) + par[typ], 2)
 
     return {
         'weeks': weeks,

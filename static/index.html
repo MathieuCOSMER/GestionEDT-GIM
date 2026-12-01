@@ -685,6 +685,13 @@
         .col-total-bad { color: #dc2626 !important; }
         /* Brouillon de la répartition : cases modifiées pas encore enregistrées */
         .repartition-wrap td.cell-draft { box-shadow: inset 0 0 0 2px #b45309; font-weight: 700; }
+        /* Ligne DS : origine des heures du DS de la semaine (CM / TD du module, ou AaR quand la ligne est « sur le module ») */
+        .repartition-wrap td.cell-hours[data-dssrc]::after { content: attr(data-dssrc); font-size: .5rem; font-weight: 700;
+            color: #7c3aed; vertical-align: super; margin-left: 1px; }
+        .repartition-wrap td.cell-hours[data-dssrc="AaR"]::after { color: #0369a1; }
+        .rep-ds-sem { width: 100%; border-collapse: collapse; font-size: .85rem; margin-top: 4px; }
+        .rep-ds-sem td { padding: 3px 6px; border-bottom: 1px solid #f3f4f6; }
+        .rep-ds-sem select { padding: 2px 4px; border: 1px solid #d1d5db; border-radius: 5px; }
         @keyframes repCellFlash { from { box-shadow: inset 0 0 0 3px #4f46e5; } to { box-shadow: inset 0 0 0 3px transparent; } }
         .repartition-wrap td.cell-flash { animation: repCellFlash 1.2s ease-out; }
         .rep-draft-bar { margin-left: auto; display: flex; align-items: center; gap: 6px; }
@@ -2159,12 +2166,13 @@
             <input type="number" id="rep-ligne-slot" min="0.5" max="8" step="0.25" style="width:110px">
         </div>
         <div class="form-group" id="rep-ligne-source-grp">
-            <label for="rep-ligne-source">Heures du DS prises sur</label>
+            <label for="rep-ligne-source">Heures des DS prises sur (par défaut)</label>
             <select id="rep-ligne-source" onchange="repLigneSourceNote()">
                 <option value="AAR">la réserve d'aide à la réussite (heures en plus)</option>
                 <option value="CM">les heures de CM du module</option>
                 <option value="TD">les heures de TD du module</option>
             </select>
+            <div id="rep-ligne-semaines"></div>
         </div>
         <p class="edtg-note" style="margin:0" id="rep-ligne-note"></p>
         <div class="form-actions" style="margin-top:14px">
@@ -20721,16 +20729,23 @@ function typeDisp(r) {
 // Leur volume est ce qui est posé ; la colonne Reste donne ce qui reste d'aide à la réussite.
 function repEstLigneAar(r) { return !!r && ['DS', 'AAR'].includes((r.type || '').toUpperCase()); }
 
-// Ligne DS dont les heures sont prises sur celles de CM / TD du module (pas sur la réserve
-// d'aide à la réussite) : 'CM' | 'TD' | null
-function repDsSurModule(r) {
-    return r && (r.type || '').toUpperCase() === 'DS' && ['CM', 'TD'].includes(r.ds_source) ? r.ds_source : null;
+// Origine des heures d'un DS : la réserve d'aide à la réussite ('AAR', heures en plus) ou les
+// heures de CM / TD du module. Celle de la ligne DS (ds_source) vaut par défaut ; une semaine
+// peut en avoir une autre (ds_semaines) : une même matière fait un DS sur ses heures, un autre
+// sur la réserve
+function repEstDs(r) { return !!r && (r.type || '').toUpperCase() === 'DS'; }
+function repDsSource(ds, w) { return ((ds.ds_semaines || {})[w]) || ds.ds_source || 'AAR'; }
+// Heures posées (copie de travail) d'une ligne DS, par origine : { AAR, CM, TD }
+function repDsParSource(ds) {
+    const out = { AAR: 0, CM: 0, TD: 0 };
+    Object.entries(ds.by_week || {}).forEach(([w, h]) => { out[repDsSource(ds, w)] += h || 0; });
+    return out;
 }
-// Lignes dont un tel DS consomme les heures : même matière, type choisi, face du DS, sinon
-// mutualisées, sinon (DS mutualisé) de chaque face ; tous les groupes (= _ds_lignes_cibles)
-function repDsCibles(ds) {
-    const typ = repDsSurModule(ds);
-    if (!typ || !_repartitionData) return [];
+// Lignes dont les DS pris sur les heures de `typ` (CM / TD) consomment les heures : même
+// matière, ce type, face du DS, sinon mutualisées, sinon (DS mutualisé) de chaque face ; tous
+// les groupes (= _ds_lignes_cibles)
+function repDsCibles(ds, typ) {
+    if (!repEstDs(ds) || !['CM', 'TD'].includes(typ) || !_repartitionData) return [];
     const all = _repartitionData.allRows || _repartitionData.rows;
     const siennes = all.filter(r => r.course_id === ds.course_id && (r.type || '').toUpperCase() === typ);
     for (const f of [ds.formation, 'MUT']) {
@@ -20741,10 +20756,30 @@ function repDsCibles(ds) {
 }
 // Heures de DS (copie de travail) prises sur une ligne de CM / TD
 function repDsPris(row) {
-    if (!_repartitionData || !['CM', 'TD'].includes((row.type || '').toUpperCase())) return 0;
+    const typ = (row.type || '').toUpperCase();
+    if (!_repartitionData || !['CM', 'TD'].includes(typ)) return 0;
     const all = _repartitionData.allRows || _repartitionData.rows;
-    return all.filter(ds => ds.course_id === row.course_id && repDsSurModule(ds) && repDsCibles(ds).includes(row))
-        .reduce((s, ds) => s + Object.values(ds.by_week || {}).reduce((a, h) => a + h, 0), 0);
+    return all.filter(ds => ds.course_id === row.course_id && repEstDs(ds) && repDsCibles(ds, typ).includes(row))
+        .reduce((s, ds) => s + repDsParSource(ds)[typ], 0);
+}
+// Case Reste d'une ligne DS / AaR : { texte, titre, bad } — ce qui reste d'aide à la réussite
+// au semestre ; une ligne DS dont tous les DS sont pris sur les heures du module : « sur CM »
+function repResteLigneAar(r) {
+    const aar = repAarReste(r);
+    const fmt = h => String(Math.round(h * 100) / 100).replace('.', ',');
+    const base = { texte: aar ? aar.reste + 'h' : '', bad: !!aar && aar.reste < 0,
+                   titre: aar ? aar.texte : "Ce semestre n'a pas d'aide à la réussite (matière AaR) : rien à partager" };
+    if (!repEstDs(r)) return base;
+    const par = repDsParSource(r), def = r.ds_source || 'AAR';
+    const lib = t => (t === 'AAR' ? "l'aide à la réussite" : t);
+    const detail = `DS posés : ${['AAR', 'CM', 'TD'].filter(t => par[t] > 0).map(t => `${fmt(par[t])} h sur ${lib(t)}`).join(' · ')
+        || 'aucun'}\nPar défaut, pris sur ${lib(def)} (clic droit : la ligne, ou semaine par semaine)`;
+    if (def !== 'AAR' && !par.AAR) {
+        const mod = ['CM', 'TD'].filter(t => par[t] > 0 || def === t);
+        return { texte: 'sur ' + mod.join('+'), bad: false,
+                 titre: `Heures prises sur celles de ${mod.join(' et ')} du module : la ligne ${mod.join(' / ')} de la matière les déduit de son reste\n${detail}` };
+    }
+    return { ...base, titre: base.titre + '\n' + detail };
 }
 // Reste d'une ligne ordinaire : volume − posé − DS pris sur ses heures ; et le titre de sa case
 function repResteLigne(r) {
@@ -20768,14 +20803,13 @@ function _repFacesDe(f) { return f === 'MUT' ? ['FTP', 'ALT'] : [f]; }
 
 // Reste d'aide à la réussite pour une ligne DS / AaR (copie de travail) :
 // { reste, total, pris, texte (détail par face) } ; null si le semestre n'en a pas.
-// Les lignes DS prises sur les heures de CM / TD du module n'y comptent pas.
+// Les DS pris sur les heures de CM / TD du module n'y comptent pas.
 function repAarReste(r) {
     const d = _repartitionData;
     const budget = ((d && d.aarBySem) || {})[r.semester] || [];
     if (!budget.length) return null;
-    const lignes = ((d && (d.allRows || d.rows)) || []).filter(x => x.semester === r.semester && repEstLigneAar(x)
-                                                                    && !repDsSurModule(x));
-    const pose = x => Object.values(x.by_week || {}).reduce((s, v) => s + v, 0);
+    const lignes = ((d && (d.allRows || d.rows)) || []).filter(x => x.semester === r.semester && repEstLigneAar(x));
+    const pose = x => (repEstDs(x) ? repDsParSource(x).AAR : Object.values(x.by_week || {}).reduce((s, v) => s + v, 0));
     const fmt = h => String(Math.round(h * 100) / 100).replace('.', ',');
     const mut = budget.find(b => b.formation === 'MUT');
     const parts = (mut ? [['', mut.total, lignes]]
@@ -20798,10 +20832,11 @@ function repAarRafraichir(sem) {
     document.querySelectorAll(`#repartition-table td[data-aar-sem="${sem}"]`).forEach(td => {
         const tr = td.closest('tr');
         const r = repRowFor(parseInt(tr.dataset.sid), parseInt(tr.dataset.group) || 1);
-        const a = r && repAarReste(r);
-        td.textContent = a ? a.reste + 'h' : '';
-        td.title = a ? a.texte : "Ce semestre n'a pas d'aide à la réussite (matière AaR) : rien à partager";
-        td.classList.toggle('col-total-bad', !!a && a.reste < 0);
+        if (!r) return;
+        const x = repResteLigneAar(r);
+        td.textContent = x.texte;
+        td.title = x.titre;
+        td.classList.toggle('col-total-bad', x.bad);
     });
 }
 
@@ -20860,14 +20895,33 @@ async function repLigneOuvrir(r) {
     // (seulement les types qui ont des heures dans la matière)
     const estDs = (r.type || '').toUpperCase() === 'DS';
     document.getElementById('rep-ligne-source-grp').style.display = estDs ? '' : 'none';
+    document.getElementById('rep-ligne-semaines').innerHTML = '';
     if (estDs) {
         const all = (_repartitionData && (_repartitionData.allRows || _repartitionData.rows)) || [];
         const sel = document.getElementById('rep-ligne-source');
-        [...sel.options].forEach(o => {
-            o.disabled = o.value !== 'AAR' && !all.some(x => x.course_id === r.course_id
-                && (x.type || '').toUpperCase() === o.value && x.total_hours > 0);
-        });
+        const possibles = ['AAR', ...['CM', 'TD'].filter(t => all.some(x => x.course_id === r.course_id
+            && (x.type || '').toUpperCase() === t && x.total_hours > 0))];
+        [...sel.options].forEach(o => { o.disabled = !possibles.includes(o.value); });
         sel.value = r.ds_source || 'AAR';
+        // Semaine par semaine : les DS posés (copie de travail), chacun « comme la ligne » ou
+        // avec sa propre origine — une même matière fait un DS sur ses heures, un autre sur la réserve
+        const anchor = (state.config && state.config.academic_start_week) || 36, mw = maxWeek();
+        const skey = w => (w >= anchor ? w - anchor : w - anchor + mw);
+        // semaines qui ont un DS posé, et celles dont l'origine est déjà choisie (par l'import
+        // d'Hyperplanning, avant que ses heures soient posées)
+        const semaines = [...new Set([...Object.keys(r.by_week || {}).filter(w => r.by_week[w] > 0),
+                                      ...Object.keys(r.ds_semaines || {})].map(Number))].sort((a, b) => skey(a) - skey(b));
+        const lib = { AAR: "la réserve d'aide à la réussite", CM: 'les heures de CM', TD: 'les heures de TD' };
+        const fmt = h => String(Math.round(h * 100) / 100).replace('.', ',');
+        document.getElementById('rep-ligne-semaines').innerHTML = semaines.length
+            ? `<div class="edtg-note" style="margin-top:8px">DS posés, semaine par semaine :</div><table class="rep-ds-sem">${
+                semaines.map(w => {
+                    const v = (r.ds_semaines || {})[w] || '';
+                    return `<tr><td>S${w}</td><td>${r.by_week[w] ? fmt(r.by_week[w]) + ' h' : '<span class="edtg-note">rien de posé</span>'}</td><td><select data-ds-sem="${w}">
+                        <option value=""${v ? '' : ' selected'}>comme la ligne</option>${possibles.map(t =>
+                        `<option value="${t}"${v === t ? ' selected' : ''}>${lib[t]}</option>`).join('')}</select></td></tr>`;
+                }).join('')}</table>`
+            : `<div class="edtg-note" style="margin-top:6px">Aucun DS posé : l'origine se choisira aussi semaine par semaine une fois les DS posés.</div>`;
     }
     repLigneSourceNote();
     openModal('modal-rep-ligne');
@@ -20878,9 +20932,10 @@ function repLigneSourceNote() {
     if (!r) return;
     const estDs = (r.type || '').toUpperCase() === 'DS';
     const src = estDs ? document.getElementById('rep-ligne-source').value : 'AAR';
-    document.getElementById('rep-ligne-note').textContent = src === 'AAR'
-        ? `Ses heures s'ajoutent à celles du module : prises sur l'aide à la réussite du semestre (colonne Reste), elles comptent comme du TD dans le service de l'enseignant. « Optimiser l'EDT » ne les place pas : les DS se posent dans Hyperplanning.`
-        : `Le DS se fait sur les heures de ${src} du module : la ligne ${src} de la matière les déduit de son reste (chaque groupe pour un TD), elles ne touchent pas l'aide à la réussite et ne sont pas recomptées au service. « Optimiser l'EDT » ne les place pas : les DS se posent dans Hyperplanning.`;
+    document.getElementById('rep-ligne-note').textContent = !estDs
+        ? `Ses heures s'ajoutent à celles du module : prises sur l'aide à la réussite du semestre (colonne Reste), elles comptent comme du TD dans le service de l'enseignant.`
+        : `Un DS pris sur l'aide à la réussite ajoute des heures au module : elles se prennent sur la réserve du semestre (colonne Reste) et comptent comme du TD dans le service de l'enseignant. Un DS pris sur les heures de CM / TD du module en fait partie : la ligne CM / TD de la matière les déduit de son reste (chaque groupe pour un TD), sans toucher la réserve ni le service. Par défaut, les DS de cette ligne sont pris sur ${
+            src === 'AAR' ? "l'aide à la réussite" : 'les heures de ' + src}. « Optimiser l'EDT » ne place pas les DS : ils se posent dans Hyperplanning.`;
 }
 
 async function repLigneEnregistrer() {
@@ -20889,7 +20944,14 @@ async function repLigneEnregistrer() {
     const v = document.getElementById('rep-ligne-ens').value;
     const slot = parseFloat(String(document.getElementById('rep-ligne-slot').value).replace(',', '.'));
     const corps = { teacher_id: v ? parseInt(v) : null, slot_duration: slot };
-    if ((r.type || '').toUpperCase() === 'DS') corps.ds_source = document.getElementById('rep-ligne-source').value;
+    if ((r.type || '').toUpperCase() === 'DS') {
+        corps.ds_source = document.getElementById('rep-ligne-source').value;
+        // origine de chaque DS listé ('' : comme la ligne)
+        corps.ds_semaines = {};
+        document.querySelectorAll('#rep-ligne-semaines select[data-ds-sem]').forEach(s => {
+            corps.ds_semaines[s.dataset.dsSem] = s.value || null;
+        });
+    }
     try {
         await api(`/repartition/lignes/${r.session_id}` + svcQ(), { method: 'PUT', body: JSON.stringify(corps) });
         closeModal('modal-rep-ligne');
@@ -23710,31 +23772,35 @@ function renderRepartition({ weeks, rows, special_weeks, specialBySem }) {
         const sid = r.session_id;
         const rowKey = sid + '_' + grp;   // identité de ligne (session + groupe)
         const slot = r.slot_duration || 1.5;
+        // DS dont l'origine des heures n'est pas la réserve d'aide à la réussite, ou ligne DS dont
+        // l'origine par défaut est le module : repère CM / TD / AaR dans la case
+        const dsRep = w => {
+            if (!repEstDs(r)) return '';
+            const s = repDsSource(r, w);
+            return s !== 'AAR' || (r.ds_source || 'AAR') !== 'AAR' ? ` data-dssrc="${s === 'AAR' ? 'AaR' : s}"` : '';
+        };
         const cells = weeks.map((w, i) => {
             const h = r.by_week[w];
             // Case modifiée dans le brouillon, pas encore enregistrée
             const dc = hasDraft && _repDraft.cells.get(repDraftKey(sid, grp, w));
             const cls = weekDataCls(w, formCls, r.semester) + sepCls(i) + (dc ? ' cell-draft' : '');
-            const attrs = `data-sid="${sid}" data-week="${w}" data-group="${grp}"${dc ? ` title="${esc(repDraftTitle(dc))}"` : ''}`;
+            const attrs = `data-sid="${sid}" data-week="${w}" data-group="${grp}"${dsRep(w)}${dc ? ` title="${esc(repDraftTitle(dc))}"` : ''}`;
             return h ? `<td class="cell-hours ${cls}" ${attrs}>${h}</td>`
                      : `<td class="cell-empty ${cls}" ${attrs}>·</td>`;
         }).join('');
         const formTag = formCls === 'row-ftp' ? 'FTP' : formCls === 'row-alt' ? 'ALT' : formCls === 'row-mut' ? 'MUT' : '';
         // Ligne DS / AaR : volume = ce qui est posé ; Reste = ce qui reste d'aide à la réussite au semestre,
-        // ou, pour une ligne DS prise sur les heures de CM / TD du module, « sur CM » / « sur TD »
+        // ou « sur CM » / « sur TD » pour une ligne DS dont tous les DS sont pris sur les heures du module
         // (la ligne CM / TD de la matière les déduit de son reste)
-        const surMod = repDsSurModule(r);
-        const aar = r.ligne_aar && !surMod ? repAarReste(r) : null;
+        const ra = r.ligne_aar ? repResteLigneAar(r) : null;
         const resteL = r.ligne_aar ? null : repResteLigne(r);
-        const totalCls = r.ligne_aar ? (aar && aar.reste < 0 ? ' col-total-bad' : '') : (resteL.reste !== 0 ? ' col-total-bad' : '');
-        const totalTxt = surMod ? `sur ${surMod}` : r.ligne_aar ? (aar ? aar.reste + 'h' : '') : (r.total_hours > 0 ? resteL.reste + 'h' : '');
-        const totalAttr = surMod ? ` title="${esc(`Heures prises sur celles de ${surMod} du module : la ligne ${surMod} de la matière les déduit de son reste (clic droit pour changer)`)}"`
-            : r.ligne_aar ? ` data-aar-sem="${esc(r.semester)}" title="${esc(aar ? aar.texte
-            : "Ce semestre n'a pas d'aide à la réussite (matière AaR) : rien à partager")}"`
+        const totalCls = r.ligne_aar ? (ra.bad ? ' col-total-bad' : '') : (resteL.reste !== 0 ? ' col-total-bad' : '');
+        const totalTxt = r.ligne_aar ? ra.texte : (r.total_hours > 0 ? resteL.reste + 'h' : '');
+        const totalAttr = r.ligne_aar ? ` data-aar-sem="${esc(r.semester)}" title="${esc(ra.titre)}"`
             : resteL.titre ? ` title="${esc(resteL.titre)}"` : '';
-        const modTitle = r.ligne_aar ? ` title="${esc(surMod
-            ? `Heures posées (DS pris sur les heures de ${surMod} du module : déjà dans son volume, pas recomptées au service) : clic droit sur la ligne pour son enseignant, la durée d'une séance ou l'origine des heures`
-            : `Heures posées (${typeDisp(r)}, prises sur l'aide à la réussite, comptées en TD au service) : clic droit sur la ligne pour son enseignant, la durée d'une séance${typeDisp(r) === 'DS' ? ' ou l\'origine des heures' : ''}`)}"` : '';
+        const modTitle = r.ligne_aar ? ` title="${esc(repEstDs(r)
+            ? `DS posés : ceux pris sur l'aide à la réussite comptent en TD au service ; ceux pris sur les heures de CM / TD du module (repère CM / TD dans la case) sont déjà dans son volume. Clic droit sur la ligne : enseignant, durée, origine des heures (la ligne, ou semaine par semaine)`
+            : `Heures posées (${typeDisp(r)}, prises sur l'aide à la réussite, comptées en TD au service) : clic droit sur la ligne pour son enseignant ou la durée d'une séance`)}"` : '';
         // Colonne Formation fusionnée (rowspan) sur la 1re ligne du groupe uniquement
         const formColTd = formCell
             ? `<td class="s-col form-col form-${formCell.kind}" rowspan="${formCell.span}" style="left:0;z-index:2">${formCell.label}</td>`
@@ -24061,7 +24127,11 @@ function repRowMenu(tr) {
             && ![..._repDraft.cells.values()].some(c => c.sid === sid);
         const estDs = (row.type || '').toUpperCase() === 'DS';
         items.push({ label: estDs ? 'Enseignant, durée, heures prises sur…' : 'Enseignant, durée de séance…',
-                     note: (row.teacher || 'sans enseignant') + (estDs ? ` · ${repDsSurModule(row) ? 'sur ' + row.ds_source : 'sur AaR'}` : ''),
+                     note: (row.teacher || 'sans enseignant') + (estDs ? ` · ${(() => {
+                         const par = repDsParSource(row), def = row.ds_source || 'AAR';
+                         const srcs = ['AAR', 'CM', 'TD'].filter(t => par[t] > 0 || (t === def && !Object.keys(row.by_week || {}).length));
+                         return 'sur ' + (srcs.length ? srcs : [def]).map(t => (t === 'AAR' ? 'AaR' : t)).join(' + ');
+                     })()}` : ''),
                      action: () => repLigneOuvrir(row) });
         items.push({ label: 'Retirer la ligne', note: vide ? '' : 'videz-la et enregistrez d\'abord',
                      disabled: !vide, action: () => repLigneRetirer(row) });
@@ -24695,7 +24765,7 @@ function repApplyCell(sid, week, group, newHours) {
                 if (mod) mod.textContent = row.total_hours > 0 ? row.total_hours + 'h' : '';
                 repAarRafraichir(row.semester);
                 // DS pris sur les heures de CM / TD du module : le reste de ces lignes change
-                repDsCibles(row).forEach(repMajReste);
+                [...repDsCibles(row, 'CM'), ...repDsCibles(row, 'TD')].forEach(repMajReste);
             } else if (totalTd) {
                 repMajReste(row);
             }
