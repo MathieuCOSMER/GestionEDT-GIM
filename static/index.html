@@ -1261,6 +1261,11 @@
             <label style="font-weight:400;display:inline-flex;align-items:center;gap:4px;margin-left:8px"
                    title="Matières qui ont une matière à placer avant elles, ou qui doivent elles-mêmes passer avant une autre">
                 <input type="checkbox" id="mc-ord-only" onchange="renderCourseConstraints()"> Avec ordonnancement</label>
+            <button type="button" class="btn btn-secondary btn-sm" id="mc-rep-btn" style="margin-left:12px;display:none" onclick="openMcRep()"
+                    title="Remplit la répartition souhaitée des matières affichées d'après leur placement dans la Répartition Calendaire — dans la copie de travail, à vérifier puis enregistrer">
+                Reprendre la répartition…</button>
+            <button type="button" class="btn btn-primary btn-sm" id="mc-save-all" style="margin-left:8px;display:none" onclick="mcEnregistrerTout()"
+                    title="Enregistrer toutes les matières modifiées">Enregistrer tout</button>
         </div>
     </div>
     <div id="contraintes-matiere-content"><div class="spinner">Chargement…</div></div>
@@ -1862,6 +1867,10 @@
                     title="Propose une répartition des heures semaine par semaine pour les semestres affichés, qui respecte les contraintes matière (ordonnancements, répartition souhaitée), le calendrier et les charges — posée dans le brouillon, rien n'est enregistré. L'emploi du temps (jours et heures) s'optimise dans Service › Planning.">
                 Optimiser la répartition…
             </button>
+            <button class="btn btn-secondary btn-sm rep-tool-restricted" style="margin-left:8px" onclick="openRepEdt()"
+                    title="Remplace les heures de matières choisies par celles des cours posés dans l'EDT (Service › Planning : emploi du temps importé d'Hyperplanning) — posé dans le brouillon, rien n'est enregistré. Aussi au clic droit sur la ligne bleue d'une matière.">
+                Reprendre l'EDT…
+            </button>
             <button class="btn btn-secondary btn-sm export-btn" style="margin-left:8px" onclick="exportRepartitionExcel(this)">
                 Export Excel
             </button>
@@ -2357,6 +2366,72 @@
             <button type="button" class="btn btn-secondary" id="edtgen-stop" style="display:none" onclick="stopEdtGen()">Arrêter (après le calcul en cours)</button>
             <button type="button" class="btn btn-secondary" onclick="closeModal('modal-edt-gen')">Fermer</button>
             <button type="button" class="btn btn-primary" id="edtgen-run" onclick="runEdtGen()">Lancer</button>
+        </div>
+    </div>
+</div>
+
+<!-- ===== MODAL RÉPARTITION SOUHAITÉE ← RÉPARTITION CALENDAIRE (GET /api/courses/wishes/repartition) ===== -->
+<div class="modal-backdrop" id="modal-mc-rep">
+    <div class="modal" style="max-width:640px">
+        <h2>Reprendre la Répartition Calendaire</h2>
+        <p class="edtg-note" style="margin:-8px 0 10px">
+            La répartition souhaitée de chaque matière devient son placement enregistré dans la Répartition Calendaire :
+            par face et par type, les séances semaine après semaine, à partir de la première semaine où elle a cours (une
+            pour les FTP et le mutualisé, une pour les ALT). Un TD ou un TP à plusieurs groupes prend le rythme du groupe le
+            plus avancé. Les grilles sont remplies dans la copie de travail : vérifiez-les, puis « Enregistrer » (ou
+            « Enregistrer tout »).
+        </p>
+        <div id="mcrep-perimetre" style="font-size:.9rem;margin-bottom:8px"></div>
+        <div class="edtg-opts" style="grid-template-columns:1fr">
+            <fieldset>
+                <legend>Matières à remplir</legend>
+                <label><input type="radio" name="mcrep-quoi" value="vides" checked>
+                    <span><b>Sans répartition souhaitée</b> <span class="edtg-note">(celles déjà saisies ou en cours de
+                    saisie restent telles quelles)</span></span></label>
+                <label><input type="radio" name="mcrep-quoi" value="toutes">
+                    <span><b>Toutes</b> <span class="edtg-note">(remplace aussi les répartitions souhaitées déjà saisies,
+                    une fois enregistré)</span></span></label>
+            </fieldset>
+        </div>
+        <div class="form-actions">
+            <button type="button" class="btn btn-secondary" onclick="closeModal('modal-mc-rep')">Fermer</button>
+            <button type="button" class="btn btn-primary" id="mcrep-run" onclick="mcRepRemplir()">Remplir</button>
+        </div>
+    </div>
+</div>
+
+<!-- ===== MODAL REPRENDRE L'EDT DANS LA RÉPARTITION (GET /api/repartition/edt) ===== -->
+<div class="modal-backdrop" id="modal-rep-edt">
+    <div class="modal" style="max-width:900px">
+        <h2>Reprendre l'EDT dans la répartition</h2>
+        <p class="edtg-note" style="margin:-8px 0 10px">
+            Pour les matières cochées, les heures de la répartition deviennent celles des cours posés dans l'EDT
+            (Service › Planning, où s'importe l'emploi du temps d'Hyperplanning), semaine par semaine et groupe par
+            groupe. Seules les lignes affichées sont touchées (semestres cochés, filtres). La proposition va dans le
+            brouillon : rien n'est enregistré, Ctrl+Z l'annule.
+        </p>
+        <div class="edtg-opts">
+            <fieldset>
+                <legend>Cours de l'EDT</legend>
+                <label><input type="radio" name="redt-origine" value="hp" checked onchange="redtCharger()">
+                    <span><b>Repris d'Hyperplanning</b> <span class="edtg-note">(import iCal du Planning)</span></span></label>
+                <label><input type="radio" name="redt-origine" value="tout" onchange="redtCharger()">
+                    <span><b>Tous</b> <span class="edtg-note">(aussi ceux placés par « Optimiser l'EDT »)</span></span></label>
+            </fieldset>
+            <fieldset>
+                <legend>Semaines remplacées</legend>
+                <label><input type="radio" name="redt-semaines" value="couvertes" checked onchange="redtRendre()">
+                    <span><b>Celles où l'EDT a des cours de la promotion</b> <span class="edtg-note">(les autres gardent
+                    la répartition)</span></span></label>
+                <label><input type="radio" name="redt-semaines" value="toutes" onchange="redtRendre()">
+                    <span><b>Toutes</b> <span class="edtg-note">(une semaine sans cours posé est vidée)</span></span></label>
+                <div class="edtg-note" id="redt-couverture"></div>
+            </fieldset>
+        </div>
+        <div id="redt-liste"><div class="spinner">Chargement…</div></div>
+        <div class="form-actions">
+            <button type="button" class="btn btn-secondary" onclick="closeModal('modal-rep-edt')">Fermer</button>
+            <button type="button" class="btn btn-primary" id="redt-apply" onclick="redtAppliquer()" disabled>Poser dans le brouillon</button>
         </div>
     </div>
 </div>
@@ -6259,17 +6334,9 @@ function mcFocus(cid, volet = 'ord') {
     tr.classList.add('mc-flash');
 }
 
-function renderCourseConstraints() {
-    const el = document.getElementById('contraintes-matiere-content');
+// Matières affichées : modifiables par la session, semestres cochés, recherche et filtres
+function _mcListeAffichee() {
     let list = (state.courses || []).filter(c => canEditCourse(c, 'svc:contraintes-matiere'));
-    if (!list.length) {
-        el.innerHTML = '<div class="empty">Aucune matière modifiable pour votre compte.</div>';
-        return;
-    }
-    if (!_mcSemesters.size) {
-        el.innerHTML = '<div class="empty">Sélectionnez au moins un semestre.</div>';
-        return;
-    }
     const q = ((document.getElementById('mc-search') || {}).value || '').trim().toLowerCase();
     const wishOnly = (document.getElementById('mc-wish-only') || {}).checked;
     const ordOnly = (document.getElementById('mc-ord-only') || {}).checked;
@@ -6280,6 +6347,23 @@ function renderCourseConstraints() {
         const lies = new Set((_mcOrders || []).flatMap(o => [o.pred_id, o.succ_id]));
         list = list.filter(c => lies.has(c.id));
     }
+    return list;
+}
+
+function renderCourseConstraints() {
+    const el = document.getElementById('contraintes-matiere-content');
+    const repBtn = document.getElementById('mc-rep-btn');
+    if (repBtn) repBtn.style.display = adminPower('svc:contraintes-matiere') ? '' : 'none';
+    mcMajEnregistrerTout();
+    if (!(state.courses || []).some(c => canEditCourse(c, 'svc:contraintes-matiere'))) {
+        el.innerHTML = '<div class="empty">Aucune matière modifiable pour votre compte.</div>';
+        return;
+    }
+    if (!_mcSemesters.size) {
+        el.innerHTML = '<div class="empty">Sélectionnez au moins un semestre.</div>';
+        return;
+    }
+    const list = _mcListeAffichee();
     if (!list.length) { el.innerHTML = '<div class="empty">Aucune matière pour cette sélection.</div>'; return; }
     list.sort((a, b) => (_SEM_ORDER.indexOf(a.semester_code) - _SEM_ORDER.indexOf(b.semester_code))
                         || (a.code || '').localeCompare(b.code || ''));
@@ -6318,7 +6402,7 @@ function renderCourseConstraints() {
             html += `<tr>
                 <td class="pn-mat"><strong>${esc(c.code || '')}</strong><br>${esc(c.name || '')}${teachers}</td>
                 <td>
-                    <textarea id="mc-ta-${c.id}" rows="3" oninput="_mcText.set(${c.id}, this.value)"
+                    <textarea id="mc-ta-${c.id}" rows="3" oninput="_mcText.set(${c.id}, this.value); mcMajEnregistrerTout()"
                         placeholder="Ex : TP en salle B12 uniquement ; à placer avant la semaine 45…">${esc(text)}</textarea>
                     <details class="mc-wish"${openOrd ? ' open' : ''} ontoggle="_mcOpen.set('o${c.id}', this.open)">
                         <summary>Matières à placer avant
@@ -6508,6 +6592,13 @@ function mcWishGridHtml(cid) {
          peuvent se placer n'importe où dans la période (seul compte ce qui vient avant et après).`));
     if (libres.length)
         h += `<div class="mc-wish-info">ℹ ${libres.map(esc).join('<br>ℹ ')}</div>`;
+    // Grille tirée de la Répartition Calendaire (admin), pas encore enregistrée : d'où elle part
+    const rep = (_mcDraft.get(cid) || {}).rep;
+    if (rep) {
+        const deb = ['FTP', 'ALT'].filter(f => rep.debuts[f]).map(f => `${f} S${rep.debuts[f]}`).join(' · ');
+        h += `<div class="mc-wish-info">↺ Reprise de la Répartition Calendaire${deb ? ` (1<sup>re</sup> semaine : ${esc(deb)})` : ''}, non enregistrée${
+            rep.notes.length ? ' :<br>⚠ ' + rep.notes.map(esc).join('<br>⚠ ') : '.'}</div>`;
+    }
     h += `<div class="mc-wish-tools">
         <span>Clic : + 1 séance · clic droit (ou Maj + clic) : − 1</span>
         ${dispo ? `<span class="mc-wish-dispo" title="Semaines du semestre, moins les vacances et le stage (FTP) ou l'entreprise (ALT) ; le mutualisé n'a que les semaines communes">Semaines disponibles en ${esc(semLbl)} : ${dispo}</span>` : ''}
@@ -6517,6 +6608,8 @@ function mcWishGridHtml(cid) {
         ${copyable ? `<button type="button" class="btn btn-secondary" onclick="mcWishCopyFtpAlt(${cid})"
             title="Reprendre pour l'ALT la répartition des séances FTP de même type">Copier FTP → ALT</button>` : ''}
         <button type="button" class="btn btn-secondary" onclick="mcWishClear(${cid})">Vider</button>
+        ${adminPower('svc:contraintes-matiere') ? `<button type="button" class="btn btn-secondary" onclick="mcWishDepuisRepUne(${cid})"
+            title="Remplir la grille d'après le placement enregistré de la matière dans la Répartition Calendaire (à vérifier, puis Enregistrer)">Reprendre la répartition</button>` : ''}
         ${_mcIsDirty(cid) ? `<button type="button" class="btn btn-secondary" onclick="mcWishRevert(${cid})"
             title="Revenir à la répartition enregistrée">Annuler les modifications</button>` : ''}
     </div>`;
@@ -6529,12 +6622,14 @@ function _mcRefreshWish(cid) {
     if (box) box.innerHTML = mcWishGridHtml(cid);
     const st = document.getElementById('mc-ws-' + cid);
     if (st) { const [cls, txt] = _mcWishState(cid); st.className = 'mc-wish-state ' + cls; st.textContent = txt; }
+    mcMajEnregistrerTout();
 }
 
-// Modifie la copie de travail d'une matière (créée au premier changement)
+// Modifie la copie de travail d'une matière (créée au premier changement) ; une
+// grille reprise de la Répartition Calendaire garde son avertissement (rep)
 function _mcEdit(cid, fn) {
     const cur = _mcWorking(cid);
-    const next = { n: cur.n, rows: {} };
+    const next = { n: cur.n, rows: {}, rep: cur.rep };
     Object.entries(cur.rows).forEach(([k, v]) => { next.rows[k] = v.slice(); });
     fn(next);
     _mcDraft.set(cid, next);
@@ -6583,12 +6678,102 @@ function mcWishCopyFtpAlt(cid) {
 }
 
 function mcWishClear(cid) {
-    _mcEdit(cid, wk => { Object.keys(wk.rows).forEach(k => { wk.rows[k] = wk.rows[k].map(() => 0); }); });
+    _mcEdit(cid, wk => { Object.keys(wk.rows).forEach(k => { wk.rows[k] = wk.rows[k].map(() => 0); }); wk.rep = null; });
 }
 
 function mcWishRevert(cid) {
     _mcDraft.delete(cid);
     _mcRefreshWish(cid);
+}
+
+// ----- Répartition souhaitée tirée de la Répartition Calendaire (administration) -----
+// GET /api/courses/wishes/repartition : le placement ENREGISTRÉ de la matière, lu comme
+// la grille du vœu (une colonne = une semaine disponible de la face, à partir de la
+// première séance placée ; un rythme par type, celui du groupe le plus avancé). Posé dans
+// la copie de travail de chaque matière : rien n'est enregistré avant « Enregistrer ».
+// → { remplies: [ids], vides: [ids sans placement] } | null (erreur)
+async function mcWishDepuisRep(ids) {
+    let res;
+    try {
+        res = await api('/courses/wishes/repartition?courses=' + ids.join(',') + svcQ('&'));
+    } catch (e) {
+        toast(e.message, 'error');
+        return null;
+    }
+    const bilan = { remplies: [], vides: [] };
+    ids.forEach(cid => {
+        const r = res[cid], e = _mcWishes[cid];
+        if (!e || !(e.sessions || []).length || !r || !r.n_weeks) { bilan.vides.push(cid); return; }
+        const rows = {};
+        e.sessions.forEach(s => {
+            rows[s.key] = Array.from({ length: r.n_weeks }, (_, i) => +((r.rows[s.key] || [])[i]) || 0);
+        });
+        _mcDraft.set(cid, { n: r.n_weeks, rows, rep: { debuts: r.debuts || {}, notes: r.notes || [] } });
+        _mcOpen.set(cid, true);
+        bilan.remplies.push(cid);
+    });
+    return bilan;
+}
+
+async function mcWishDepuisRepUne(cid) {
+    const b = await mcWishDepuisRep([cid]);
+    if (!b) return;
+    if (!b.remplies.length) {
+        toast('Rien n\'est placé pour cette matière dans la Répartition Calendaire', 'error');
+        return;
+    }
+    _mcRefreshWish(cid);
+    toast('Grille remplie d\'après la Répartition Calendaire — vérifiez-la, puis Enregistrer');
+}
+
+function openMcRep() {
+    const list = _mcListeAffichee();
+    const avec = list.filter(c => (_mcWishes[c.id] || {}).wish).length;
+    const enCours = list.filter(c => _mcIsDirty(c.id)).length;
+    document.getElementById('mcrep-perimetre').innerHTML = `<b>${list.length}</b> matière${list.length > 1 ? 's' : ''}
+        affichée${list.length > 1 ? 's' : ''} (semestres cochés, recherche, filtres), dont <b>${avec}</b> avec une répartition
+        souhaitée enregistrée${enCours ? ` et <b>${enCours}</b> modifiée${enCours > 1 ? 's' : ''}, non enregistrée${enCours > 1 ? 's' : ''}` : ''}.`;
+    openModal('modal-mc-rep');
+}
+
+async function mcRepRemplir() {
+    const toutes = document.querySelector('input[name="mcrep-quoi"]:checked').value === 'toutes';
+    const ids = _mcListeAffichee()
+        .filter(c => toutes || (!(_mcWishes[c.id] || {}).wish && !_mcIsDirty(c.id)))
+        .filter(c => ((_mcWishes[c.id] || {}).sessions || []).length).map(c => c.id);
+    if (!ids.length) { toast('Aucune matière à remplir', 'error'); return; }
+    const btn = document.getElementById('mcrep-run');
+    btn.disabled = true;
+    const b = await mcWishDepuisRep(ids);
+    btn.disabled = false;
+    if (!b) return;
+    closeModal('modal-mc-rep');
+    renderCourseConstraints();
+    const n = b.remplies.length, v = b.vides.length;
+    if (!n) { toast('Rien n\'est placé pour ces matières dans la Répartition Calendaire', 'error'); return; }
+    toast(`${n} grille${n > 1 ? 's' : ''} remplie${n > 1 ? 's' : ''} d'après la Répartition Calendaire${
+        v ? ` (${v} matière${v > 1 ? 's' : ''} sans placement, laissée${v > 1 ? 's' : ''} telle${v > 1 ? 's' : ''} quelle${v > 1 ? 's' : ''})` : ''
+        } — vérifiez, puis « Enregistrer tout »`);
+}
+
+// Bouton « Enregistrer tout (n) » de la barre : visible dès qu'une matière est modifiée
+function mcMajEnregistrerTout() {
+    const b = document.getElementById('mc-save-all');
+    if (!b) return;
+    const n = mcDirtyIds().length;
+    b.style.display = n ? '' : 'none';
+    b.textContent = `Enregistrer tout (${n})`;
+}
+
+async function mcEnregistrerTout() {
+    const b = document.getElementById('mc-save-all');
+    if (b) b.disabled = true;
+    try {
+        await saveAllCourseConstraints();
+    } finally {
+        if (b) b.disabled = false;
+        mcMajEnregistrerTout();
+    }
 }
 
 // ----- Matières à placer avant (ordonnancement « X avant cette matière ») -----
@@ -6769,6 +6954,7 @@ async function saveCourseConstraints(id, quiet) {
         if (!quiet) toast(incomplete
             ? 'Enregistré — toutes les séances ne sont pas réparties (colonne Reste)'
             : 'Contraintes enregistrées');
+        mcMajEnregistrerTout();
         return true;
     } catch (e) {
         toast((c ? c.code + ' : ' : '') + e.message, 'error');
@@ -23754,7 +23940,7 @@ function repRowMenu(tr) {
         items.push({ label: 'Retirer la ligne', note: vide ? '' : 'videz-la et enregistrez d\'abord',
                      disabled: !vide, action: () => repLigneRetirer(row) });
     }
-    items.push(..._repMenuLignes(row.course_id, row.semester, row.course_code));
+    items.push(..._repMenuLignes(row.course_id, row.semester, row.course_code), ..._repMenuEdt(row.course_id));
     return { title: repRowName(row), items };
 }
 
@@ -23766,7 +23952,7 @@ function repFormMenu(tr) {
                      what: `${code} ${form}` }];
     if (rows.some(t => t.dataset.formation !== form))
         items.push({ label: 'Vider la matière', cells: repCellsOf(rows), what: code });
-    items.push(..._repMenuLignes(parseInt(mat.dataset.cid), mat.dataset.sem, code));
+    items.push(..._repMenuLignes(parseInt(mat.dataset.cid), mat.dataset.sem, code), ..._repMenuEdt(parseInt(mat.dataset.cid)));
     return { title: `${code} · ${form}`, items };
 }
 
@@ -23778,7 +23964,7 @@ function repMatMenu(trMat) {
     if (forms.length > 1)
         forms.forEach(f => items.push({ label: `Vider seulement ${f}`,
             cells: repCellsOf(rows.filter(t => t.dataset.formation === f)), what: `${code} ${f}` }));
-    items.push(..._repMenuLignes(parseInt(trMat.dataset.cid), trMat.dataset.sem, code));
+    items.push(..._repMenuLignes(parseInt(trMat.dataset.cid), trMat.dataset.sem, code), ..._repMenuEdt(parseInt(trMat.dataset.cid)));
     return { title: code, items };
 }
 
@@ -24650,6 +24836,218 @@ function roptAppliquer() {
     closeModal('modal-rep-optim');
     document.getElementById('ropt-apply').style.display = 'none';
     toast(`Proposition posée dans le brouillon : ${cells.length} case(s) — Ctrl+Z pour annuler, Enregistrer pour garder`);
+}
+
+// ===== Reprendre l'EDT dans la répartition (GET /api/repartition/edt) =====
+// Pour les matières cochées, les heures des LIGNES AFFICHÉES deviennent celles des cours
+// posés dans l'EDT (Service › Planning : import iCal d'Hyperplanning, ou « Optimiser
+// l'EDT »), semaine par semaine et groupe par groupe — seulement les semaines où l'EDT a
+// des cours de la promotion, ou toutes. Rien n'est écrit : un seul pas du brouillon.
+let _redt = null;   // { data, parLigne: Map("séance|groupe" → ligne EDT), coches: Set(course_id), focus }
+
+function _repMenuEdt(cid) {
+    if (!cid || !adminPower('rep:annuelle')) return [];
+    return [{ label: 'Reprendre l\'EDT…', note: 'cours du Planning', action: () => openRepEdt(cid) }];
+}
+
+// Lignes affichées du tableau (filtres compris), dans l'ordre de l'écran
+function _redtLignes() {
+    const out = [], vues = new Set();
+    document.querySelectorAll('#repartition-table tr.row-data[data-sid]').forEach(tr => {
+        const sid = parseInt(tr.dataset.sid), g = parseInt(tr.dataset.group) || 1;
+        if (vues.has(sid + '|' + g)) return;
+        vues.add(sid + '|' + g);
+        const row = repRowFor(sid, g);
+        if (row) out.push(row);
+    });
+    return out;
+}
+
+function openRepEdt(cid) {
+    if (!_repartitionData) { toast('Chargez d\'abord la répartition', 'error'); return; }
+    if (!_redtLignes().length) { toast('Aucune ligne affichée (semestres, filtres)', 'error'); return; }
+    _redt = { data: null, parLigne: new Map(), coches: new Set(cid ? [cid] : []), focus: cid || null };
+    openModal('modal-rep-edt');
+    redtCharger();
+}
+
+async function redtCharger() {
+    if (!_redt) return;
+    const sems = [...new Set(_redtLignes().map(r => r.semester))];
+    const origine = document.querySelector('input[name="redt-origine"]:checked').value;
+    document.getElementById('redt-liste').innerHTML = '<div class="spinner">Chargement…</div>';
+    document.getElementById('redt-apply').disabled = true;
+    try {
+        const d = await api(`/repartition/edt?semestres=${encodeURIComponent(sems.join(','))}${
+            origine === 'hp' ? '&origine=hp' : ''}` + svcQ('&'));
+        if (!_redt) return;
+        _redt.data = d;
+        _redt.parLigne = new Map((d.lignes || []).map(l => [l.session_id + '|' + l.group_index, l]));
+        redtRendre();
+    } catch (e) {
+        document.getElementById('redt-liste').innerHTML = `<div class="empty">Erreur : ${esc(e.message)}</div>`;
+    }
+}
+
+// Semaines où l'EDT a des cours de la promotion de la ligne (le mutualisé : l'une ou l'autre face)
+function _redtCouvertes(row) {
+    const yg = String(Math.ceil((parseInt(String(row.semester).replace(/\D/g, '')) || 1) / 2));
+    const cov = ((_redt.data || {}).couverture || {})[yg] || {};
+    return new Set(_repFacesDe(row.formation).flatMap(f => cov[f] || []));
+}
+
+// Cases à changer pour une ligne : EDT contre copie de travail (brouillon compris)
+function _redtCases(row) {
+    const L = _redt.parLigne.get(row.session_id + '|' + (row.group_index || 1));
+    const edt = (L && L.by_week) || {};
+    const toutes = document.querySelector('input[name="redt-semaines"]:checked').value === 'toutes';
+    const couvertes = toutes ? null : _redtCouvertes(row);
+    const colonnes = new Set(_repartitionData.weeks || []);
+    const out = [];
+    let horsColonnes = 0;
+    new Set([...Object.keys(row.by_week || {}), ...Object.keys(edt)].map(Number)).forEach(w => {
+        if (couvertes && !couvertes.has(w)) return;
+        const from = row.by_week[w] || 0, to = edt[w] || 0;
+        if (Math.abs(from - to) < 1e-9) return;
+        if (!colonnes.has(w)) { horsColonnes += to; return; }   // semaine hors de l'année : pas de case
+        out.push({ sid: row.session_id, week: w, group: row.group_index || 1, from, to });
+    });
+    return { cells: out, horsColonnes, edtTotal: Object.values(edt).reduce((a, h) => a + h, 0) };
+}
+
+// Semaines en plages, dans l'ordre des colonnes : « S36–S42, S45–S51, S1–S3 »
+function _redtPlages(ws) {
+    const cols = _repartitionData.weeks || [], set = new Set(ws), out = [];
+    let debut = null, prec = null;
+    cols.forEach(w => {
+        if (set.has(w)) { if (debut === null) debut = w; prec = w; return; }
+        if (debut !== null) out.push(debut === prec ? `S${debut}` : `S${debut}–S${prec}`);
+        debut = null;
+    });
+    if (debut !== null) out.push(debut === prec ? `S${debut}` : `S${debut}–S${prec}`);
+    return out.join(', ');
+}
+
+function redtRendre() {
+    if (!_redt || !_redt.data) return;
+    const fmt = h => String(Math.round(h * 100) / 100).replace('.', ',');
+    const lignes = _redtLignes();
+    const toutes = document.querySelector('input[name="redt-semaines"]:checked').value === 'toutes';
+    // Semaines couvertes par l'EDT, pour les promotions affichées
+    const ygs = [...new Set(lignes.map(r => String(Math.ceil((parseInt(String(r.semester).replace(/\D/g, '')) || 1) / 2))))].sort();
+    const cov = _redt.data.couverture || {};
+    document.getElementById('redt-couverture').innerHTML = ygs.map(yg => {
+        const c = cov[yg] || {};
+        const t = ['FTP', 'ALT'].map(f => (c[f] || []).length ? `${f} : ${esc(_redtPlages(c[f]))}` : `${f} : aucune`).join('<br>');
+        return `<div style="margin-top:4px"><b>${yg}<sup>${yg === '1' ? 're' : 'e'}</sup> année</b><br>${t}</div>`;
+    }).join('') + (toutes ? '' : '<div style="margin-top:4px">Les semaines hors de ces plages gardent leurs heures.</div>');
+    // Une entrée par matière, dans l'ordre de l'écran
+    const mats = new Map();
+    lignes.forEach(r => {
+        let m = mats.get(r.course_id);
+        if (!m) mats.set(r.course_id, m = { cid: r.course_id, code: r.course_code, nom: r.course_name, sem: r.semester,
+                                             lignes: 0, rep: 0, edt: 0, cells: [], horsColonnes: 0 });
+        const c = _redtCases(r);
+        m.lignes++;
+        m.rep += Object.values(r.by_week || {}).reduce((a, h) => a + h, 0);
+        m.edt += c.edtTotal;
+        m.cells.push(...c.cells);
+        m.horsColonnes += c.horsColonnes;
+    });
+    _redt.mats = mats;
+    const liste = [...mats.values()];
+    if (!liste.some(m => m.edt > 0)) {
+        document.getElementById('redt-liste').innerHTML = `<div class="empty">Aucun cours dans l'EDT pour ces lignes${
+            document.querySelector('input[name="redt-origine"]:checked').value === 'hp' ? ' parmi les cours repris d\'Hyperplanning' : ''
+            } : importez l'emploi du temps d'Hyperplanning dans Service › Planning.</div>`;
+        document.getElementById('redt-apply').disabled = true;
+        return;
+    }
+    const nDiff = liste.filter(m => m.cells.length).length;
+    let h = `<div class="edtg-sum" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <span>${liste.length} matière${liste.length > 1 ? 's' : ''} affichée${liste.length > 1 ? 's' : ''},
+            <b>${nDiff}</b> où l'EDT diffère de la répartition</span>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="redtCocher('diff')"${nDiff ? '' : ' disabled'}>Cocher celles qui diffèrent</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="redtCocher('aucune')">Tout décocher</button></div>
+        <div style="max-height:44vh;overflow:auto;border:1px solid #e5e7eb;border-radius:8px">
+        <table class="edtg-small" style="width:100%"><thead><tr><th></th><th>Matière</th><th>Sem.</th>
+            <th title="Heures de la répartition (copie de travail), lignes affichées">Répartition</th>
+            <th title="Heures des cours posés dans l'EDT pour ces lignes">EDT</th>
+            <th title="Cases de la répartition qui changent">Cases changées</th></tr></thead><tbody>`;
+    liste.forEach(m => {
+        const diff = m.cells.length > 0;
+        const coche = _redt.coches.has(m.cid) && diff;
+        const ecart = Math.abs(m.rep - m.edt) > 1e-9;
+        h += `<tr${m.cid === _redt.focus ? ' id="redt-focus" style="background:#eef2ff"' : ''}>
+            <td><input type="checkbox" data-redt-cid="${m.cid}"${coche ? ' checked' : ''}${diff ? '' : ' disabled'}
+                onchange="redtCoche(${m.cid}, this.checked)"></td>
+            <td><b>${esc(m.code)}</b> <span class="edtg-note">${esc(m.nom || '')}</span></td>
+            <td>${esc(m.sem)}</td>
+            <td>${fmt(m.rep)} h</td>
+            <td style="${ecart ? 'color:#b45309;font-weight:600' : ''}">${fmt(m.edt)} h</td>
+            <td>${diff ? m.cells.length : '<span class="edtg-note">identique</span>'}${
+                m.horsColonnes ? ` <span class="edtg-note" title="Cours posés hors des semaines de l'année : pas de case pour eux">(+ ${fmt(m.horsColonnes)} h hors année)</span>` : ''}</td>
+        </tr>`;
+    });
+    h += '</tbody></table></div>';
+    // Ce que la répartition ne peut pas reprendre tel quel
+    const affichees = new Set(liste.map(m => m.cid));
+    const inegaux = (_redt.data.inegaux || []).filter(x => affichees.has(x.course_id));
+    const hors = (_redt.data.hors || []).filter(x => affichees.has(x.course_id));
+    if (inegaux.length || hors.length) {
+        h += '<ul class="edtg-alertes" style="margin-top:8px">';
+        if (inegaux.length)
+            h += `<li>Ligne unique pour plusieurs groupes (PT) dont les groupes n'ont pas les mêmes heures dans l'EDT : la
+                ligne prend le groupe le plus fourni — ${inegaux.slice(0, 6).map(x => `${esc(x.code)} ${esc(x.type)} ${esc(x.formation)} S${x.semaine}
+                (${x.heures.map(fmt).join(' / ')} h)`).join(' ; ')}${inegaux.length > 6 ? ` (+${inegaux.length - 6})` : ''}</li>`;
+        if (hors.length)
+            h += `<li>Cours posés hors des lignes de la répartition (séance retirée, groupe que le semestre ne déclare plus),
+                non repris : ${hors.slice(0, 6).map(x => `${esc(x.code)} ${esc(x.type)} ${esc(x.formation)} gr.${x.groupe} (${fmt(x.heures)} h)`).join(' ; ')}${
+                hors.length > 6 ? ` (+${hors.length - 6})` : ''}</li>`;
+        h += '</ul>';
+    }
+    if (repFiltersActive())
+        h += '<p class="edtg-note" style="margin-top:6px">Filtres actifs : seules les lignes affichées sont reprises.</p>';
+    document.getElementById('redt-liste').innerHTML = h;
+    const f = document.getElementById('redt-focus');
+    if (f) f.scrollIntoView({ block: 'nearest' });
+    redtMajBouton();
+}
+
+function redtCoche(cid, on) {
+    if (on) _redt.coches.add(cid); else _redt.coches.delete(cid);
+    redtMajBouton();
+}
+
+function redtCocher(quoi) {
+    _redt.coches = new Set(quoi === 'diff' ? [..._redt.mats.values()].filter(m => m.cells.length).map(m => m.cid) : []);
+    redtRendre();
+}
+
+function _redtChangements() {
+    if (!_redt || !_redt.mats) return [];
+    return [..._redt.mats.values()].filter(m => _redt.coches.has(m.cid)).flatMap(m => m.cells);
+}
+
+function redtMajBouton() {
+    const n = _redtChangements().length;
+    const b = document.getElementById('redt-apply');
+    b.disabled = !n;
+    b.textContent = n ? `Poser dans le brouillon (${n} case${n > 1 ? 's' : ''})` : 'Poser dans le brouillon';
+}
+
+function redtAppliquer() {
+    if (_repDraft.saving || !_redt) return;
+    const cells = _redtChangements();
+    if (!cells.length) { toast('Rien à changer'); return; }
+    const codes = [..._redt.mats.values()].filter(m => _redt.coches.has(m.cid) && m.cells.length).map(m => m.code);
+    const quoi = codes.length > 3 ? `${codes.slice(0, 3).join(', ')}… (${codes.length} matières)` : codes.join(', ');
+    _repDraft.undo.push({ cells, label: `EDT repris : ${quoi}` });
+    _repDraft.redo = [];
+    cells.forEach(p => repApplyStep(p, p.to));
+    closeModal('modal-rep-edt');
+    _redt = null;
+    toast(`EDT repris dans le brouillon (${quoi}) : ${cells.length} case${cells.length > 1 ? 's' : ''} — Ctrl+Z pour annuler, Enregistrer pour garder`);
 }
 
 async function runRepartitionChecks() {

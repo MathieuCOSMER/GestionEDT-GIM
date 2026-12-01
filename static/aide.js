@@ -886,7 +886,9 @@ function _aideService() {
         <h3>Outils de la barre</h3>
         <ul>
             ${_aSiModif('rep:annuelle', `<li>${_aUi('Contrôle')} : un panneau à droite liste la <b>charge des enseignants par semaine</b> (orange au-delà de 20 h, rouge au-delà de 30 h) , les <b>conflits de salle</b> (plus de 2 matières la même semaine) et les <b>contraintes d'ordre non respectées</b>. Le brouillon est compris dans le contrôle.</li>
-            <li>${_aUi('Optimiser la répartition…')} : propose un placement des semestres affichés (voir ci-dessous).</li>`)}
+            <li>${_aUi('Optimiser la répartition…')} : propose un placement des semestres affichés (voir ci-dessous).</li>
+            <li>${_aUi('Reprendre l\'EDT…')} : remplace les heures de matières choisies par celles de l'emploi du temps importé
+            d'Hyperplanning (voir ci-dessous).</li>`)}
             <li>${_aUi('Export Excel')} : exactement ce qui est affiché (semestres, formation, enseignant)${_aSiModif('rep:annuelle', ', brouillon compris')}.</li>
             ${_aSiModif('rep:annuelle', `<li>${_aUi('Import Excel')} : recharge des heures depuis un fichier au format de l'export — elles <b>remplacent</b> les heures existantes, après confirmation.</li>`)}
             <li>${_aUi('Taux horaires')} : la case masque les lignes de taux pour gagner de la place.</li>
@@ -940,6 +942,31 @@ function _aideService() {
             pas la grille des enseignants. ${_aUi('Optimiser la répartition…')} sur S2 : le bilan donne « décalages à la grille » avant / après et liste
             les matières encore décalées, avec leur semaine de début. Pour que la grille l'emporte sur la charge des promotions,
             augmenter son poids dans ${_aUi('Poids du calcul')} avant de relancer.`)}` },
+
+    { id: 'rep-edt', rub: R, titre: 'Reprendre l\'EDT dans la répartition', chemin: 'Service › Répartition Calendaire › Répartition annuelle › Reprendre l\'EDT…',
+      onglet: 'rep:annuelle', cible: 'repartition/annuelle', pour: 'modifier',
+      mots: 'reprendre edt emploi du temps hyperplanning planning ical remplacer répartition matière heures posées cours brouillon',
+      html: `
+        <p>${_aUi('Reprendre l\'EDT…')} (barre d'outils, ou clic droit sur la ligne bleue d'une matière, sa colonne Form. ou une de ses
+        lignes) remplace les heures de la répartition par celles des <b>cours posés dans l'EDT</b> — l'emploi du temps d'Hyperplanning
+        importé dans ${_aLien('planning', 'Service › Planning')} —, semaine par semaine et groupe par groupe, pour les matières que
+        vous cochez. Seules les <b>lignes affichées</b> sont touchées (semestres cochés, filtres).</p>
+        <ul>
+            <li>${_aUi('Cours de l\'EDT')} : ceux <b>repris d'Hyperplanning</b> (par défaut), ou <b>tous</b>, y compris ceux placés par
+            ${_aUi('Optimiser l\'EDT…')}.</li>
+            <li>${_aUi('Semaines remplacées')} : par défaut, seulement celles où l'EDT a des cours de la promotion (indiquées dans la
+            fenêtre, par face) — les semaines qu'Hyperplanning n'a pas encore gardent la répartition ; ou <b>toutes</b> : une semaine
+            sans cours posé est alors vidée.</li>
+            <li>La liste donne, matière par matière, les heures de la répartition, celles de l'EDT (en orange si elles diffèrent) et
+            le nombre de cases qui changeraient ; ${_aUi('Cocher celles qui diffèrent')} les prend toutes.</li>
+            <li>Une ligne qui vaut pour plusieurs groupes (PT) prend, chaque semaine, le groupe le plus fourni ; un cours posé hors des
+            lignes (séance retirée, groupe que le semestre ne déclare plus) n'est pas repris. La fenêtre les signale.</li>
+        </ul>
+        <p>${_aUi('Poser dans le brouillon')} fait le remplacement en <b>un seul pas</b> : <kbd>Ctrl</kbd>+<kbd>Z</kbd> l'annule, les
+        repères et ${_aUi('Contrôle')} le vérifient, rien n'est enregistré avant ${_aUi('Enregistrer')}. La colonne ${_aUi('Reste')}
+        montre ensuite l'écart entre ce que prévoit la fiche Matières et ce qu'a posé Hyperplanning.</p>
+        ${_aTip(`pour faire de ce placement la répartition souhaitée des matières, voir ${_aUi('Reprendre la répartition')} dans
+            ${_aLien('contraintes-matiere', 'Contraintes Matière')}.`)}` },
 
     { id: 'rep-jour', rub: R, titre: 'Répartition journalière (semaine par semaine)', chemin: 'Service › Répartition Calendaire › Répartition journalière',
       onglet: 'rep:jour', cible: 'repartition/jour',
@@ -1264,6 +1291,14 @@ function _aideService() {
         l'administration y voit l'enchaînement voulu, les séances placées dans un autre ordre (cadre rouge) et les semaines qui
         s'écartent de la grille (cadre orange) — une colonne est une semaine disponible de la face, la semaine de début restant
         son choix —, et ${_aUi('Optimiser la répartition…')} la suit.</p>
+        ${typeof adminPower === 'function' && adminPower('svc:contraintes-matiere') ? `<p>${_aUi('Reprendre la répartition')}, sous
+        la grille d'une matière, la remplit d'après son <b>placement enregistré</b> dans la Répartition Calendaire : par face et par
+        type, les séances semaine après semaine, à partir de la première semaine où elle a cours (une pour les FTP et le mutualisé,
+        une pour les ALT) ; un TD ou un TP à plusieurs groupes prend le rythme du groupe le plus avancé. Les séances posées sur une
+        semaine indisponible pour leur face ne peuvent pas entrer dans la grille : elles sont signalées sous la grille, avec les
+        groupes au placement différent. ${_aUi('Reprendre la répartition…')}, dans la barre, fait de même pour toutes les matières
+        affichées — seulement celles sans répartition souhaitée, ou toutes. Rien n'est enregistré : vérifiez, puis
+        ${_aUi('Enregistrer')} ou ${_aUi('Enregistrer tout')}.</p>` : ''}
         <p>Le volet ${_aUi('Matières à placer avant')} liste les matières qui doivent être <b>terminées avant le début</b> de celle-ci.
         ${_aUi('+ Ajouter une matière à placer avant')} propose toutes les matières de l'année (celles du même semestre d'abord) ;
         on peut viser une partie de chaque côté : « le CM de R1.01 terminé avant le TD de cette matière », et demander un

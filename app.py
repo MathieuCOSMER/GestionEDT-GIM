@@ -19812,6 +19812,161 @@ def save_course_wishes(course_id):
     except Exception as e:
         return error_response(f'Error saving course wishes: {str(e)}', 500)
 
+def _voeux_depuis_repartition(db, course_ids=None):
+    """Répartition souhaitée tirée du placement de la Répartition Calendaire (enregistrée) :
+    pour chaque face × type, les séances placées semaine après semaine. Rien n'est écrit.
+
+    Même lecture que la grille du vœu (wishGrille dans la page, _organisation dans
+    optim_repartition) : une colonne = une semaine disponible de la face
+    (_wish_semaines_listes : vacances et stage ôtés côté FTP, entreprise côté ALT, les deux
+    pour le mutualisé) ; la colonne 0 est la semaine de la première séance placée — une
+    pour les FTP et le mutualisé, une pour les ALT. Séances d'une semaine = heures / durée
+    de séance (arrondi, au moins 1). TD / TP à plusieurs groupes : le vœu a un seul rythme
+    par type, celui du groupe qui a le plus de séances placées (à égalité, le premier).
+    → {course_id: {n_weeks, rows: {"<ft>:<TYPE>": [séances par colonne]}, debuts: {FTP, ALT},
+                   notes: [...]}} ; n_weeks = 0 si rien n'est placé."""
+    cfg = get_year_config()
+    listes = _wish_semaines_listes(db)
+    sg_map, mut_set, tpsep_set = _load_semester_groups(db)
+    filtre, args = '', ()
+    if course_ids is not None:
+        if not course_ids:
+            return {}
+        filtre = f" AND c.id IN ({','.join('?' * len(course_ids))})"
+        args = tuple(course_ids)
+    sessions = db.execute(f'''
+        SELECT cs.id, cs.course_id, cs.formation_type, UPPER(COALESCE(cs.teaching_type, '')) AS tt,
+               cs.slot_duration, c.tp_type, COALESCE(c.demutualisee, 0) AS demut, s.code AS sem
+        FROM course_sessions cs JOIN courses c ON c.id = cs.course_id JOIN semesters s ON s.id = c.semester_id
+        WHERE (cs.nb_sessions > 0 OR cs.total_hours > 0 OR UPPER(cs.teaching_type) = 'DS')
+          AND {_HORS_REPARTITION_SQL}{filtre}''', args).fetchall()
+    sessions = [s for s in sessions if s['formation_type'] in _WISH_FORMATIONS and s['tt'] in _WISH_TYPES]
+    heures = {}                    # séance -> {groupe: {semaine: heures}}
+    if sessions:
+        pl = ','.join('?' * len(sessions))
+        for r in db.execute(f'''SELECT course_session_id AS sid, COALESCE(group_index, 1) AS g, week_number AS w, hours
+                                FROM weekly_hours WHERE hours > 0 AND course_session_id IN ({pl})''',
+                            tuple(s['id'] for s in sessions)):
+            heures.setdefault(r['sid'], {}).setdefault(r['g'], {})[r['w']] = r['hours']
+    par_cours = {}
+    for s in sessions:
+        par_cours.setdefault(s['course_id'], []).append(s)
+    pourquoi = {'FTP': 'vacances ou stage des FTP', 'ALT': 'entreprise des ALT',
+                'MUT': 'vacances, stage ou entreprise : le mutualisé n\'a que les semaines communes'}
+    out = {}
+    for cid, sess in par_cours.items():
+        sem = sess[0]['sem']
+        res = {'n_weeks': 0, 'rows': {}, 'debuts': {}, 'notes': []}
+        out[cid] = res
+        semaines = listes.get(sem)
+        digits = ''.join(ch for ch in (sem or '') if ch.isdigit())
+        if not semaines or not digits:
+            res['notes'].append(f"{sem} : semaines du semestre inconnues (Calendrier) — rien de repris")
+            continue
+        a_debut, a_fin, a_max = year_range_for_yg(cfg, (int(digits) + 1) // 2)
+        cle = lambda w: school_week_key(w, a_debut, a_max)   # noqa: E731
+        s_debut, s_fin = semester_default_weeks(sem, cfg)
+        du_semestre = (get_valid_school_weeks(s_debut, s_fin, a_max) & get_valid_school_weeks(a_debut, a_fin, a_max)
+                       if s_debut and s_fin else set())
+        perdues = {}               # (face, type, hors du semestre ?) -> [(semaine, séances)]
+        # Séances placées de chaque face × type, au rythme du groupe de référence
+        places = {}                # clé -> {semaine: séances}
+        for s in sess:
+            tt, ft = s['tt'], s['formation_type']
+            try:
+                nb_gr = int(_group_multiplier(sg_map, mut_set, tpsep_set, sem, ft, tt, s['tp_type'],
+                                              demut=s['demut']) or 1)
+            except Exception:
+                nb_gr = 1
+            # groupes que montre la Répartition : un par groupe pour les TD / TP, sinon le 1er
+            n = max(1, nb_gr) if _placed_by_group(tt) else 1
+            slot = s['slot_duration'] or 1.5
+            key = f"{ft}:{tt}"
+            face = _WISH_FORMATIONS[ft]
+            par_groupe = {}
+            for g in range(1, n + 1):
+                d = {w: max(1, int(round(h / slot))) for w, h in (heures.get(s['id'], {}).get(g) or {}).items()}
+                if d:
+                    par_groupe[g] = d
+            if not par_groupe:
+                continue
+            ref = max(sorted(par_groupe), key=lambda g: sum(par_groupe[g].values()))
+            if n > 1 and any(par_groupe.get(g) != par_groupe[ref] for g in range(1, n + 1)):
+                res['notes'].append(f"{face} · {tt} : les {n} groupes n'ont pas le même placement — rythme "
+                                    f"du groupe {ref} repris (le vœu en a un seul par type)")
+            # Heures qui ne font pas un nombre entier de séances (cours d'Hyperplanning d'une autre durée)
+            for w, h in sorted((heures.get(s['id'], {}).get(ref) or {}).items(), key=lambda x: cle(x[0])):
+                v = h / slot
+                if abs(v - round(v)) > 0.01:
+                    k = par_groupe[ref][w]
+                    res['notes'].append(f"{face} · {tt} S{w} : {_fmt_h(h)} posées pour des séances de "
+                                        f"{_fmt_h(slot)} — {k} séance{'s' if k > 1 else ''} dans la grille")
+            dest = places.setdefault(key, {})
+            for w, v in par_groupe[ref].items():
+                dest[w] = dest.get(w, 0) + v
+        if not places:
+            continue
+        # Colonne 0 : première semaine placée, côté FTP (FTP + MUT) et côté ALT
+        for cote, fts in (('FTP', ('0', '2')), ('ALT', ('1',))):
+            ws = [w for k, d in places.items() if k.split(':')[0] in fts for w in d]
+            if ws:
+                res['debuts'][cote] = min(ws, key=cle)
+        for key, d in places.items():
+            ft, tt = key.split(':')
+            face = _WISH_FORMATIONS[int(ft)]
+            debut = res['debuts']['ALT' if ft == '1' else 'FTP']
+            dispo = semaines.get(face) or []
+            rang = {w: i for i, w in enumerate(dispo)}
+            j0 = sum(1 for w in dispo if cle(w) < cle(debut))
+            row = []
+            for w in sorted(d, key=cle):
+                if w not in rang:
+                    perdues.setdefault((face, tt, w not in du_semestre), []).append((w, d[w]))
+                    continue
+                c = rang[w] - j0
+                row += [0] * (c + 1 - len(row))
+                v = row[c] + d[w]
+                if v > _WISH_MAX_PER_WEEK:
+                    res['notes'].append(f"{face} · {tt} S{w} : {v} séances, ramenées à {_WISH_MAX_PER_WEEK}")
+                    v = _WISH_MAX_PER_WEEK
+                row[c] = v
+            if any(row):
+                res['rows'][key] = row
+        # Séances que la grille ne peut pas porter : une note par ligne et par raison
+        for (face, tt, hors), ws in perdues.items():
+            n = sum(v for _, v in ws)
+            res['notes'].append(f"{face} · {tt} {', '.join(f'S{w}' for w, _ in ws)} : "
+                                f"{'hors des semaines de ' + sem if hors else pourquoi[face]} — "
+                                f"{n} séance{'s' if n > 1 else ''} non reprise{'s' if n > 1 else ''} dans la grille")
+        n_weeks = max((len(r) for r in res['rows'].values()), default=0)
+        res['n_weeks'] = min(n_weeks, _WISH_MAX_WEEKS)
+        res['rows'] = {k: (r + [0] * n_weeks)[:res['n_weeks']] for k, r in res['rows'].items()}
+    return out
+
+def _fmt_h(h):
+    """1.5 → « 1h30 », 2 → « 2h »."""
+    m = int(round((h or 0) * 60))
+    return f"{m // 60}h{m % 60:02d}" if m % 60 else f"{m // 60}h"
+
+@app.route('/api/courses/wishes/repartition', methods=['GET'])
+def get_course_wishes_from_repartition():
+    """Contraintes Matière › « Reprendre la Répartition Calendaire » : la répartition
+    souhaitée que donne le placement enregistré de la Répartition Calendaire, pour les
+    matières demandées (?courses=1,2 ; toutes sans paramètre). Rien n'est écrit :
+    l'écran la pose dans la grille de travail, que l'on enregistre ensuite."""
+    if not _admin_power('svc:contraintes-matiere'):
+        return error_response('Réservé à l\'administration des Contraintes Matière', 403)
+    ids = None
+    if request.args.get('courses'):
+        try:
+            ids = sorted({int(x) for x in request.args['courses'].split(',') if x.strip()})
+        except ValueError:
+            return error_response('Liste de matières invalide', 400)
+    try:
+        return jsonify(_voeux_depuis_repartition(get_db(), ids)), 200
+    except Exception as e:
+        return error_response(f'Erreur de lecture de la répartition : {str(e)}', 500)
+
 @app.route('/api/courses/<int:course_id>', methods=['PUT'])
 def update_course(course_id):
     """Update a course"""
@@ -21300,6 +21455,112 @@ def compare_repartition_planning():
     return jsonify({'annee': get_current_year(), 'semaines': par_sem, 'ecarts': ecarts[:20000],
                     'nb_ecarts': len(ecarts)})
 
+def _edt_heures_posees(db, semestres, origine=None):
+    """Heures posées dans l'EDT de l'appli (timetable_slots : cours repris
+    d'Hyperplanning ou placés ici) pour les séances des semestres donnés.
+    `origine` = 'hp' : les seuls cours repris de l'import d'Hyperplanning.
+    → ({(séance, groupe): {semaine: heures}}, {(séance, groupe): {semaine: cours figés}},
+       {(séance, groupe): {semaine: cours}})"""
+    pose, figes, nb = {}, {}, {}
+    if not semestres:
+        return pose, figes, nb
+    pl = ','.join('?' * len(semestres))
+    filtre = " AND ts.origine = 'hp'" if origine == 'hp' else ''
+    for r in db.execute(f'''SELECT ts.course_session_id AS sid, COALESCE(ts.group_index, 1) AS g,
+                                   ts.week_number AS w, ts.start_time, ts.end_time, COALESCE(ts.fige, 0) AS fige
+                            FROM timetable_slots ts JOIN course_sessions cs ON cs.id = ts.course_session_id
+                            JOIN courses c ON c.id = cs.course_id JOIN semesters s ON s.id = c.semester_id
+                            WHERE s.code IN ({pl}){filtre}''', tuple(semestres)):
+        a, b = _dispo_minutes(str(r['start_time'])[:5]), _dispo_minutes(str(r['end_time'])[:5])
+        if a is None or b is None or b <= a:
+            continue
+        k = (r['sid'], r['g'])
+        p = pose.setdefault(k, {})
+        p[r['w']] = p.get(r['w'], 0) + (b - a) / 60
+        n = nb.setdefault(k, {})
+        n[r['w']] = n.get(r['w'], 0) + 1
+        if r['fige']:
+            f = figes.setdefault(k, {})
+            f[r['w']] = f.get(r['w'], 0) + 1
+    return pose, figes, nb
+
+@app.route('/api/repartition/edt', methods=['GET'])
+def repartition_depuis_edt():
+    """Répartition Calendaire › « Reprendre l'EDT… » : pour chaque ligne de la
+    Répartition des semestres demandés (?semestres=S1,S3), les heures posées dans l'EDT
+    de l'appli (Service › Planning), semaine par semaine — tous ses cours, ou
+    (?origine=hp) les seuls cours repris d'Hyperplanning. N'ÉCRIT RIEN : l'écran pose
+    les matières choisies dans le brouillon de la répartition (Ctrl+Z, Enregistrer).
+    Mêmes lignes que l'écran (une par séance, une par groupe de TD / TP). Une ligne qui
+    vaut pour plusieurs groupes (PT) prend, chaque semaine, le groupe le plus fourni ;
+    les semaines où ses groupes diffèrent sont dans `inegaux`.
+    `couverture` {année d'études: {FTP: [semaines], ALT: [...]}} : semaines où l'EDT a
+    des cours de la promotion (le mutualisé compte pour les deux faces) — l'écran peut ne
+    remplacer que celles-là. `hors` : cours posés hors des lignes (séance retirée de la
+    répartition, groupe que le semestre ne déclare plus)."""
+    if not _admin_power('rep:annuelle'):
+        return error_response('Réservé à l\'administration de la Répartition Calendaire', 403)
+    sems = sorted({s.strip() for s in (request.args.get('semestres') or '').split(',')
+                   if _re.match(r'^S[1-6]$', s.strip())})
+    if not sems:
+        return error_response('Semestre manquant', 400)
+    origine = 'hp' if request.args.get('origine') == 'hp' else None
+    db = get_db()
+    pose, figes, nb = _edt_heures_posees(db, sems, origine)
+    arr = lambda d: {w: round(h, 2) for w, h in d.items() if h > 0}   # noqa: E731
+    lignes, inegaux, vus = [], [], set()
+    for sem in sems:
+        for row in _repartition_payload(sem)['rows']:
+            sid, g = row['session_id'], row['group_index'] or 1
+            if row['n_groups'] <= 1 and (row.get('group_count') or 1) > 1:
+                # une ligne pour tous les groupes (PT) : chaque groupe y a les heures de la ligne
+                gs = list(range(1, row['group_count'] + 1))
+                par = [pose.get((sid, k), {}) for k in gs]
+                by_week = {}
+                for w in sorted(set().union(*par)):
+                    hs = [round(p.get(w, 0), 2) for p in par]
+                    by_week[w] = max(hs)
+                    if len(set(hs)) > 1:
+                        inegaux.append({'course_id': row['course_id'], 'code': row['course_code'],
+                                        'type': row['type'], 'formation': row['formation'],
+                                        'semaine': w, 'heures': hs})
+            else:
+                gs = [g]
+                by_week = pose.get((sid, g), {})
+            vus.update((sid, k) for k in gs)
+            lignes.append({'session_id': sid, 'group_index': g, 'course_id': row['course_id'],
+                           'by_week': arr(by_week),
+                           'cours': sum(sum(nb.get((sid, k), {}).values()) for k in gs),
+                           'figes': sum(sum(figes.get((sid, k), {}).values()) for k in gs)})
+    # Semaines où l'EDT a des cours de chaque promotion (toutes ses séances, même hors
+    # des semestres demandés : une promotion a cours de l'un ou l'autre de ses semestres)
+    couverture = {}
+    filtre = " AND ts.origine = 'hp'" if origine == 'hp' else ''
+    for r in db.execute(f'''SELECT DISTINCT s.year_group AS yg, cs.formation_type AS ft, ts.week_number AS w
+                            FROM timetable_slots ts JOIN course_sessions cs ON cs.id = ts.course_session_id
+                            JOIN courses c ON c.id = cs.course_id JOIN semesters s ON s.id = c.semester_id
+                            WHERE s.year_group IS NOT NULL{filtre}'''):
+        faces = {0: ('FTP',), 1: ('ALT',)}.get(r['ft'], ('FTP', 'ALT'))
+        for f in faces:
+            couverture.setdefault(str(r['yg']), {}).setdefault(f, set()).add(r['w'])
+    couverture = {yg: {f: sorted(ws) for f, ws in d.items()} for yg, d in couverture.items()}
+    hors = []
+    reste = sorted(k for k in pose if k not in vus)
+    if reste:
+        pl = ','.join('?' * len({sid for sid, _ in reste}))
+        info = {r['id']: r for r in db.execute(f'''SELECT cs.id, c.id AS course_id, c.code, cs.teaching_type,
+                                                          cs.formation_type
+                                                   FROM course_sessions cs JOIN courses c ON c.id = cs.course_id
+                                                   WHERE cs.id IN ({pl})''', tuple({sid for sid, _ in reste}))}
+        for sid, g in reste:
+            i = info.get(sid)
+            hors.append({'session_id': sid, 'groupe': g, 'course_id': i['course_id'] if i else None,
+                         'code': i['code'] if i else '?', 'type': (i['teaching_type'] or '') if i else '',
+                         'formation': {0: 'FTP', 1: 'ALT', 2: 'MUT'}.get(i['formation_type'], '') if i else '',
+                         'heures': round(sum(pose[(sid, g)].values()), 2)})
+    return jsonify({'semestres': sems, 'origine': origine or 'tout', 'lignes': lignes,
+                    'couverture': couverture, 'inegaux': inegaux, 'hors': hors})
+
 @app.route('/api/compare/repartition-edt', methods=['GET'])
 def compare_repartition_edt():
     """Service › Comparaison › Tableau : la Répartition Calendaire d'un semestre, avec
@@ -21316,20 +21577,7 @@ def compare_repartition_edt():
         return error_response('Semestre manquant', 400)
     data = _repartition_payload(sem)
     db = get_db()
-    pose, figes = {}, {}          # (séance, groupe) -> {semaine: heures | cours figés}
-    for r in db.execute('''SELECT ts.course_session_id AS sid, COALESCE(ts.group_index, 1) AS g,
-                                  ts.week_number AS w, ts.start_time, ts.end_time, COALESCE(ts.fige, 0) AS fige
-                           FROM timetable_slots ts JOIN course_sessions cs ON cs.id = ts.course_session_id
-                           JOIN courses c ON c.id = cs.course_id JOIN semesters s ON s.id = c.semester_id
-                           WHERE s.code = ?''', (sem,)):
-        a, b = _dispo_minutes(str(r['start_time'])[:5]), _dispo_minutes(str(r['end_time'])[:5])
-        if a is None or b is None or b <= a:
-            continue
-        p = pose.setdefault((r['sid'], r['g']), {})
-        p[r['w']] = p.get(r['w'], 0) + (b - a) / 60
-        if r['fige']:
-            f = figes.setdefault((r['sid'], r['g']), {})
-            f[r['w']] = f.get(r['w'], 0) + 1
+    pose, figes, _ = _edt_heures_posees(db, [sem])
     arr = lambda d: {w: round(h, 2) for w, h in d.items()}   # noqa: E731
     vus = set()
     for row in data['rows']:
