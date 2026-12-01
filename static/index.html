@@ -21654,30 +21654,59 @@ function _plTous() { return _pl.slots.concat(_pl.hors || []); }
 function _plRacine(code) { return String(code || '').replace(/[a-z]$/, ''); }
 
 // Cours gardé par les filtres ? Le filtre de groupe garde aussi les cours de toute la promotion (CM…)
-function _plGarde(s) {
+function _plGarde(s) { return _plGardeSauf(s, null); }
+
+// Idem en ignorant le filtre `sauf` ('groupe', 'ens', 'salle', 'mat') : les choix d'une liste
+// de filtre sont ceux des cours que gardent les AUTRES filtres
+function _plGardeSauf(s, sauf) {
     const f = _pl.f, tt = String(s.teaching_type || '').toUpperCase();
+    const groupe = sauf === 'groupe' ? '' : f.groupe, ens = sauf === 'ens' ? '' : f.ens;
+    const salle = sauf === 'salle' ? '' : f.salle, mat = sauf === 'mat' ? '' : f.mat;
     if (s.hors) {               // cours d'Hyperplanning sans séance : la matière de son code (R1.05), s'il en a un
         const h = s.hors, gs = (h.unites || []).map(u => u[1]).filter(Boolean);
-        const v = f.mat.slice(2), choix = h.nature === 'incertain' ? (h.choix || []) : [];
+        const v = mat.slice(2), choix = h.nature === 'incertain' ? (h.choix || []) : [];
         return f.types.has(h.nature === 'incertain' ? 'INC' : 'AUT')
-            && (!f.mat || (f.mat.startsWith('m:') ? !!h.code && h.code === v : choix.includes(v)))
-            && (!f.groupe || !gs.length || gs.includes(f.groupe))
-            && (!f.ens || (h.teachers || []).some(t => String(t.id) === f.ens))
-            && (!f.salle || String(h.room_id) === f.salle);
+            && (!mat || (mat.startsWith('m:') ? !!h.code && h.code === v : choix.includes(v)))
+            && (!groupe || !gs.length || gs.includes(groupe))
+            && (!ens || (h.teachers || []).some(t => String(t.id) === ens))
+            && (!salle || String(h.room_id) === salle);
     }
     if (_PL_TYPES.includes(tt) && !f.types.has(tt)) return false;
-    if (f.groupe) {
+    if (groupe) {
         const lab = plGroupe(s);
         const commun = s.group_index == null && !lab.includes('ALT');   // toute la promotion (CM, TD à un groupe…)
-        if (lab !== f.groupe && !commun) return false;
+        if (lab !== groupe && !commun) return false;
     }
-    if (f.ens && String(s.teacher_id) !== f.ens) return false;
-    if (f.salle && String(s.room_id) !== f.salle) return false;
-    if (f.mat) {
-        const v = f.mat.slice(2);
-        if (f.mat.startsWith('m:') ? _plRacine(s.course_code) !== v : s.course_code !== v) return false;
+    if (ens && String(s.teacher_id) !== ens) return false;
+    if (salle && String(s.room_id) !== salle) return false;
+    if (mat) {
+        const v = mat.slice(2);
+        if (mat.startsWith('m:') ? _plRacine(s.course_code) !== v : s.course_code !== v) return false;
     }
     return true;
+}
+
+// Grilles affichées [[année, FTP | ALT | MUT]] d'après les promotions choisies : une promotion
+// dont tous les cours de la semaine sont d'un semestre mutualisé n'a qu'une grille FTP + ALT
+function _plGrilles() {
+    const choisies = _PL_PROMOS.filter(([yg, c]) => _pl.promos && _pl.promos.has(yg + '-' + c));
+    const grilles = [];
+    [1, 2, 3].forEach(yg => {
+        const faces = choisies.filter(([a]) => a === yg).map(([, c]) => c);
+        if (!faces.length) return;
+        const siens = _pl.slots.filter(s => plDansPromo(s, yg, 'MUT'));
+        if (siens.length && siens.every(s => s.sem_mut)) grilles.push([yg, 'MUT']);
+        else faces.forEach(c => grilles.push([yg, c]));
+    });
+    return grilles;
+}
+
+// Cours visible dans les promotions affichées ? Avec un enseignant ou une salle choisi (hors
+// `sauf`), une seule grille montre toutes les promotions
+function _plDansGrilles(s, sauf, grilles) {
+    const f = _pl.f;
+    if ((f.ens && sauf !== 'ens') || (f.salle && sauf !== 'salle')) return true;
+    return grilles.some(([yg, c]) => plDansPromo(s, yg, c));
 }
 
 function _plFiltreActif() {
@@ -21685,7 +21714,9 @@ function _plFiltreActif() {
     return f.types.size < _PL_TYPES_TOUS.length || f.groupe || f.ens || f.salle || f.mat;
 }
 
-// Listes des filtres, d'après les cours de la semaine (le choix en cours reste proposé)
+// Listes des filtres, d'après les cours de la semaine que gardent les promotions affichées et
+// les AUTRES filtres (une matière de l'enseignant, du groupe, des promotions choisis…) ; le
+// choix en cours reste proposé
 function _plRendreFiltres() {
     const f = _pl.f;
     const nInc = (_pl.hors || []).filter(s => s.hors.nature === 'incertain').length;
@@ -21702,24 +21733,35 @@ function _plRendreFiltres() {
     const remplir = (id, vide, paires, val) => {
         const el = document.getElementById(id);
         const vus = new Map(paires);
-        if (val && !vus.has(val)) vus.set(val, (_pl.libelles[id + '|' + val] || val) + ' (pas cette semaine)');
+        if (val && !vus.has(val)) vus.set(val, (_pl.libelles[id + '|' + val] || val) + ' (aucun cours)');
         el.innerHTML = `<option value="">${vide}</option>` + [...vus].map(([v, l]) =>
             `<option value="${esc(v)}"${v === val ? ' selected' : ''}>${esc(l)}</option>`).join('');
         el.classList.toggle('actif', !!val);
     };
     const tri = (a, b) => a[1].localeCompare(b[1], 'fr', { numeric: true });
     const ens = new Map(), salles = new Map(), groupes = new Map(), mats = new Map();
-    _pl.slots.forEach(s => {
-        if (s.teacher_id != null) ens.set(String(s.teacher_id), s.teacher_name || '?');
-        if (s.room_id != null) salles.set(String(s.room_id), s.room_name || '?');
-        if (s.group_index != null || s.form_type === 1) groupes.set(plGroupe(s), plGroupe(s));
-        const r = _plRacine(s.course_code);
-        if (r) mats.set('m:' + r, r);
-        if (s.course_code && s.course_code !== r) mats.set('c:' + s.course_code, `   ${s.course_code}${s.course_name ? ' — ' + s.course_name : ''}`);
+    const grilles = _plGrilles(), tous = _plTous();
+    // cours que gardent les promotions affichées et les filtres autres que `sauf`
+    const pour = sauf => tous.filter(s => _plGardeSauf(s, sauf) && _plDansGrilles(s, sauf, grilles));
+    pour('ens').forEach(s => {
+        if (!s.hors) { if (s.teacher_id != null) ens.set(String(s.teacher_id), s.teacher_name || '?'); return; }
+        (s.hors.teachers || []).forEach(t => { if (t.id != null && !ens.has(String(t.id))) ens.set(String(t.id), t.name || '?'); });
     });
-    (_pl.hors || []).forEach(({ hors: h }) => {
-        (h.teachers || []).forEach(t => { if (t.id != null && !ens.has(String(t.id))) ens.set(String(t.id), t.name || '?'); });
-        if (h.room_id != null && !salles.has(String(h.room_id))) salles.set(String(h.room_id), h.salle || '?');
+    pour('salle').forEach(s => {
+        if (!s.hors) { if (s.room_id != null) salles.set(String(s.room_id), s.room_name || '?'); return; }
+        if (s.hors.room_id != null && !salles.has(String(s.hors.room_id))) salles.set(String(s.hors.room_id), s.hors.salle || '?');
+    });
+    pour('groupe').forEach(s => {
+        if (!s.hors && (s.group_index != null || s.form_type === 1)) groupes.set(plGroupe(s), plGroupe(s));
+    });
+    pour('mat').forEach(s => {
+        if (!s.hors) {
+            const r = _plRacine(s.course_code);
+            if (r) mats.set('m:' + r, r);
+            if (s.course_code && s.course_code !== r) mats.set('c:' + s.course_code, `   ${s.course_code}${s.course_name ? ' — ' + s.course_name : ''}`);
+            return;
+        }
+        const h = s.hors;
         if (h.code && !mats.has('m:' + h.code)) mats.set('m:' + h.code, h.code);     // matière de son code
         if (h.nature === 'incertain') (h.choix || []).forEach(c => { if (!mats.has('c:' + c)) mats.set('c:' + c, `   ${c}`); });
     });
@@ -21883,18 +21925,10 @@ function _plRendre() {
             toutes promotions</span></div>${n ? plEdtHtml(tous, { ...o, tous: true }) : vide}</div>`;
         return;
     }
-    const choisies = _PL_PROMOS.filter(([yg, c]) => _pl.promos.has(yg + '-' + c));
-    if (!choisies.length) { zone.innerHTML = html + '<div class="empty">Choisissez au moins une promotion.</div>'; return; }
     // Une promotion dont tous les cours de la semaine sont d'un semestre mutualisé : une seule
     // grille FTP + ALT (les groupes propres à chaque face y sont nommés : TP12_1, TP12_ALT…)
-    const grilles = [];
-    [1, 2, 3].forEach(yg => {
-        const faces = choisies.filter(([a]) => a === yg).map(([, c]) => c);
-        if (!faces.length) return;
-        const siens = _pl.slots.filter(s => plDansPromo(s, yg, 'MUT'));
-        if (siens.length && siens.every(s => s.sem_mut)) grilles.push([yg, 'MUT']);
-        else faces.forEach(c => grilles.push([yg, c]));
-    });
+    const grilles = _plGrilles();
+    if (!grilles.length) { zone.innerHTML = html + '<div class="empty">Choisissez au moins une promotion.</div>'; return; }
     // les promotions sans cours (avec ces filtres) n'ont pas de grille : une ligne les cite
     const sans = [];
     html += grilles.map(([yg, c]) => {

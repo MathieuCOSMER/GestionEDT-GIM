@@ -5563,13 +5563,18 @@ def _ical_rapprocher(u, cands, pas, noms_cours, remplis=frozenset(), sous_mat=No
         return None, False
     mots, sigle = _ical_mots(u['matiere']), _ical_sigle(u['matiere'])
     pair = u.get('pair')
+    # Toute une promotion mutualisée (« BUT 1 GIM - MUT », sans groupe) n'est pas le TP d'une
+    # seule face : sans « Type » dans le fichier, le TP des ALT (un seul groupe) passait devant
+    # un CM MUT qui avait déjà tout son volume (Math 1b, 2026-12-01). Un PT des seuls FTP reste
+    # possible (SAÉ faite en entreprise par les ALT, qu'Hyperplanning range sous la promo MUT)
+    promo_mut = not grp and re.search(r'\bMUT\b', classe) is not None
 
     def cle(e):
         m = re.search(r'(\d+)$', e.semestre or '')
         hors_parite = pair is not None and m is not None and (int(m.group(1)) % 2 == 0) != pair
         return (-_ical_nom_score(mots, sigle, noms_cours.get(e.course_id, '')), bool(examen) and e.type != 'DS',
-                hors_parite, abs(e.lon * pas - u['duree']) > 5, (e.session_id, e.groupe) in remplis,
-                e.session_id, e.groupe)
+                hors_parite, promo_mut and e.formation != 2 and e.type.startswith('TP'), abs(e.lon * pas - u['duree']) > 5,
+                (e.session_id, e.groupe) in remplis, e.session_id, e.groupe)
     out.sort(key=cle)
     # Aucun nom ressemblant parmi les séances possibles, alors que l'enseignant a une séance
     # de cette matière (d'un autre type ou d'un autre groupe) : ce n'est pas une autre
@@ -5595,8 +5600,8 @@ def _ical_rapprocher(u, cands, pas, noms_cours, remplis=frozenset(), sous_mat=No
             if len(codes) > 1:
                 u['choix'] = codes
                 return None, False
-    k0 = cle(out[0])[:4]
-    ambigu = len({(e.session_id, e.groupe) for e in out if cle(e)[:4] == k0}) > 1
+    k0 = cle(out[0])[:5]
+    ambigu = len({(e.session_id, e.groupe) for e in out if cle(e)[:5] == k0}) > 1
     return out[0], ambigu
 
 
@@ -5682,25 +5687,61 @@ def _ical_preparer(db, cours, bornes, associations, libres):
             cours_de_ens[e.enseignant].add(e.course_id)
     lignes_ds = {(e.course_id, e.formation): e for e in catalogue.values() if e.type == 'DS'}
     slot_aar = _slots_aar(db)
+    referents = _matiere_referents(db)
+
+    def titulaire_module(cid, ft):
+        """Enseignant titulaire du module : le référent de sa matière (Matières, colonne
+        Référent) — face ALT d'abord pour une ligne ALT, FTP d'abord sinon. None : à définir."""
+        k = infos_cours.get(cid)
+        r = (referents.get(_mat_base_key(k['code'])) or {}) if k else {}
+        for face in (('ALT', 'FTP') if ft == 1 else ('FTP', 'ALT')):
+            t = (r.get(face) or {}).get('teacher_id')
+            if t is not None:
+                return t
+        return None
 
     def ligne_ds(c, w):
-        """Séance (Evenement) de la ligne DS d'un cours « Aide à la réussite » au mémo
-        « DS … », existante ou à créer (session_id None), ou None."""
-        if not (_hors_repartition(c['matiere']) and re.match(r'\s*DS\b', c.get('memo') or '', re.I)):
+        """Cours au mémo « DS … » posé en « Aide à la réussite », ou dans le créneau d'une
+        matière avec PLUSIEURS enseignants (Hyperplanning y met tous ceux qui surveillent) :
+        (séance de la ligne DS de la matière, existante ou à créer (session_id None),
+        enseignant à qui le compter — seul lui le reçoit, les autres en sont « couverts »),
+        ou None. Le DS ne compte qu'une fois : pour l'enseignant de la ligne DS si elle
+        existe et qu'il est du cours, sinon pour le titulaire du module (référent) s'il en
+        est, sinon pour le premier enseignant du cours. Une ligne créée a pour enseignant le
+        titulaire du module (à défaut : celui qui reçoit le DS)."""
+        memo = c.get('memo') or ''
+        if not re.match(r'\s*DS\b', memo, re.I):
             return None
+        aar = _hors_repartition(c['matiere'])
+        tids_c = tids_du_cours(c)
+        if not aar and len(tids_c) < 2:
+            return None             # DS dans le créneau d'une matière, un seul enseignant : comme un cours
         pubs = _ical_publics([u for u in c['unites'] if 'GIM' in u[0].upper()])
         faces = {f for _, f in pubs}
-        k = _ical_ds_matiere(c['memo'], {a for a, _ in pubs}, pair_de(w), tids_du_cours(c), cours_info, cours_de_ens)
+        ft = 2 if faces == {'FTP', 'ALT'} else (1 if faces == {'ALT'} else 0)
+        annees = {a for a, _ in pubs}
+        # Matière : celle du mémo (« DS GE1 »), sinon celle du créneau (« Mathématiques 1 » + « DS »)
+        textes = [memo] + ([] if aar else ['DS ' + (c.get('code_aff') or c['matiere'])])
+        k = texte = None
+        for texte in textes:
+            k = _ical_ds_matiere(texte, annees, pair_de(w), tids_c, cours_info, cours_de_ens)
+            if k is not None:
+                break
         if k is None:
             return None
-        ft = 2 if faces == {'FTP', 'ALT'} else (1 if faces == {'ALT'} else 0)
+        tit = titulaire_module(k['id'], ft) if len(tids_c) > 1 else None
+        if tit is not None:         # sous-matières (R1.01a / R1.01b) : celle du titulaire
+            k = _ical_ds_matiere(texte, annees, pair_de(w), [tit], cours_info, cours_de_ens) or k
         e = lignes_ds.get((k['id'], ft))
         if e is None:
             lon = max(1, round(slot_aar.get((k['sem'], ft), 1.5) * 60 / don.reg.pas))
             e = lignes_ds[(k['id'], ft)] = solveur_edt.Evenement(
                 idx=-1, session_id=None, course_id=k['id'], code=k['code'], type='DS', formation=ft, annee=k['annee'],
-                groupe=1, nb_groupes=1, rang=0, lon=lon, enseignant=None, salle=None, public=(), semestre=k['sem'])
-        return e
+                groupe=1, nb_groupes=1, rang=0, lon=lon, enseignant=tit, salle=None, public=(), semestre=k['sem'])
+        elif e.session_id is None and e.enseignant is None:
+            e.enseignant = tit      # ligne à créer, vue d'abord sans titulaire
+        qui = next((t for t in (e.enseignant, tit) if t is not None and t in tids_c), tids_c[0] if tids_c else None)
+        return e, qui
     volume = {r[0]: int(r[1] or 0) for r in db.execute('SELECT id, nb_sessions FROM course_sessions')}
     # semaine du semestre pair (février → juillet) : départage les séances de même nom
     p0, p1 = cfg.get('semester_even_start_week'), cfg.get('semester_even_end_week')
@@ -5793,10 +5834,10 @@ def _ical_preparer(db, cours, bornes, associations, libres):
             if regle:
                 lu['nature'] = regle['nature']
                 continue
-            e = ligne_ds(c, w)          # DS posé en aide à la réussite : la ligne DS de sa matière
-            if e is not None:
-                tids_c = tids_du_cours(c) or [tid]
-                if (e.enseignant if e.enseignant in tids_c else tids_c[0]) == tid:
+            ds = ligne_ds(c, w)         # DS (mémo) : la ligne DS de sa matière, pour un seul enseignant
+            if ds is not None:
+                e, qui = ds
+                if (qui if qui is not None else tid) == tid:
                     lu['repris'].append((200, e, False))
                 else:
                     lu['nature'] = 'couvert'
@@ -5863,8 +5904,10 @@ def _ical_preparer(db, cours, bornes, associations, libres):
                                      'session_id': e.session_id, 'groupe': e.groupe, 'nb_groupes': e.nb_groupes,
                                      'formation': e.formation, 'room_id': salle_id(c['salle']),
                                      'fige': cle not in libres,
-                                     # ligne DS à créer à l'enregistrement : (matière, face, durée de séance)
-                                     'creer': None if e.session_id else (e.course_id, e.formation, e.lon * don.reg.pas / 60),
+                                     # ligne DS à créer à l'enregistrement : (matière, face, durée de séance,
+                                     # enseignant : le titulaire du module, à défaut celui qui fait le DS)
+                                     'creer': None if e.session_id else (e.course_id, e.formation,
+                                                                         e.lon * don.reg.pas / 60, e.enseignant),
                                      'hp': dict(hp, nature='matiere' if lu['regle'] else 'repris')})
             if lu['repris']:
                 repris_uids.add(c['uid'])
@@ -6006,17 +6049,19 @@ def planning_hp_importer():
     sems = sorted(couvertes)
     pl = ','.join('?' * len(sems))
     figes = libres_n = remplaces = bloques = 0
-    # Lignes DS des DS posés en aide à la réussite, créées si elles manquent (enseignant :
-    # celui qui fait le DS ; volume nul : les heures se posent dans la Répartition)
+    # Lignes DS des DS posés au mémo « DS … », créées si elles manquent (enseignant : le
+    # titulaire du module pour un DS à plusieurs enseignants, sinon celui qui fait le DS ;
+    # volume nul : les heures se posent dans la Répartition)
     lignes_creees = {}
     for tid, ecr in ecritures.items():
         for r in ecr['cours']:
             if r['creer'] and r['session_id'] is None:
-                cid, ft, slot = r['creer']
+                cid, ft, slot, prof = r['creer']
                 if (cid, ft) not in lignes_creees:
                     db.execute('''INSERT INTO course_sessions (course_id, formation_type, teaching_type, total_hours,
                                       slot_duration, nb_sessions, teacher_id) VALUES (?, ?, 'DS', 0, ?, 0, ?)
-                                  ON CONFLICT(course_id, formation_type, teaching_type) DO NOTHING''', (cid, ft, slot, tid))
+                                  ON CONFLICT(course_id, formation_type, teaching_type) DO NOTHING''',
+                               (cid, ft, slot, prof if prof is not None else tid))
                     lignes_creees[(cid, ft)] = db.execute('''SELECT id FROM course_sessions WHERE course_id = ?
                         AND formation_type = ? AND teaching_type = 'DS' ''', (cid, ft)).fetchone()[0]
                 r['session_id'] = lignes_creees[(cid, ft)]

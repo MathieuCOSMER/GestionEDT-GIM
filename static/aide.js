@@ -1018,7 +1018,9 @@ function _aideService() {
             <li>les filtres ${_aUi('Type')} (CM, TD, TP, PT), ${_aUi('Groupe')} (ses cours et ceux de toute la promotion : CM…),
             ${_aUi('Matière')} (toute une matière, ou une sous-matière) n'affichent que ce qu'ils retiennent ; ${_aUi('Enseignant')} ou
             ${_aUi('Salle')} réunit tous ses cours de la semaine dans une seule grille, la promotion écrite dans chaque cours.
-            ${_aUi('Tout afficher')} les retire ;</li>
+            Chaque liste ne propose que ce qui reste avec les promotions affichées et les autres filtres : les matières du
+            groupe, de l'enseignant ou des promotions choisis, les enseignants de la matière choisie… ${_aUi('Tout afficher')}
+            les retire ;</li>
             <li>les jours fériés et les ponts sont grisés ; le jeudi après-midi des FTP est hachuré quand il doit rester libre ;</li>
             <li>${_aUi('Imprimer')} ouvre la semaine prête à imprimer ou à enregistrer en PDF, une promotion par page.</li>
         </ul>
