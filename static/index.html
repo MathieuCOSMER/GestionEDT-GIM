@@ -217,6 +217,44 @@
         .pl-cours.pl-clic:hover { outline: 2px solid #4338ca; outline-offset: -1px; z-index: 2; }
         .pl-cours.pl-fige { border-style: solid; box-shadow: inset 0 0 0 1px hsl(var(--pl-t) 55% 40%); }
         .pl-cours.pl-encours { opacity: .55; pointer-events: none; }
+        /* Planning : conflits (rouge), avertissements (orange), cours à positionner, places, glisser-déposer */
+        .pl-cours.pl-clic { user-select: none; touch-action: none; }
+        .pl-cours.pl-conflit { box-shadow: inset 0 0 0 2px #dc2626; }
+        .pl-cours.pl-alerte { box-shadow: inset 0 0 0 2px #f59e0b; }
+        .pl-cfl-i { color: #b91c1c; font-weight: 700; }
+        .pl-cours.pl-alerte .pl-cfl-i { color: #b45309; }
+        .pl-cours.pl-tire { opacity: .35; }
+        body.pl-glisse, body.pl-glisse * { cursor: grabbing !important; user-select: none; }
+        .pl-aps { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 6px; padding: 5px 6px;
+                  background: #eff6ff; border: 1px dashed #93c5fd; border-radius: 6px; font-size: .74rem; }
+        .pl-aps-t { font-weight: 700; color: #1d4ed8; margin-right: 4px; cursor: help; }
+        .pl-ap { padding: 2px 7px; border-radius: 4px; background: hsl(var(--pl-t) 72% 92%); border: 1px solid hsl(var(--pl-t) 40% 70%);
+                 border-left: 4px solid hsl(var(--pl-t) 55% 40%); white-space: nowrap; user-select: none; touch-action: none; }
+        .pl-ap.pl-clic { cursor: grab; }
+        .pl-ap.pl-clic:hover { outline: 2px solid #4338ca; outline-offset: -1px; }
+        .pl-ap.sel { outline: 2px solid #1d4ed8; outline-offset: 1px; background: #dbeafe; }
+        .pl-ap span { color: #4b5563; }
+        .pl-ap i { font-style: normal; font-weight: 700; color: #1d4ed8; }
+        .pl-col.pl-cible { cursor: copy; }
+        .pl-places { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+        .pl-place { position: absolute; left: 0; right: 0; opacity: .38; pointer-events: auto; }
+        .pl-place.ok { background: #22c55e; }
+        .pl-place.av { background: #f59e0b; }
+        .pl-place.ko { background: repeating-linear-gradient(45deg, rgba(220,38,38,.4) 0 3px, transparent 3px 9px); }
+        body.pl-glisse .pl-place { pointer-events: none; }
+        .pl-fantome { position: fixed; z-index: 400; pointer-events: none; box-sizing: border-box; border-radius: 3px; padding: 2px 4px;
+                      font-size: .68rem; background: hsl(var(--pl-t, 220) 72% 89%); border: 2px dashed #64748b; opacity: .92; overflow: hidden; }
+        .pl-fantome.ok { border-color: #16a34a; border-style: solid; background: #dcfce7; }
+        .pl-fantome.av { border-color: #d97706; border-style: solid; background: #fef3c7; }
+        .pl-fantome.ko { border-color: #dc2626; border-style: solid; background: #fee2e2; }
+        .pl-drag-info { position: fixed; z-index: 401; pointer-events: none; max-width: 320px; background: #111827; color: #f9fafb;
+                        font-size: .74rem; padding: 5px 8px; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,.25); }
+        .pl-drag-info ul { margin: 3px 0 0 14px; padding: 0; }
+        .pl-drag-info li.ko { color: #fca5a5; }
+        .pl-drag-info li.av { color: #fcd34d; }
+        .pl-cfl-liste { margin: 0 0 0 18px; padding: 0; font-size: .86rem; }
+        .pl-cfl-liste li.ko { color: #b91c1c; }
+        .pl-cfl-liste li.av { color: #b45309; }
         .pl-cours .pl-c2 { color: #374151; }
         .pl-cours .pl-c3 { color: #4b5563; }
         .pl-semaines { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; margin: 4px 0 12px; }
@@ -2315,6 +2353,9 @@
                        style="width:100%;padding:5px 8px;border:1px solid #d1d5db;border-radius:6px;font:inherit;font-size:.84rem">
                 <div id="pl-def-liste" class="pl-def-liste"></div>
                 <div id="pl-def-sel" class="edtg-note" style="margin-top:4px"></div>
+                <label style="margin-top:6px" title="Sans cette case, cocher une séance remplace la précédente : changer la matière d'un cours ne crée pas un second cours">
+                    <input type="checkbox" id="pl-def-multi" onchange="plDefMulti(this.checked)"> Ce cours fait
+                    <b>plusieurs séances</b> (cours commun à plusieurs groupes : un cours de l'EDT par séance cochée)</label>
                 <label style="margin-top:6px"><input type="checkbox" id="pl-def-fige" checked> Figé 📌 à sa place Hyperplanning
                     (« Optimiser l'EDT » ne le bouge pas)</label>
             </div>
@@ -2330,6 +2371,22 @@
         <div class="form-actions" style="margin-top:14px">
             <button type="button" class="btn btn-secondary" onclick="closeModal('modal-pl-def')">Annuler</button>
             <button type="button" class="btn btn-primary" id="pl-def-ok" onclick="plDefEnregistrer()">Enregistrer</button>
+        </div>
+    </div>
+</div>
+
+<!-- ===== MODAL CONFLITS D'UNE PLACE (Planning : poser ou déplacer un cours) ===== -->
+<div class="modal-backdrop" id="modal-pl-conflit">
+    <div class="modal" style="max-width:600px">
+        <h2 style="font-size:1.05rem;margin-bottom:6px">Conflits à cette place</h2>
+        <p style="margin:0 0 6px;font-weight:600" id="pl-cfl-titre"></p>
+        <ul id="pl-cfl-liste" class="pl-cfl-liste"></ul>
+        <p class="edtg-note" style="margin:8px 0 0">Les conflits d'étudiants viennent des listes de Promotions › Groupes
+            (un étudiant ne peut pas suivre deux cours à la fois) ; sans liste complète, de l'emboîtement des groupes
+            (un TP fait partie d'un TD). Le cours peut être placé quand même : il restera marqué ⚠ dans la grille.</p>
+        <div class="form-actions" style="margin-top:14px">
+            <button type="button" class="btn btn-secondary" onclick="closeModal('modal-pl-conflit')">Annuler</button>
+            <button type="button" class="btn btn-primary" id="pl-cfl-ok" style="background:#b91c1c">Placer quand même</button>
         </div>
     </div>
 </div>
@@ -3567,15 +3624,19 @@ async function api(endpoint, opts = {}) {
         }
         if (!r.ok) {
             const body = await r.text();
-            let msg = null;
-            try { msg = JSON.parse(body).error; } catch (e) { /* pas du JSON API */ }
+            let msg = null, data = null;
+            try { data = JSON.parse(body); msg = data.error; } catch (e) { /* pas du JSON API */ }
             if (!msg) {
                 // Page d'erreur HTML de la passerelle/hébergeur → message court avec le code
                 msg = r.status >= 500
                     ? `Serveur indisponible (erreur ${r.status}). Réessayez dans un instant.`
                     : `Erreur ${r.status}${r.statusText ? ' ' + r.statusText : ''}`;
             }
-            throw new Error(msg);
+            // statut et corps joints : l'appelant peut lire le détail (ex. 409 du Planning : conflits)
+            const err = new Error(msg);
+            err.status = r.status;
+            err.data = data;
+            throw err;
         }
         return r.json();
     }
@@ -21822,7 +21883,12 @@ function _plBloc(x, o = {}) {
     const larg = 100 / x.nb;
     const cliquable = o.clic && s.id != null;
     const redef = cliquable && s.hp && s.hp.id != null;
-    const info = [`${s.course_code || ''}${s.course_name ? ' — ' + s.course_name : ''}`,
+    // conflits (enseignant, salle, étudiants d'après les listes de groupes…) : rouge, ou orange
+    // pour un simple avertissement (indisponibilité, jeudi après-midi des FTP)
+    const cfl = o.conflits ? _plConflitsDe(s.id) : [];
+    const dur = _plDur(cfl);
+    const info = [...(cfl.length ? [`⚠ ${dur ? 'Conflit' : 'Attention'} : ${cfl.map(c => c.texte).join(' ; ')}`, ''] : []),
+        `${s.course_code || ''}${s.course_name ? ' — ' + s.course_name : ''}`,
         `${groupe} · ${plPromoLib(s)} · ${s.start_time}–${s.end_time}`, s.teacher_name || 'sans enseignant',
         s.room_name ? 'Salle ' + s.room_name : 'salle à choisir',
         ...(s.origine === 'hp' ? ['Repris d\'Hyperplanning' + (s.hp ? ` (« ${s.hp.matiere || ''}${s.hp.type_hp ? ' · ' + s.hp.type_hp : ''} »${
@@ -21830,13 +21896,17 @@ function _plBloc(x, o = {}) {
             + (s.fige ? '' : ' : libre, « Optimiser l\'EDT » peut le déplacer')] : []),
         ...(s.hp && s.hp.memo ? [`Mémo : ${s.hp.memo}`] : []),
         ...(s.fige ? ['📌 Figé : gardé à sa place au prochain « Optimiser l\'EDT »'] : []),
+        ...(s.origine === 'manuel' ? ['Placé à la main dans le Planning'] : []),
         ...(cliquable ? [s.fige ? 'Clic : le libérer (« Optimiser l\'EDT » pourra le déplacer)'
-                                : 'Clic : le figer à cette place'] : []),
-        ...(redef ? ['Clic droit : redéfinir ce cours d\'Hyperplanning (autre séance, ou autre)'] : [])].join('\n');
-    const repere = s.fige ? '📌 ' : (s.origine === 'hp' ? '<span class="pl-hp-libre">HP</span> ' : '');
-    return `<div class="pl-cours${cliquable ? ' pl-clic' : ''}${s.fige ? ' pl-fige' : ''}"${
-        cliquable ? ` data-slot="${s.id}" onclick="plBasculerFige(${s.id})"` : ''}${
-        redef ? ` oncontextmenu="return plDefinir(event, ${s.hp.id})"` : ''} title="${esc(info)}" `
+                                : 'Clic : le figer à cette place',
+                         'Glisser : le déplacer · clic droit : retirer, figer'
+                         + (redef ? ', redéfinir ce cours d\'Hyperplanning' : '')] : [])].join('\n');
+    const repere = (cfl.length ? '<span class="pl-cfl-i">⚠</span> ' : '')
+        + (s.fige ? '📌 ' : (s.origine === 'hp' ? '<span class="pl-hp-libre">HP</span> ' : ''));
+    return `<div class="pl-cours${cliquable ? ' pl-clic' : ''}${s.fige ? ' pl-fige' : ''}${
+        cfl.length ? (dur ? ' pl-conflit' : ' pl-alerte') : ''}"${
+        cliquable ? ` data-slot="${s.id}" onclick="plBasculerFige(${s.id})" onpointerdown="plTirer(event, 'slot', ${s.id})"`
+            + ` oncontextmenu="return plMenuCours(event, ${s.id})"` : ''} title="${esc(info)}" `
         + `style="--pl-t:${_plTeinte(s.course_code)};top:${(x.d - _PL_DEBUT) / 30 * H}px;`
         + `height:${(x.f - x.d) / 30 * H - 1}px;left:calc(${x.voie * larg}% + 1px);width:calc(${larg}% - 2px)">
         <div>${repere}<b>${esc(s.course_code || '')}</b></div>
@@ -21869,11 +21939,13 @@ function plEdtHtml(slots, o) {
             h += `<div class="pl-libre" style="top:${(12 * 60 + 30 - _PL_DEBUT) / 30 * H}px">après-midi libre</div>`;
         if (d === 5) h += `<div class="pl-hors" style="top:${(12 * 60 + 30 - _PL_DEBUT) / 30 * H}px"></div>`;
         h += _plVoies(cours).map(x => _plBloc(x, o)).join('');
-        cols += `<div class="pl-col${f ? ' ferme' : ''}">${h}</div>`;
+        cols += `<div class="pl-col${f ? ' ferme' : ''}" data-j="${d}">${h}</div>`;
     }
     let axe = '';
     for (let m = _PL_DEBUT; m < _PL_FIN; m += 60) axe += `<div class="pl-h" style="top:${(m - _PL_DEBUT) / 30 * H}px">${m / 60}h00</div>`;
-    return `<div class="pl-edt" style="--pl-nj:${nj};--pl-h:${H}px"><div class="pl-tete">${tete}</div>
+    // data-g : grille d'une promotion (« 1-FTP ») ou de tout un enseignant / une salle (« tous ») :
+    // les places d'un cours qu'on pose s'y affichent
+    return `<div class="pl-edt" data-g="${o.tous ? 'tous' : `${o.yg}-${o.cohorte}`}" style="--pl-nj:${nj};--pl-h:${H}px"><div class="pl-tete">${tete}</div>
         <div class="pl-corps" style="height:${haut}px"><div class="pl-axe">${axe}</div>${cols}</div></div>`;
 }
 
@@ -21884,7 +21956,8 @@ function plEdtHtml(slots, o) {
 // d'Hyperplanning (iCal : cours GIM figés 📌 ou libres « HP »).
 // hors : cours GIM d'Hyperplanning de la semaine sans séance de l'appli (à définir, autres),
 // en pseudo-cours de la grille ({hors: cours du serveur, day_of_week, start_time, end_time, publics})
-let _pl = { semaines: [], semaine: null, slots: [], hors: [], fermes: null, annee: '', promos: null, hp: null,
+// aPlacer : cours à positionner de la semaine (Répartition Calendaire − EDT) ; conflits : ceux des cours posés
+let _pl = { semaines: [], semaine: null, slots: [], hors: [], aPlacer: [], conflits: {}, fermes: null, annee: '', promos: null, hp: null,
             // filtres de l'affichage : types montrés (INC : à définir, AUT : autres cours d'Hyperplanning),
             // groupe, enseignant, salle, matière (« m:R1.03 ») ou sous-matière (« c:R1.03a »)
             f: { types: new Set(['CM', 'TD', 'TP', 'PT', 'INC', 'AUT']), groupe: '', ens: '', salle: '', mat: '' } };
@@ -21938,7 +22011,7 @@ function _plGrilles() {
     [1, 2, 3].forEach(yg => {
         const faces = choisies.filter(([a]) => a === yg).map(([, c]) => c);
         if (!faces.length) return;
-        const siens = _pl.slots.filter(s => plDansPromo(s, yg, 'MUT'));
+        const siens = _pl.slots.concat(_pl.aPlacer || []).filter(s => plDansPromo(s, yg, 'MUT'));
         if (siens.length && siens.every(s => s.sem_mut)) grilles.push([yg, 'MUT']);
         else faces.forEach(c => grilles.push([yg, c]));
     });
@@ -22102,19 +22175,26 @@ async function loadPlanning() {
     }
 }
 
-// Semaine qui a quelque chose à montrer : un EDT, ou des cours d'Hyperplanning sans séance
-function _plAContenu(s) { return !!s && (s.creneaux > 0 || s.incertains > 0 || s.autres > 0); }
+// Semaine qui a quelque chose à montrer : un EDT, des cours d'Hyperplanning sans séance, ou
+// des cours que prévoit la Répartition Calendaire (à positionner)
+function _plAContenu(s) { return !!s && (s.creneaux > 0 || s.incertains > 0 || s.autres > 0 || !!s.repartition); }
 
-async function plSemaine(w) {
+async function plSemaine(w, garderVue) {
+    if (_pl.semaine !== w) _plSelAnnuler(true);      // le cours choisi à positionner est de l'autre semaine
     _pl.semaine = w;
     _plRendreSemaines();
     const s = _pl.semaines.find(x => x.semaine === w);
-    if (!_plAContenu(s)) { _pl.slots = []; _pl.hors = []; _plRendre(); return; }
-    document.getElementById('pl-content').innerHTML = '<div class="spinner">Chargement…</div>';
+    if (!_plAContenu(s)) { _pl.slots = []; _pl.hors = []; _pl.aPlacer = []; _pl.conflits = {}; _plRendre(); return; }
+    // rechargement après un placement : la page ne saute pas en haut
+    const y = garderVue ? window.scrollY : null;
+    if (!garderVue) document.getElementById('pl-content').innerHTML = '<div class="spinner">Chargement…</div>';
     try {
         const r = await api('/timetable/planning/' + w + svcQ());
         if (_pl.semaine !== w) return;           // une autre semaine a été choisie entre-temps
         _pl.slots = r.slots || [];
+        _pl.aPlacer = r.a_placer || [];          // cours à positionner (Répartition Calendaire − EDT)
+        _pl.conflits = r.conflits || {};         // {id du cours : [{type, texte}]}
+        if (y != null) requestAnimationFrame(() => window.scrollTo(0, y));
         _pl.hors = (r.hp_hors || []).map(h => ({ hors: h, id: null, day_of_week: h.day_of_week, start_time: h.start_time,
                                                 end_time: h.end_time, publics: h.publics || [], room_id: h.room_id }));
         _plRendre();
@@ -22147,18 +22227,23 @@ function _plRendre() {
     _plRendreFiltres();
     const modif = adminPower('svc:planning'), tous = _plTous();
     const nInc = (_pl.hors || []).filter(s => s.hors.nature === 'incertain').length;
+    const aPlacer = (_pl.aPlacer || []).filter(_plGarde);
+    const nAp = aPlacer.reduce((a, x) => a + x.n, 0);
+    const nCfl = _pl.slots.filter(s => _plDur(_plConflitsDe(s.id)) && _plGarde(s)).length;
     let html = `<div class="pl-titre">Semaine ${w}${dates ? ` — du ${_plJJMM(dates[0])} au ${_plJJMM(dates[5])}/${dates[5].getUTCFullYear()}` : ''}
         <span class="edtg-note">· EDT enregistré${_pl.annee ? ' · ' + esc(_pl.annee) : ''}${
-            modif ? ' · clic sur un cours : le figer 📌 ou le libérer' : ''}${
+            modif ? ' · clic sur un cours : le figer 📌 ou le libérer · glisser : le déplacer · clic droit : le retirer' : ''}${
+            nAp ? ` · <b style="color:#1d4ed8">${nAp} cours à positionner</b>` : ''}${
+            nCfl ? ` · <b style="color:#b91c1c">⚠ ${nCfl} cours en conflit</b>` : ''}${
             nInc ? ` · <b style="color:#b45309"><span class="pl-q">?</span> ${nInc} cours d'Hyperplanning à définir</b>${
                 modif ? ' (clic droit : une matière de la maquette, ou autre)' : ''}` : ''}</span></div>`;
-    if (!tous.length) {
+    if (!tous.length && !(_pl.aPlacer || []).length) {
         zone.innerHTML = html + `<div class="empty">Pas d'EDT enregistré pour cette semaine. Il se calcule avec
             « Optimiser l'EDT… » (« Aperçu seulement » décoché), ou se reprend d'Hyperplanning avec « Importer l'EDT
             d'Hyperplanning… ».</div>`;
         return;
     }
-    const f = _pl.f, o = { dates, fermes, clic: modif, filtre: _plGarde };
+    const f = _pl.f, o = { dates, fermes, clic: modif, filtre: _plGarde, conflits: true };
     const vide = `<div class="empty" style="padding:10px">Aucun cours cette semaine${_plFiltreActif() ? ' avec ces filtres' : ''}.</div>`;
     // Enseignant ou salle choisi : une seule grille, tous ses cours, toutes promotions
     if (f.ens || f.salle) {
@@ -22166,31 +22251,370 @@ function _plRendre() {
                      f.salle && `Salle : ${_pl.libelles['pl-f-salle|' + f.salle] || ''}`].filter(Boolean).join(' · ');
         const n = tous.filter(_plGarde).length;
         zone.innerHTML = html + `<div class="pl-promo"><div class="pl-promo-t">${esc(qui)} <span class="edtg-note">${n} cours,
-            toutes promotions</span></div>${n ? plEdtHtml(tous, { ...o, tous: true }) : vide}</div>`;
+            toutes promotions</span></div>${_plBandeAPlacer(aPlacer, modif)}${
+            n || (modif && aPlacer.length) ? plEdtHtml(tous, { ...o, tous: true }) : vide}</div>`;
+        _plSelRepeindre();
         return;
     }
     // Une promotion dont tous les cours de la semaine sont d'un semestre mutualisé : une seule
     // grille FTP + ALT (les groupes propres à chaque face y sont nommés : TP12_1, TP12_ALT…)
     const grilles = _plGrilles();
     if (!grilles.length) { zone.innerHTML = html + '<div class="empty">Choisissez au moins une promotion.</div>'; return; }
-    // les promotions sans cours (avec ces filtres) n'ont pas de grille : une ligne les cite
+    // les promotions sans cours ni cours à positionner (avec ces filtres) n'ont pas de grille : une
+    // ligne les cite. Un cours à positionner va dans la grille de chacune de ses promotions.
     const sans = [];
     html += grilles.map(([yg, c]) => {
         const n = tous.filter(s => plDansPromo(s, yg, c) && _plGarde(s)).length;
-        if (!n) { sans.push(`${yg}A ${c}`); return ''; }
+        const ap = aPlacer.filter(x => plDansPromo(x, yg, c));
+        if (!n && !ap.length) { sans.push(`${yg}A ${c}`); return ''; }
+        const nap = ap.reduce((a, x) => a + x.n, 0);
         return `<div class="pl-promo"><div class="pl-promo-t">${_PL_ANNEES[yg]} — ${c === 'MUT' ? 'FTP + ALT (promotion mutualisée)' : c}
-            <span class="edtg-note">${n} cours</span></div>${plEdtHtml(tous, { ...o, yg, cohorte: c })}</div>`;
+            <span class="edtg-note">${n} cours${nap ? ` · ${nap} à positionner` : ''}</span></div>${
+            _plBandeAPlacer(ap, modif)}${plEdtHtml(tous, { ...o, yg, cohorte: c })}</div>`;
     }).join('');
     if (sans.length === grilles.length) html += vide;
     else if (sans.length) html += `<p class="edtg-note">Sans cours cette semaine${_plFiltreActif() ? ' avec ces filtres' : ''} :
         ${sans.join(', ')}.</p>`;
     zone.innerHTML = html;
+    _plSelRepeindre();
+}
+
+// ----- Planning : cours à positionner, déplacer, retirer (comme dans Hyperplanning) -----
+// La Répartition Calendaire de la semaine moins les cours déjà posés (calcul, import
+// d'Hyperplanning, placement à la main) : les cours à positionner, en bande au-dessus de la
+// grille de leur promotion. Clic sur un cours à positionner : ses places s'affichent dans la
+// grille (vert : libre ; rouge : conflit, détail au survol), un clic dans la grille l'y pose.
+// On peut aussi le glisser dans la grille, comme un cours déjà posé qu'on déplace. Une place
+// en conflit (enseignant, salle, étudiants d'après les listes de groupes…) n'est prise
+// qu'en le confirmant. Clic droit sur un cours : le retirer (sa séance redevient à
+// positionner), le figer ou le libérer, redéfinir un cours repris d'Hyperplanning.
+const _PL_DURS = new Set(['grille', 'ferme', 'enseignant', 'enseignant_hp', 'salle', 'etudiants']);
+let _plDrag = null;     // glisser en cours : {kind 'slot' | 'ap', ref, x0, y0, grabY, src, actif, lon, places, cible, el, info}
+let _plSel = null;      // cours à positionner choisi d'un clic : {ref, item, lon, places}
+let _plSansClic = 0;    // fin d'un glisser : le clic qui suit ne fige pas le cours
+
+function _plConflitsDe(id) { return (_pl.conflits || {})[id] || []; }
+function _plDur(cs) { return (cs || []).some(c => _PL_DURS.has(c.type)); }
+function _plHHMM(m) { return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
+function _plHh(m) { return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`; }
+
+// Bande des cours à positionner d'une grille ; un cours prévu n fois s'affiche « ×n »
+function _plBandeAPlacer(items, modif) {
+    if (!items.length) return '';
+    const chips = items.map(x => {
+        const i = _pl.aPlacer.indexOf(x);
+        const sel = _plSel && _plSel.ref === i;
+        const t = [`${x.course_code}${x.course_name ? ' — ' + x.course_name : ''}`, `${x.lib} · ${plPromoLib(x)} · ${_plDuree(x.lon)}`,
+            x.teacher_name || 'sans enseignant', x.n > 1 ? `${x.n} séances à positionner` : '1 séance à positionner',
+            x.listes ? 'Conflits d\'étudiants vérifiés d\'après les listes de groupes (Promotions › Groupes)'
+                     : 'Pas de liste de groupes complète : conflits d\'étudiants d\'après l\'emboîtement des groupes',
+            ...(modif ? ['Clic : afficher ses places dans la grille, puis clic dans la grille pour le poser · ou le glisser dans la grille'] : [])
+        ].join('\n');
+        return `<div class="pl-ap${sel ? ' sel' : ''}${modif ? ' pl-clic' : ''}" style="--pl-t:${_plTeinte(x.course_code)}" title="${esc(t)}"${
+            modif ? ` onpointerdown="plTirer(event, 'ap', ${i})" onclick="plApChoisir(${i})"` : ''}>
+            <b>${esc(x.course_code)}</b> ${esc(x.lib)} <span>${_plDuree(x.lon)} · ${esc(x.teacher_name || '—')}</span>${
+            x.n > 1 ? ` <i>×${x.n}</i>` : ''}</div>`;
+    }).join('');
+    return `<div class="pl-aps"><span class="pl-aps-t" title="Séances que prévoit la Répartition Calendaire cette semaine et qu'aucun cours de l'EDT ne fait encore (cours d'Hyperplanning importés compris)">À positionner</span>${chips}</div>`;
+}
+
+// Places d'un cours : {« jour|HH:MM » : conflits} (POST /timetable/places)
+async function _plPlaces(kind, ref) {
+    const body = kind === 'slot' ? { semaine: _pl.semaine, slot_id: ref }
+        : (x => ({ semaine: _pl.semaine, session_id: x.session_id, groupe: x.groupe, lon: x.lon }))(_pl.aPlacer[ref]);
+    const r = await api('/timetable/places' + svcQ(), { method: 'POST', body: JSON.stringify(body) });
+    const m = new Map();
+    (r.places || []).forEach(p => m.set(`${p.jour}|${p.debut}`, p.conflits || []));
+    return m;
+}
+
+// Grilles où s'affichent les places d'un cours : celles de ses promotions (ou la grille unique)
+function _plGrillesDe(s) {
+    return [...document.querySelectorAll('#pl-content .pl-edt[data-g]')].filter(g => {
+        if (g.dataset.g === 'tous') return true;
+        const [yg, c] = g.dataset.g.split('-');
+        return plDansPromo(s, parseInt(yg), c);
+    });
+}
+
+// Peint les places (vert : début possible sans conflit ; rouge : conflit) dans les grilles du cours
+function _plPeindrePlaces(s, lon, places) {
+    _plEffacerPlaces();
+    if (!places) return;
+    const H = _PL_H;
+    _plGrillesDe(s).forEach(g => g.querySelectorAll('.pl-col[data-j]').forEach(col => {
+        const j = parseInt(col.dataset.j);
+        let h = '';
+        places.forEach((cs, k) => {
+            const [pj, deb] = k.split('|');
+            if (parseInt(pj) !== j) return;
+            const t = _plMin(deb);
+            const txt = `${_EDTG_JOURS[j]} ${_plHh(t)}–${_plHh(t + lon)} : ${cs.length ? cs.map(c => c.texte).join(' ; ') : 'place libre'}`;
+            h += `<div class="pl-place ${cs.length ? (_plDur(cs) ? 'ko' : 'av') : 'ok'}" data-t="${t}" title="${esc(txt)}"
+                style="top:${(t - _PL_DEBUT) / 30 * H}px;height:${H}px"></div>`;
+        });
+        const lay = document.createElement('div');
+        lay.className = 'pl-places';
+        lay.innerHTML = h;
+        col.appendChild(lay);
+    }));
+}
+function _plEffacerPlaces() { document.querySelectorAll('#pl-content .pl-places').forEach(x => x.remove()); }
+
+// Après un nouveau rendu de la grille : les places du cours choisi y reviennent
+function _plSelRepeindre() {
+    if (!_plSel) return;
+    const i = _pl.aPlacer.findIndex(x => x.session_id === _plSel.item.session_id && x.groupe === _plSel.item.groupe
+                                         && x.lon === _plSel.item.lon);
+    if (i < 0) { _plSelAnnuler(true); return; }
+    _plSel.ref = i;
+    _plSel.item = _pl.aPlacer[i];
+    _plPeindrePlaces(_plSel.item, _plSel.lon, _plSel.places);
+    _plSelActiver();
+}
+
+// Clic sur un cours à positionner : ses places dans la grille ; un clic dans la grille l'y pose
+async function plApChoisir(i) {
+    if (Date.now() - _plSansClic < 400) return;
+    if (_plSel && _plSel.ref === i) { _plSelAnnuler(); return; }
+    const x = _pl.aPlacer[i];
+    if (!x) return;
+    _plSel = { ref: i, item: x, lon: x.lon, places: null };
+    _plRendre();
+    try {
+        const places = await _plPlaces('ap', i);
+        if (!_plSel || _plSel.item !== x) return;
+        _plSel.places = places;
+        _plPeindrePlaces(x, x.lon, places);
+        _plSelActiver();
+        const libres = [...places.values()].filter(cs => !cs.length).length;
+        toast(`${x.course_code} ${x.lib} : ${libres ? libres + ' place(s) libre(s) en vert' : 'aucune place sans conflit'} — clic dans la grille pour le poser, Échap pour abandonner`);
+    } catch (e) {
+        toast('Erreur : ' + e.message, 'error');
+        _plSelAnnuler();
+    }
+}
+
+// Cours choisi : un clic dans une colonne de ses grilles le pose à l'heure visée
+function _plSelActiver() {
+    _plSelNettoyer();
+    if (!_plSel) return;
+    _plGrillesDe(_plSel.item).forEach(g => g.querySelectorAll('.pl-col[data-j]').forEach(col => {
+        col.classList.add('pl-cible');
+        col.onclick = ev => {
+            if (!_plSel || ev.target.closest('.pl-cours')) return;   // clic sur un cours : son propre geste
+            const t = _plHeureVisee(col, ev.clientY, 0, _plSel.lon);
+            _plPoser('ap', _plSel.ref, parseInt(col.dataset.j), t, _plSel.lon);
+        };
+    }));
+    document.addEventListener('keydown', _plSelKey, true);
+}
+function _plSelNettoyer() {
+    document.querySelectorAll('#pl-content .pl-col[data-j]').forEach(col => { col.onclick = null; col.classList.remove('pl-cible'); });
+}
+function _plSelKey(e) { if (e.key === 'Escape' && !document.querySelector('.modal-backdrop.open')) { e.preventDefault(); _plSelAnnuler(); } }
+function _plSelAnnuler(sansRendu) {
+    if (!_plSel) return;
+    _plSel = null;
+    document.removeEventListener('keydown', _plSelKey, true);
+    _plSelNettoyer();
+    _plEffacerPlaces();
+    if (!sansRendu) _plRendre();
+}
+
+// Heure de début visée dans une colonne (calée sur la demi-heure, le cours tenant dans la journée)
+function _plHeureVisee(col, clientY, grabY, lon) {
+    const y = clientY - col.getBoundingClientRect().top - grabY;
+    const m = _PL_DEBUT + Math.round(y / _PL_H) * 30;
+    return Math.max(_PL_DEBUT, Math.min(_PL_FIN - lon, m));
+}
+
+// Glisser un cours posé (le déplacer) ou un cours à positionner (le poser)
+function plTirer(ev, kind, ref) {
+    if (ev.button !== 0 || !adminPower('svc:planning')) return;
+    const src = ev.currentTarget, r = src.getBoundingClientRect();
+    _plDrag = { kind, ref, x0: ev.clientX, y0: ev.clientY, src, actif: false,
+                grabY: kind === 'slot' ? Math.min(ev.clientY - r.top, 2 * _PL_H) : 6 };
+    document.addEventListener('pointermove', _plTirerMove);
+    document.addEventListener('pointerup', _plTirerFin);
+    document.addEventListener('keydown', _plTirerKey, true);
+}
+function _plTirerItem(d) { return d.kind === 'slot' ? _pl.slots.find(s => s.id === d.ref) : _pl.aPlacer[d.ref]; }
+
+function _plTirerMove(ev) {
+    const d = _plDrag;
+    if (!d) return;
+    if (!d.actif) {
+        if (Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0) < 6) return;
+        const s = _plTirerItem(d);
+        if (!s) { _plTirerStop(); return; }
+        d.actif = true;
+        d.item = s;
+        d.lon = d.kind === 'slot' ? _plMin(s.end_time) - _plMin(s.start_time) : s.lon;
+        d.el = document.createElement('div');
+        d.el.className = 'pl-fantome';
+        d.el.style.setProperty('--pl-t', _plTeinte(s.course_code));
+        d.el.innerHTML = `<b>${esc(s.course_code || '')}</b> ${esc(d.kind === 'slot' ? plGroupe(s) : s.lib)}`;
+        d.info = document.createElement('div');
+        d.info.className = 'pl-drag-info';
+        document.body.append(d.el, d.info);
+        d.src.classList.add('pl-tire');
+        document.body.classList.add('pl-glisse');
+        _plPlaces(d.kind, d.ref).then(p => {
+            if (_plDrag !== d) return;
+            d.places = p;
+            _plPeindrePlaces(s, d.lon, p);
+            _plTirerSuivre(d, d.dernier || ev);
+        }).catch(() => { /* places indisponibles : le serveur contrôlera au dépôt */ });
+    }
+    ev.preventDefault();
+    d.dernier = { clientX: ev.clientX, clientY: ev.clientY };
+    _plTirerSuivre(d, ev);
+}
+
+// Le fantôme suit le pointeur ; au-dessus d'une colonne, il se cale sur l'heure visée et dit ce qu'il en est
+function _plTirerSuivre(d, ev) {
+    const col = document.elementsFromPoint(ev.clientX, ev.clientY).find(e => e.classList && e.classList.contains('pl-col')
+                                                                          && e.dataset.j != null);
+    const H = _PL_H;
+    if (!col) {
+        d.cible = null;
+        Object.assign(d.el.style, { left: ev.clientX + 8 + 'px', top: ev.clientY - d.grabY + 'px', width: '120px',
+                                    height: d.lon / 30 * H + 'px' });
+        d.el.className = 'pl-fantome';
+        d.info.style.display = 'none';
+        return;
+    }
+    const j = parseInt(col.dataset.j), t = _plHeureVisee(col, ev.clientY, d.grabY, d.lon);
+    const r = col.getBoundingClientRect();
+    d.cible = { j, t };
+    Object.assign(d.el.style, { left: r.left + 1 + 'px', width: r.width - 2 + 'px',
+                                top: r.top + (t - _PL_DEBUT) / 30 * H + 'px', height: d.lon / 30 * H - 1 + 'px' });
+    const cs = d.places ? d.places.get(`${j}|${_plHHMM(t)}`) : null;
+    d.el.className = 'pl-fantome ' + (cs == null ? '' : cs.length ? (_plDur(cs) ? 'ko' : 'av') : 'ok');
+    d.info.style.display = '';
+    d.info.innerHTML = `<b>${_EDTG_JOURS[j]} ${_plHh(t)}–${_plHh(t + d.lon)}</b>${cs == null ? ' <i>(contrôle en cours…)</i>'
+        : cs.length ? '<ul>' + cs.map(c => `<li class="${_PL_DURS.has(c.type) ? 'ko' : 'av'}">${esc(c.texte)}</li>`).join('') + '</ul>'
+        : ' · place libre'}`;
+    Object.assign(d.info.style, { left: Math.min(ev.clientX + 14, window.innerWidth - 330) + 'px', top: ev.clientY + 14 + 'px' });
+}
+
+function _plTirerStop() {
+    const d = _plDrag;
+    _plDrag = null;
+    document.removeEventListener('pointermove', _plTirerMove);
+    document.removeEventListener('pointerup', _plTirerFin);
+    document.removeEventListener('keydown', _plTirerKey, true);
+    if (!d) return null;
+    if (d.el) d.el.remove();
+    if (d.info) d.info.remove();
+    if (d.src) d.src.classList.remove('pl-tire');
+    document.body.classList.remove('pl-glisse');
+    if (d.actif) {
+        _plEffacerPlaces();
+        if (_plSel) _plPeindrePlaces(_plSel.item, _plSel.lon, _plSel.places);
+    }
+    return d;
+}
+function _plTirerKey(e) { if (e.key === 'Escape' && _plDrag) { e.preventDefault(); e.stopPropagation(); _plTirerStop(); _plSansClic = Date.now(); } }
+
+function _plTirerFin() {
+    const d = _plTirerStop();
+    if (!d || !d.actif) return;               // simple clic : figer (cours posé) ou choisir (à positionner)
+    _plSansClic = Date.now();
+    if (!d.cible) return;
+    const s = d.item;
+    if (d.kind === 'slot' && d.cible.j === s.day_of_week && _plHHMM(d.cible.t) === String(s.start_time).slice(0, 5)) return;
+    _plPoser(d.kind, d.ref, d.cible.j, d.cible.t, d.lon);
+}
+
+// Pose (à positionner) ou déplace (cours posé) ; conflits : on demande avant de passer outre
+async function _plPoser(kind, ref, j, t, lon, force = false) {
+    const s = kind === 'slot' ? _pl.slots.find(x => x.id === ref) : _pl.aPlacer[ref];
+    if (!s) return;
+    const quoi = `${s.course_code || 'Cours'} ${kind === 'slot' ? plGroupe(s) : s.lib}`;
+    const quand = `${_EDTG_JOURS[j]} ${_plHh(t)}–${_plHh(t + lon)}`;
+    try {
+        const r = kind === 'slot'
+            ? await api(`/timetable/slots/${ref}` + svcQ(), { method: 'PUT', body: JSON.stringify({ jour: j, debut: _plHHMM(t), force }) })
+            : await api('/timetable/slots' + svcQ(), { method: 'POST', body: JSON.stringify({
+                semaine: _pl.semaine, session_id: s.session_id, groupe: s.groupe, lon, jour: j, debut: _plHHMM(t), force }) });
+        toast(`${quoi} ${kind === 'slot' ? 'déplacé' : 'posé'} : ${quand}${(r.conflits || []).length ? ' (malgré les conflits)' : ''} — figé 📌`);
+        if (kind === 'ap' && _plSel && _plSel.item === s && s.n > 1) _plSel.places = null;   // les places changent
+        if (kind === 'ap' && (!_plSel || s.n <= 1)) _plSelAnnuler(true);
+        await _plRecharger();
+        if (_plSel && !_plSel.places && _pl.aPlacer[_plSel.ref]) {      // séance suivante du même cours
+            _plSel.places = await _plPlaces('ap', _plSel.ref);
+            _plSelRepeindre();
+        }
+    } catch (e) {
+        if (e.status === 409 && e.data && e.data.conflits) {
+            _plConfirmer(`${quoi} — ${quand}`, e.data.conflits, () => _plPoser(kind, ref, j, t, lon, true));
+            return;
+        }
+        toast('Erreur : ' + e.message, 'error');
+    }
+}
+
+// Recharge la semaine affichée sans perdre la position de la page
+async function _plRecharger() {
+    const sem = await api('/timetable/weeks' + svcQ()).catch(() => null);
+    if (sem) { _pl.semaines = sem.semaines || _pl.semaines; _pl.hp = sem.hp || _pl.hp; _plHpEtat(); }
+    await plSemaine(_pl.semaine, true);
+}
+
+// Fenêtre « placer quand même ? » : la liste des conflits de la place
+function _plConfirmer(titre, conflits, ok) {
+    document.getElementById('pl-cfl-titre').textContent = titre;
+    document.getElementById('pl-cfl-liste').innerHTML = conflits.map(c =>
+        `<li class="${_PL_DURS.has(c.type) ? 'ko' : 'av'}">${esc(c.texte)}</li>`).join('');
+    const b = document.getElementById('pl-cfl-ok');
+    b.onclick = () => { closeModal('modal-pl-conflit'); ok(); };
+    openModal('modal-pl-conflit');
+}
+
+// Clic droit sur un cours posé : retirer, figer / libérer, redéfinir (cours d'Hyperplanning)
+function plMenuCours(ev, id) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const s = _pl.slots.find(x => x.id === id);
+    if (!s || !adminPower('svc:planning')) return false;
+    _plSelAnnuler();
+    const cfl = _plConflitsDe(id);
+    const items = [];
+    if (s.hp && s.hp.id != null)
+        items.push({ label: 'Redéfinir ce cours d\'Hyperplanning…', note: 'autre séance, ou hors programme',
+                     action: () => plDefinir(null, s.hp.id) });
+    items.push({ label: s.fige ? 'Libérer' : 'Figer à cette place 📌',
+                 note: s.fige ? '« Optimiser l\'EDT » pourra le déplacer' : 'gardé par « Optimiser l\'EDT »',
+                 action: () => plBasculerFige(id, true) });
+    items.push({ label: 'Retirer du planning', note: s.origine === 'hp' ? 'revient au prochain import d\'Hyperplanning'
+                                                                         : 'la séance redevient à positionner',
+                 action: () => plRetirer(id) });
+    cfl.forEach(c => items.push({ label: '⚠ ' + c.texte, note: '', disabled: true, action: () => {} }));
+    repOpenMenu(ev.clientX, ev.clientY, { title: `${s.course_code || ''} ${plGroupe(s)} · ${_EDTG_JOURS[s.day_of_week]} ${
+        String(s.start_time).slice(0, 5)}–${String(s.end_time).slice(0, 5)}`, items, sansNote: true });
+    return false;
+}
+
+async function plRetirer(id) {
+    const s = _pl.slots.find(x => x.id === id);
+    if (!s) return;
+    try {
+        await api(`/timetable/slots/${id}` + svcQ(), { method: 'DELETE' });
+        toast(`${s.course_code || 'Cours'} ${plGroupe(s)} retiré : ${s.origine === 'hp'
+            ? 'il reviendra au prochain import de l\'EDT d\'Hyperplanning' : 'à positionner à nouveau'}`);
+        await _plRecharger();
+    } catch (e) {
+        toast('Erreur : ' + e.message, 'error');
+    }
 }
 
 // Clic sur un cours du Planning : figé <-> libre, enregistré aussitôt. Figé, « Générer
 // l'EDT » le garde à sa place ; libre, il peut le déplacer. Un cours mutualisé s'affiche
 // dans plusieurs promotions : toutes ses cases suivent.
-async function plBasculerFige(id) {
+async function plBasculerFige(id, duMenu) {
+    if (!duMenu && Date.now() - _plSansClic < 400) return;     // fin d'un glisser, pas un clic
     const s = _pl.slots.find(x => x.id === id);
     if (!s || !adminPower('svc:planning')) return;
     const fige = !s.fige;
@@ -22235,8 +22659,12 @@ async function plDefinir(ev, id) {
     if (!adminPower('svc:planning')) return false;
     try {
         const d = await api(`/planning/hp/definir/${id}` + svcQ());
-        // tout : toutes les séances de l'année proposées, même quand le code matière les restreint
-        _plDef = { id, d, tout: false, choix: new Set((d.cours.seances || []).map(([s, g]) => s + '|' + g)) };
+        // tout : toutes les séances de l'année proposées, même quand le code matière les restreint ;
+        // multi : plusieurs séances cochées à la fois (cours commun à plusieurs groupes) — sinon
+        // cocher une séance remplace la précédente (changer la matière d'un cours n'en crée pas un second)
+        const deja = (d.cours.seances || []).map(([s, g]) => s + '|' + g);
+        const groupesHp = new Set((d.cours.unites || []).map(u => u[1]).filter(Boolean));
+        _plDef = { id, d, tout: false, choix: new Set(deja), multi: deja.length > 1 || groupesHp.size > 1 };
         _plDefOuvrir();
     } catch (e) {
         toast('Erreur : ' + e.message, 'error');
@@ -22271,6 +22699,7 @@ function _plDefOuvrir() {
     document.getElementById('pl-def-inc-l').style.display = d.regle ? '' : 'none';
     document.getElementById('pl-def-q').value = '';
     document.getElementById('pl-def-fige').checked = true;
+    document.getElementById('pl-def-multi').checked = _plDef.multi;
     // Portée : tous les semblables, sauf une « Matière à préciser » (nom passe-partout) ou une
     // sous-matière à choisir (les semblables peuvent être de l'une ou de l'autre)
     const n = d.semblables.length;
@@ -22361,10 +22790,24 @@ function plDefListe() {
 }
 
 function plDefCocher(cb) {
-    if (cb.checked) _plDef.choix.add(cb.dataset.k); else _plDef.choix.delete(cb.dataset.k);
+    // une seule séance (cas ordinaire) : la cocher remplace la précédente — changer la
+    // matière d'un cours ne doit pas en créer un second à côté
+    const remplace = cb.checked && !_plDef.multi && _plDef.choix.size > 0 && !_plDef.choix.has(cb.dataset.k);
+    if (cb.checked && !_plDef.multi) _plDef.choix = new Set([cb.dataset.k]);
+    else if (cb.checked) _plDef.choix.add(cb.dataset.k);
+    else _plDef.choix.delete(cb.dataset.k);
     const r = document.querySelector('input[name="pl-def-nature"][value="matiere"]');
     if (cb.checked && !r.checked) { r.checked = true; }
-    _plDefSel();
+    if (remplace) plDefListe();             // décoche l'ancienne séance dans la liste
+    else _plDefSel();
+    plDefMaj();
+}
+
+// « Ce cours fait plusieurs séances » : décochée, on ne garde que la première séance choisie
+function plDefMulti(on) {
+    _plDef.multi = on;
+    if (!on && _plDef.choix.size > 1) _plDef.choix = new Set([[..._plDef.choix][0]]);
+    plDefListe();
     plDefMaj();
 }
 
@@ -22372,8 +22815,9 @@ function _plDefSel() {
     const d = _plDef.d, ks = [..._plDef.choix].map(k => k.split('|').map(Number));
     document.getElementById('pl-def-sel').innerHTML = ks.length
         ? `Choisi : <b>${ks.map(([s, g]) => esc(_plDefSeanceLib(d, s, g))).join(', ')}</b>${
-            ks.length > 1 ? ' — un cours de l\'EDT par séance (cours à plusieurs groupes)' : ''}`
-        : 'Cochez la séance que fait ce cours (plusieurs pour un cours qui réunit plusieurs groupes).';
+            ks.length > 1 ? ' — un cours de l\'EDT par séance (cours à plusieurs groupes)'
+                : _plDef.multi ? '' : ' — cocher une autre séance la remplace'}`
+        : 'Cochez la séance que fait ce cours.';
 }
 
 // Choix de la nature : « Hors programme » vaut d'office pour ce cours seulement (une
@@ -24305,7 +24749,7 @@ function repOpenMenu(x, y, menu) {
         b.addEventListener('click', () => { repCloseMenu(); repClearCells(it.cells, it.what); });
         m.appendChild(b);
     });
-    if (repFiltersActive()) {
+    if (!menu.sansNote && repFiltersActive()) {
         const note = document.createElement('div');
         note.className = 'rep-ctx-note';
         note.textContent = 'Filtres actifs : seules les lignes affichées sont vidées';

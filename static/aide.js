@@ -1009,7 +1009,7 @@ function _aideService() {
 
     { id: 'planning', rub: R, titre: 'Planning (EDT par promotion, import d\'Hyperplanning)', chemin: 'Service › Planning',
       onglet: 'svc:planning', cible: 'planning',
-      mots: 'planning emploi du temps edt grille semaine promotion imprimer pdf généré enregistré couleur matière hyperplanning ical ics import figé libre bloqué optimiser générer automatique solveur aperçu poids jours fériés ponts réinitialiser vider effacer incertain à définir clic droit autre hors programme conférence forum matière à préciser définition',
+      mots: 'planning emploi du temps edt grille semaine promotion imprimer pdf généré enregistré couleur matière hyperplanning ical ics import figé libre bloqué optimiser générer automatique solveur aperçu poids jours fériés ponts réinitialiser vider effacer incertain à définir clic droit autre hors programme conférence forum matière à préciser définition à positionner non placés placer poser déplacer glisser retirer supprimer conflit superposition étudiants listes groupes places libres',
       html: () => `
         <p>L'emploi du temps <b>enregistré</b> de l'appli, présenté comme dans un logiciel d'emploi du temps : les jours en colonnes, les
         heures de 8 h à 20 h en lignes, sur toute la largeur de l'écran, un rectangle par cours (matière, groupe, enseignant, salle),
@@ -1031,9 +1031,36 @@ function _aideService() {
             groupe, de l'enseignant ou des promotions choisis, les enseignants de la matière choisie… ${_aUi('Tout afficher')}
             les retire ;</li>
             <li>les jours fériés et les ponts sont grisés ; le jeudi après-midi des FTP est hachuré quand il doit rester libre ;</li>
-            <li>${_aUi('Imprimer')} ouvre la semaine prête à imprimer ou à enregistrer en PDF, une promotion par page.</li>
+            <li>${_aUi('Imprimer')} ouvre la semaine prête à imprimer ou à enregistrer en PDF, une promotion par page ;</li>
+            <li>un cours en <b>conflit</b> est encadré de rouge, avec ⚠ : son enseignant a un autre cours au même moment (dans l'appli ou
+            dans Hyperplanning), sa salle est prise, ou des étudiants ont déjà cours. Encadré d'orange, un simple avertissement :
+            enseignant indisponible, jeudi après-midi des FTP. Le détail s'affiche au survol.</li>
         </ul>
-        ${_aSiModif('svc:planning', `<h3>Optimiser l'EDT</h3>
+        ${_aSiModif('svc:planning', `<h3>Cours à positionner, déplacer, retirer</h3>
+        <p>Comme dans Hyperplanning, la bande bleue <b>À positionner</b>, au-dessus de la grille de chaque promotion, liste les séances
+        que la Répartition Calendaire prévoit cette semaine et qu'aucun cours de l'EDT ne fait encore, d'où qu'il vienne : calcul,
+        import de l'EDT d'Hyperplanning (un cours importé fait disparaître de la bande la séance qu'il reprend), placement à la main.</p>
+        <ul>
+            <li><b>Clic</b> sur un cours à positionner : ses <b>places</b> s'affichent dans la grille — en vert, les heures de début sans
+            conflit ; en orange, un avertissement ; hachurées de rouge, un conflit (détail au survol). Un clic dans la grille le pose à
+            l'heure visée ; Échap abandonne. On peut aussi le <b>glisser</b> dans la grille ;</li>
+            <li><b>Glisser</b> un cours de la grille le déplace dans la semaine : pendant le geste, son rectangle montre la place visée, en
+            vert ou en rouge, avec les conflits ;</li>
+            <li>une place en conflit n'est prise qu'après confirmation (${_aUi('Placer quand même')}) : le cours reste alors marqué ⚠ ;</li>
+            <li><b>Clic droit</b> sur un cours : ${_aUi('Retirer du planning')} (sa séance redevient à positionner ; un cours repris
+            d'Hyperplanning revient au prochain import), le figer ou le libérer, redéfinir un cours repris d'Hyperplanning.</li>
+        </ul>
+        <p>Un cours posé ou déplacé à la main est <b>figé</b> 📌 : ${_aUi('Optimiser l\'EDT…')} le garde à sa place. Un nouvel import de
+        l'EDT d'Hyperplanning fait foi : il remplace un cours posé à la main pour la même séance, et remet à leur place
+        Hyperplanning les cours repris qu'on avait déplacés.</p>
+        <p><b>Étudiants</b> : deux cours se gênent s'ils ont un étudiant en commun. L'appli le vérifie d'après les listes de
+        ${_aOng('Promotions › Groupes')} du semestre (TD, TP12, TP8, PT, groupes de SAÉ) : un TP12_3 et un TD_1 peuvent avoir lieu en même
+        temps s'ils n'ont aucun étudiant en commun. Sans liste complète (moins de 90 % des étudiants répartis), elle suppose les
+        groupes emboîtés : les TP d'un TD en font partie.</p>
+        ${_aEx('changer la matière d\'un cours d\'Hyperplanning', `Clic droit sur le cours, ${_aUi('Redéfinir ce cours d\'Hyperplanning…')}
+            : cocher une autre séance <b>remplace</b> la précédente. Pour un cours commun à plusieurs groupes, cocher d'abord
+            ${_aUi('Ce cours fait plusieurs séances')}.`)}
+        <h3>Optimiser l'EDT</h3>
         <p>${_aUi('Optimiser l\'EDT…')} place les cours de la répartition enregistrée à des horaires précis, jour par jour, avec leur salle : du lundi au vendredi
         de 8 h à 20 h, le samedi de 8 h à 12 h 30. Il respecte toujours ces règles : jamais deux cours en même temps pour un enseignant, un groupe
         ou une salle ; les dispos saisies des enseignants ; 6 h de CM/TD par jour au plus ; le <b>jeudi après-midi libre pour les FTP</b>

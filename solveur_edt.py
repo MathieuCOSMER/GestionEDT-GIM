@@ -373,7 +373,8 @@ class Evenement:
     # Cours gardé à sa place (timetable_slots.fige) : (jour, pas) imposé, et sa salle
     fixe: tuple | None = None
     salle_fixe: int | None = None
-    origine: str | None = None      # 'hp' : repris d'Hyperplanning à l'import de son EDT
+    origine: str | None = None      # 'hp' : repris d'Hyperplanning à l'import de son EDT ; 'manuel' : placé à la main
+    hp_pos: tuple | None = None     # (jour, 'HH:MM') : sa place dans Hyperplanning (cours repris, même déplacé)
 
     @property
     def libelle(self):
@@ -734,9 +735,10 @@ def cours_figes(db, reg, semaine):
         return []
     filtre, args = _filtre_annees(reg)
     origine = 'ts.origine' if 'origine' in cols else 'NULL'
+    hp = 'ts.hp_jour, ts.hp_debut' if 'hp_jour' in cols else 'NULL AS hp_jour, NULL AS hp_debut'
     return _rows(db, f'''
         SELECT ts.id, ts.course_session_id, ts.group_index, ts.day_of_week, ts.start_time, ts.end_time,
-               ts.room_id, ts.teacher_id, c.code, {origine} AS origine
+               ts.room_id, ts.teacher_id, c.code, {origine} AS origine, {hp}
         FROM timetable_slots ts
         JOIN course_sessions cs ON cs.id = ts.course_session_id
         JOIN courses c ON c.id = cs.course_id
@@ -785,6 +787,8 @@ def appliquer_figes(evts, figes, reg, semaine, avert, catalogue=None, enseignant
         e.fixe = (int(f['day_of_week']), int(u))
         e.salle_fixe = f['room_id']
         e.origine = f.get('origine')
+        if f.get('hp_jour') is not None:
+            e.hp_pos = (int(f['hp_jour']), str(f.get('hp_debut') or '')[:5])
         if enseignants is not None and f.get('teacher_id') in enseignants:
             e.enseignant = f['teacher_id']
 
@@ -1698,6 +1702,9 @@ def _ecrire(db, semaines_ok, resultats, reg):
         db.execute('ALTER TABLE timetable_slots ADD COLUMN fige INTEGER DEFAULT 0')
     if 'origine' not in cols:
         db.execute('ALTER TABLE timetable_slots ADD COLUMN origine TEXT')
+    for col in ('hp_jour INTEGER', 'hp_debut TEXT'):
+        if col.split()[0] not in cols:
+            db.execute(f'ALTER TABLE timetable_slots ADD COLUMN {col}')
     filtre, args = _filtre_annees(reg)
     for w in semaines_ok:
         if reg.annees:
@@ -1710,11 +1717,11 @@ def _ecrire(db, semaines_ok, resultats, reg):
     for c in resultats:
         db.execute('''INSERT INTO timetable_slots
                           (course_session_id, week_number, day_of_week, start_time, end_time,
-                           room_id, teacher_id, formation_type, group_index, fige, origine)
-                      VALUES (?,?,?,?,?,?,?,?,?,?,?)''',
+                           room_id, teacher_id, formation_type, group_index, fige, origine, hp_jour, hp_debut)
+                      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                    (c['course_session_id'], c['week_number'], c['day_of_week'], c['start_time'],
                     c['end_time'], c['room_id'], c['teacher_id'], c['formation_type'], c['group_index'],
-                    1 if c.get('fige') else 0, c.get('origine')))
+                    1 if c.get('fige') else 0, c.get('origine'), c.get('hp_jour'), c.get('hp_debut')))
         n += 1
     return n
 
@@ -1804,7 +1811,9 @@ def generer(db, data):
                 # promotions concernées (vue Planning) : [[année, 'FTP'|'ALT'], …]
                 'publics': sorted({(a, f) for a, f, _, _ in e.public}),
                 # cours gardé à sa place : il le reste au prochain calcul (et garde son origine)
-                'fige': 1 if e.fixe else 0, 'origine': e.origine if e.fixe else None})
+                'fige': 1 if e.fixe else 0, 'origine': e.origine if e.fixe else None,
+                'hp_jour': e.hp_pos[0] if e.fixe and e.hp_pos else None,
+                'hp_debut': e.hp_pos[1] if e.fixe and e.hp_pos else None})
         for e in non_places:
             conflits.append({'week': w, 'session_id': e.session_id, 'course': e.code, 'type': e.type,
                              'group': e.groupe if e.nb_groupes > 1 else None, 'teacher_id': e.enseignant,

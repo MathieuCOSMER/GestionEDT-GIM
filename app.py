@@ -2432,11 +2432,17 @@ def _apply_migrations(db):
     # plus (solveur_edt.cours_figes). Origine 'hp' : cours posé dans Hyperplanning et
     # repris à l'import de son emploi du temps (iCal, Service › Planning), figé ou libre
     # au choix ; un nouvel import les remplace.
-    for col in ('group_index INTEGER', 'fige INTEGER DEFAULT 0', 'origine TEXT'):
+    # Origine 'manuel' : cours placé à la main dans le Planning (liste des cours à positionner).
+    # hp_jour / hp_debut : place du cours dans Hyperplanning (origine 'hp'), gardée quand on le
+    # déplace dans le Planning — c'est elle qui le relie à ce qu'en dit l'import
+    # (teacher_busy_hp, définitions du clic droit).
+    for col in ('group_index INTEGER', 'fige INTEGER DEFAULT 0', 'origine TEXT', 'hp_jour INTEGER', 'hp_debut TEXT'):
         try:
             db.execute(f'ALTER TABLE timetable_slots ADD COLUMN {col}')
         except sqlite3.OperationalError:
             pass
+    db.execute('''UPDATE timetable_slots SET hp_jour = day_of_week, hp_debut = substr(start_time, 1, 5)
+                  WHERE origine = 'hp' AND hp_jour IS NULL''')
     try:
         db.execute('ALTER TABLE course_sessions ADD COLUMN sessions_per_week_max INTEGER DEFAULT 1')
     except sqlite3.OperationalError:
@@ -5784,7 +5790,8 @@ def _ical_preparer(db, cours, bornes, associations, libres):
     salle_id = _hp_salle_resolveur(db)
     # Cours déjà repris d'Hyperplanning : (enseignant, semaine, jour, début, séance) -> figé ?
     deja = {}
-    for r in db.execute("""SELECT teacher_id, week_number, day_of_week, start_time, course_session_id,
+    for r in db.execute("""SELECT teacher_id, week_number, COALESCE(hp_jour, day_of_week),
+                                  COALESCE(hp_debut, start_time), course_session_id,
                                   COALESCE(fige, 0) FROM timetable_slots WHERE origine = 'hp'"""):
         deja[(r[0], r[1], r[2], str(r[3])[:5], r[4])] = bool(r[5])
     libres = set(libres or ())
@@ -6114,21 +6121,23 @@ def planning_hp_importer():
         for r in ecr['cours']:
             gi = r['groupe'] if r['nb_groupes'] > 1 else None
             db.execute('''INSERT INTO timetable_slots (course_session_id, week_number, day_of_week, start_time, end_time,
-                              room_id, teacher_id, formation_type, group_index, fige, origine)
-                          VALUES (?,?,?,?,?,?,?,?,?,?,'hp')''',
+                              room_id, teacher_id, formation_type, group_index, fige, origine, hp_jour, hp_debut)
+                          VALUES (?,?,?,?,?,?,?,?,?,?,'hp',?,?)''',
                        (r['session_id'], r['semaine'], r['jour'], r['debut'], r['fin'], r['room_id'], tid,
-                        r['formation'], gi, 1 if r['fige'] else 0))
+                        r['formation'], gi, 1 if r['fige'] else 0, r['jour'], str(r['debut'])[:5]))
             touches.add((r['semaine'], r['session_id'], r['groupe']))
             if r['fige']:
                 figes += 1
             else:
                 libres_n += 1
         # Les cours repris remplacent les mêmes séances (même groupe) que l'appli avait
-        # placées cette semaine-là, non figées : l'EDT d'Hyperplanning fait foi, quoi que
-        # prévoie la Répartition Calendaire (Service › Comparaison montre les écarts)
+        # placées cette semaine-là, non figées, ou placées à la main dans le Planning (cours
+        # à positionner) : l'EDT d'Hyperplanning fait foi, quoi que prévoie la Répartition
+        # Calendaire (Service › Comparaison montre les écarts)
         for cle in touches:
             ids = [x[0] for x in db.execute('''SELECT id FROM timetable_slots WHERE week_number = ?
-                       AND course_session_id = ? AND COALESCE(group_index, 1) = ? AND COALESCE(fige, 0) = 0
+                       AND course_session_id = ? AND COALESCE(group_index, 1) = ?
+                       AND (COALESCE(fige, 0) = 0 OR origine = 'manuel')
                        AND COALESCE(origine, '') <> 'hp' ''', cle)]
             db.executemany('DELETE FROM timetable_slots WHERE id = ?', [(i,) for i in ids])
             remplaces += len(ids)
@@ -6220,7 +6229,9 @@ def _hp_planning_semaine(db, semaine, slots):
                                ORDER BY b.id''', (semaine,)).fetchall()
     except sqlite3.OperationalError:
         return []
-    du_creneau = {_hp_cle_creneau(s['day_of_week'], s['start_time'], s['course_session_id'], s.get('group_index')): s
+    # un cours repris se retrouve par sa place Hyperplanning, même déplacé dans le Planning depuis
+    du_creneau = {_hp_cle_creneau(s['hp_jour'] if s.get('hp_jour') is not None else s['day_of_week'],
+                                  s.get('hp_debut') or s['start_time'], s['course_session_id'], s.get('group_index')): s
                   for s in slots if s.get('origine') == 'hp'}
     salle_id = _hp_salle_resolveur(db)
     hors = {}
@@ -6276,8 +6287,10 @@ def _hp_appliquer_definition(db, cle, semaine, jour, debut, nature, seances, cat
         if l['teacher_id'] not in tids:
             tids.append(l['teacher_id'])
         if l['nature'] in ('repris', 'matiere') and l['session_id'] is not None:
-            db.execute('''DELETE FROM timetable_slots WHERE origine = 'hp' AND week_number = ? AND day_of_week = ?
-                          AND substr(start_time, 1, 5) = ? AND course_session_id = ?
+            # le cours qu'il portait, retrouvé par sa place Hyperplanning (même déplacé depuis)
+            db.execute('''DELETE FROM timetable_slots WHERE origine = 'hp' AND week_number = ?
+                          AND COALESCE(hp_jour, day_of_week) = ?
+                          AND substr(COALESCE(hp_debut, start_time), 1, 5) = ? AND course_session_id = ?
                           AND COALESCE(group_index, 1) = ?''',
                        (semaine, jour, debut, l['session_id'], int(l['group_index'] or 1)))
     db.executemany('DELETE FROM teacher_busy_hp WHERE id = ?', [(l['id'],) for l in lignes])
@@ -6289,13 +6302,13 @@ def _hp_appliquer_definition(db, cle, semaine, jour, debut, nature, seances, cat
             p = e.enseignant if e.enseignant in tids else tids[0]
             porteurs.add(p)
             db.execute('''DELETE FROM timetable_slots WHERE week_number = ? AND course_session_id = ?
-                          AND COALESCE(group_index, 1) = ? AND COALESCE(fige, 0) = 0
+                          AND COALESCE(group_index, 1) = ? AND (COALESCE(fige, 0) = 0 OR origine = 'manuel')
                           AND COALESCE(origine, '') <> 'hp' ''', (semaine, sid, g))
             db.execute('''INSERT INTO timetable_slots (course_session_id, week_number, day_of_week, start_time, end_time,
-                              room_id, teacher_id, formation_type, group_index, fige, origine)
-                          VALUES (?,?,?,?,?,?,?,?,?,?,'hp')''',
+                              room_id, teacher_id, formation_type, group_index, fige, origine, hp_jour, hp_debut)
+                          VALUES (?,?,?,?,?,?,?,?,?,?,'hp',?,?)''',
                        (sid, semaine, jour, debut, str(base['end_time'])[:5], salle_id(base['salle']), p,
-                        e.formation, g if e.nb_groupes > 1 else None, 1 if fige else 0))
+                        e.formation, g if e.nb_groupes > 1 else None, 1 if fige else 0, jour, debut))
             nouvelles.append((p, 'matiere', sid, g))
             crees += 1
         nouvelles += [(t, 'couvert', None, None) for t in tids if t not in porteurs]
@@ -22184,8 +22197,11 @@ def get_timetable_weeks():
     except sqlite3.OperationalError:
         pass
     toutes = sorted(get_valid_school_weeks(debut, cfg['academic_end_week'], cfg['academic_max_week']) | set(n), key=ordre)
+    # semaines où la Répartition Calendaire prévoit des cours (des cours à positionner, peut-être)
+    prevues = {r[0] for r in db.execute('SELECT DISTINCT week_number FROM weekly_hours WHERE hours > 0')}
     return jsonify({'annee': get_current_year(), 'debut_annee': debut,
                     'semaines': [{'semaine': w, 'creneaux': n.get(w, 0), 'figes': figes.get(w, 0),
+                                  'repartition': w in prevues,
                                   'incertains': hors[w].get('incertain', 0) if w in hors else 0,
                                   'autres': hors[w].get('autre', 0) if w in hors else 0} for w in toutes],
                     'hp': _planning_hp_etat(db)})
@@ -22252,7 +22268,17 @@ def get_timetable_planning(week_number):
         app.logger.warning('publics_creneaux : %s', e)
     # cours GIM d'Hyperplanning : sans séance (à définir, autres), et ce qu'il dit de
     # ceux qu'il a mis dans l'EDT (clic droit : les définir)
-    return jsonify({'semaine': week_number, 'slots': slots, 'hp_hors': _hp_planning_semaine(db, week_number, slots)})
+    hors = _hp_planning_semaine(db, week_number, slots)
+    # cours à positionner (Répartition Calendaire moins ce qui est posé) et conflits des
+    # cours posés (enseignant, salle, étudiants d'après les listes de groupes…)
+    a_placer, conflits = [], {}
+    try:
+        ctx = _EdtSemaine(db, week_number)
+        a_placer, conflits = ctx.a_placer(), ctx.conflits_poses()
+    except Exception as e:
+        app.logger.exception('Planning S%s : contrôle des places : %s', week_number, e)
+    return jsonify({'semaine': week_number, 'slots': slots, 'hp_hors': hors,
+                    'a_placer': a_placer, 'conflits': {str(k): v for k, v in conflits.items()}})
 
 @app.route('/api/timetable/slots/<int:slot_id>/fige', methods=['PUT'])
 def set_timetable_slot_fige(slot_id):
@@ -22272,6 +22298,437 @@ def set_timetable_slot_fige(slot_id):
                (1 if data['fige'] else 0, slot_id))
     db.commit()
     return jsonify({'id': slot_id, 'fige': 1 if data['fige'] else 0})
+
+# ----- Planning : placer, déplacer, retirer des cours à la main (comme dans Hyperplanning) -----
+# La Répartition Calendaire de la semaine donne les cours à positionner : les séances
+# qu'aucun cours de l'EDT ne fait encore, quelle que soit son origine (calcul, import de
+# l'EDT d'Hyperplanning, placement à la main) — c'est ainsi que les cours importés se
+# rapprochent de ceux à positionner. On les pose dans la grille, on y déplace ou retire
+# les cours. Chaque place est contrôlée : enseignant (ses cours, ses cours d'Hyperplanning
+# que l'appli ne place pas, ses indisponibilités), salle, étudiants — d'après les listes de
+# Promotions › Groupes (un étudiant ne suit pas deux cours à la fois), à défaut d'après
+# l'emboîtement des groupes (TP dans les TD) —, jours fermés, jeudi après-midi des FTP.
+# Un conflit ne se passe qu'en le demandant (« placer quand même »).
+
+from collections import defaultdict  # noqa: E402
+
+_EDT_COUVERTURE = 0.9    # part des étudiants d'une face qu'une famille de groupes doit couvrir pour faire foi
+_EDT_DURS = ('grille', 'ferme', 'enseignant', 'enseignant_hp', 'salle', 'etudiants')   # les autres : avertissements
+
+
+def _edt_familles(tt, tp_type, code):
+    """Familles de groupes (Promotions › Groupes) d'une séance, par ordre de préférence :
+    le PT suit le TD s'il n'a pas sa propre famille ; une SAÉ prend ses groupes de SAÉ (S1)."""
+    sae = str(code or '').upper().startswith('SAE')
+    if tt == 'TD':
+        return (['TD SAE'] if sae else []) + ['TD']
+    if tt == 'PT':
+        return ['PT'] + (['TD SAE'] if sae else []) + ['TD']
+    if tt.startswith('TP'):
+        b = 'TP8' if str(tp_type or '').upper().replace(' ', '') == 'TP8' else 'TP12'
+        return ([b + ' SAE'] if sae else []) + [b]
+    return []
+
+
+def _edt_etudiants_seances(db, don):
+    """Étudiants de chaque (séance, groupe), d'après Promotions › Groupes (inscriptions
+    actives de la promotion de l'année d'étude, pour le semestre de la séance) :
+    {(séance, groupe): frozenset(id d'inscription)}. Une séance absente : on ne sait pas
+    (pas de liste, ou une famille de groupes remplie pour moins de 90 % des étudiants) —
+    le contrôle retombe alors sur l'emboîtement des groupes du solveur. Groupe n de la
+    séance = n-ième groupe de la famille parmi les étudiants de sa face (les apprentis
+    ont les derniers groupes d'un TP commun), sinon le groupe qui porte le numéro n."""
+    import solveur_edt
+    try:
+        y0 = int(str(get_current_year())[:4])
+        pdb = get_promotions_db()
+        promos = [(r['id'], y0 - int(r['start_year']) + 1) for r in pdb.execute('SELECT id, start_year FROM promotions')]
+    except (TypeError, ValueError, sqlite3.Error):
+        return {}
+    cache = {}
+
+    def membres(an, sem):
+        if (an, sem) not in cache:
+            st = []
+            for pid, a in promos:
+                if a != an:
+                    continue
+                try:
+                    p = _groupes_payload(pdb, pid, sem)
+                except Exception as e:      # promotion incomplète : pas de liste
+                    app.logger.warning('groupes %s %s : %s', pid, sem, e)
+                    p = None
+                st += [s for s in ((p or {}).get('students') or []) if s.get('actif')]
+            cache[(an, sem)] = st
+        return cache[(an, sem)]
+
+    out = {}
+    for r in db.execute('''SELECT cs.id AS sid, cs.course_id, cs.formation_type, cs.teaching_type, c.code, c.tp_type,
+                                  s.code AS sem, s.year_group
+                           FROM course_sessions cs JOIN courses c ON c.id = cs.course_id
+                           JOIN semesters s ON s.id = c.semester_id''').fetchall():
+        st = membres(r['year_group'], r['sem'])
+        if not st:
+            continue
+        ft = r['formation_type'] if r['formation_type'] is not None else 0
+        face = {0: 'FTP', 1: 'ALT'}.get(ft)          # MUT : toute la promotion
+        pool = [s for s in st if face is None or s.get('formation') == face]
+        if not pool:
+            continue
+        tt = solveur_edt._norm_type(r['teaching_type'])
+        n = solveur_edt._nb_groupes(don.sg, don.mut, don.tpsep, r['sem'], ft, tt, r['tp_type'],
+                                    r['course_id'] in don.demut)
+        if n <= 1 or tt not in ('TD', 'PT') and not tt.startswith('TP'):
+            out[(r['sid'], 1)] = frozenset(s['id'] for s in pool)
+            continue
+        for fam in _edt_familles(tt, r['tp_type'], r['code']):
+            avec = [s for s in pool if (s.get('groupes') or {}).get(fam)]
+            if not avec or len(avec) < _EDT_COUVERTURE * len(pool):
+                continue
+            noms = sorted({s['groupes'][fam] for s in avec}, key=_groupe_tri)
+            for g in range(1, n + 1):
+                if len(noms) == n:
+                    nom = noms[g - 1]
+                else:
+                    c = [x for x in noms if _groupe_numero(x) == str(g)]
+                    nom = c[0] if len(c) == 1 else None
+                if nom:
+                    out[(r['sid'], g)] = frozenset(s['id'] for s in avec if s['groupes'][fam] == nom)
+            break
+    return out
+
+
+class _EdtSemaine:
+    """Ce qu'il faut pour contrôler les places d'une semaine du Planning : séances de l'année
+    (catalogue du solveur), étudiants des groupes, cours posés, cours d'Hyperplanning qui
+    occupent les enseignants, jours fermés."""
+
+    def __init__(self, db, semaine):
+        import solveur_edt as S
+        self.S, self.db, self.w = S, db, semaine
+        self.don = S.Donnees(db, S.lire_reglages({'annee_universitaire': get_current_year()}))
+        self.reg = self.don.reg
+        self.cat = S.catalogue_seances(db, self.don)
+        self.etu = _edt_etudiants_seances(db, self.don)
+        ferme, self.ferie_sem, feries, jours = S.calendrier_semaine(self.don, semaine)
+        self.jours_fermes = dict(zip(jours, feries))
+        self.tp_types = {r[0]: r[1] for r in db.execute('SELECT id, tp_type FROM courses')}
+        self.noms_ens = {r[0]: r[1] for r in db.execute('SELECT id, name FROM teachers')}
+        self.noms_salles = {r[0]: r[1] for r in db.execute('SELECT id, name FROM rooms')}
+        self.slots = []
+        for r in db.execute('''SELECT ts.id, ts.course_session_id, COALESCE(ts.group_index, 1) AS g, ts.day_of_week,
+                                      ts.start_time, ts.end_time, ts.teacher_id, ts.room_id, c.code
+                               FROM timetable_slots ts JOIN course_sessions cs ON cs.id = ts.course_session_id
+                               JOIN courses c ON c.id = cs.course_id WHERE ts.week_number = ?''', (semaine,)):
+            t0, t1 = _dispo_minutes(str(r['start_time'])[:5]), _dispo_minutes(str(r['end_time'])[:5])
+            if t0 is None or t1 is None:
+                continue
+            k = (r['course_session_id'], int(r['g']))
+            e = self.cat.get(k)
+            self.slots.append({'id': r['id'], 'sid': k[0], 'g': k[1], 'd': int(r['day_of_week']), 't0': t0, 't1': t1,
+                               'tid': r['teacher_id'], 'rid': r['room_id'],
+                               'lib': f"{r['code']} {self.lib(e) if e else ''}".strip(),
+                               'pub': e.public if e else (), 'etu': self.etu.get(k)})
+        # cours d'Hyperplanning que l'appli ne place pas (autres départements, à définir, hors programme)
+        self.busy = defaultdict(list)
+        try:
+            for r in db.execute(f'''SELECT teacher_id, day_of_week, start_time, end_time, matiere, libelle
+                                    FROM teacher_busy_hp WHERE week_number = ? AND {_HP_BLOQUE}''', (semaine,)):
+                t0, t1 = _dispo_minutes(str(r[2])[:5]), _dispo_minutes(str(r[3])[:5])
+                if t0 is not None and t1 is not None:
+                    self.busy[r[0]].append((int(r[1]), t0, t1, r[4] or r[5] or 'cours'))
+        except sqlite3.OperationalError:
+            pass
+        self._interdits = {}
+
+    def lib(self, e):
+        return _lib_groupe(e, self.tp_types.get(e.course_id))
+
+    @staticmethod
+    def hh(m):
+        return f'{m // 60}h{m % 60:02d}'
+
+    def interdits(self, tid):
+        if tid not in self._interdits:
+            self._interdits[tid] = self.don.dispos_de(tid, self.w)[0] if tid in self.don.enseignants else set()
+        return self._interdits[tid]
+
+    def pas_de(self, t0, t1):
+        reg = self.reg
+        return range(max(0, (t0 - reg.debut) // reg.pas), max(0, -(-(t1 - reg.debut) // reg.pas)))
+
+    def salle(self, sid, g, d, t0, t1, actuelle=None, exclure=None):
+        """Salle du cours à cette place : l'actuelle si elle est libre ; sinon celle de la
+        séance (salle précise, salle info) ; sinon une salle banale libre ; sinon aucune
+        (à choisir). -> (salle, conflit ou None)."""
+        prises = {s['rid'] for s in self.slots
+                  if s['id'] != exclure and s['rid'] and s['d'] == d and s['t0'] < t1 and t0 < s['t1']}
+        if actuelle and actuelle not in prises:
+            return actuelle, None
+        e = self.cat.get((sid, g))
+        voulu = e.salle if e else None
+        precise = (voulu[1] if voulu and voulu[0] == 'R' else
+                   self.don.salle_info['id'] if voulu and voulu[0] == 'INFO' and self.don.salle_info else None)
+        if precise:
+            if precise in prises:
+                return precise, f'salle {self.noms_salles.get(precise, "?")} déjà prise'
+            return precise, None
+        for s in self.don.pool_std:
+            if s['id'] not in prises:
+                return s['id'], None
+        return None, None
+
+    def conflits(self, sid, g, d, t0, t1, tid, exclure=None):
+        """Conflits de la séance (sid, g) posée le jour d de t0 à t1 (minutes), enseignant
+        tid (sans la salle, cf. `salle`) : [{type, texte}] ; `exclure` : le cours déplacé."""
+        reg, out = self.reg, []
+
+        def ajoute(typ, texte):
+            if not any(c['texte'] == texte for c in out):
+                out.append({'type': typ, 'texte': texte})
+        if d not in reg.jours or t0 < reg.debut or t1 > reg.fin or (d == 5 and t1 > reg.samedi_fin):
+            ajoute('grille', 'hors de la grille horaire (8h – 20h, samedi matin seulement)')
+        if d in self.jours_fermes:
+            ajoute('ferme', 'jour fermé : ' + self.jours_fermes[d])
+        e = self.cat.get((sid, g))
+        pub = e.public if e else ()
+        etu = self.etu.get((sid, g))
+        for s in self.slots:
+            if s['id'] == exclure or s['d'] != d or not (s['t0'] < t1 and t0 < s['t1']):
+                continue
+            quand = f"{self.hh(s['t0'])}–{self.hh(s['t1'])}"
+            if tid and s['tid'] == tid:
+                ajoute('enseignant', f"{self.noms_ens.get(tid, 'l’enseignant')} fait déjà {s['lib']} ({quand})")
+            if (s['sid'], s['g']) == (sid, g):
+                ajoute('etudiants', f"même groupe déjà en cours : {s['lib']} ({quand})")
+            elif etu is not None and s['etu'] is not None:
+                x = len(etu & s['etu'])
+                if x:
+                    ajoute('etudiants', f"{x} étudiant{'s' if x > 1 else ''} déjà en {s['lib']} ({quand})"
+                                        " — d'après les listes de groupes")
+            elif pub and s['pub'] and any(a1 == a2 and f1 == f2 and l1 < h2 and l2 < h1
+                                          for a1, f1, l1, h1 in pub for a2, f2, l2, h2 in s['pub']):
+                ajoute('etudiants', f"mêmes étudiants que {s['lib']} ({quand}) — groupes emboîtés, sans liste de groupes")
+        if tid:
+            hp = [b for b in self.busy.get(tid, []) if b[0] == d and b[1] < t1 and t0 < b[2]]
+            for b in hp:
+                ajoute('enseignant_hp', f"{self.noms_ens.get(tid, 'l’enseignant')} : {b[3]} dans Hyperplanning "
+                                        f"({self.hh(b[1])}–{self.hh(b[2])})")
+            if not hp and any((d, u) in self.interdits(tid) for u in self.pas_de(t0, t1)):
+                ajoute('indispo', f"{self.noms_ens.get(tid, 'l’enseignant')} est indisponible (Contraintes Enseignant)")
+        for a, f in {(p[0], p[1]) for p in pub if p[1] == 'FTP'}:
+            bl = self.S._blocages_unites(reg, (a, f), self.ferie_sem)
+            if any((d, u) in bl for u in self.pas_de(t0, t1)):
+                ajoute('jeudi', f'{a}A FTP : jeudi après-midi libre')
+        return out
+
+    def controle(self, sid, g, d, t0, t1, tid, salle_actuelle=None, exclure=None):
+        """Conflits et salle retenue d'une place : (conflits, salle)."""
+        out = self.conflits(sid, g, d, t0, t1, tid, exclure)
+        rid, c = self.salle(sid, g, d, t0, t1, salle_actuelle, exclure)
+        if c:
+            out.append({'type': 'salle', 'texte': c})
+        return out, rid
+
+    def a_placer(self):
+        """Cours à positionner de la semaine : séances que prévoit la Répartition
+        Calendaire (lignes DS / AaR comprises) et qu'aucun cours de l'EDT ne fait encore."""
+        pas = self.reg.pas
+        attendus, info = defaultdict(list), {}
+        for e in self.S.evenements_semaine(self.db, self.don, self.w, [], hors_calcul=True):
+            k = (e.session_id, e.groupe)
+            attendus[k].append(e.lon * pas)
+            info.setdefault(k, e)
+        poses = defaultdict(list)
+        for s in self.slots:
+            poses[(s['sid'], s['g'])].append(s['t1'] - s['t0'])
+        noms_cours = {r[0]: r[1] for r in self.db.execute('SELECT id, name FROM courses')}
+        out = []
+        for k, lons in attendus.items():
+            reste = sorted(lons, reverse=True)
+            surplus = 0
+            for p in poses.get(k, []):
+                if p in reste:
+                    reste.remove(p)
+                else:
+                    surplus += p
+            while reste and surplus >= reste[-1]:      # un cours plus long fait plusieurs séances
+                surplus -= reste.pop()
+            e = info[k]
+            for lon in sorted(set(reste), reverse=True):
+                out.append({'session_id': k[0], 'groupe': k[1], 'group_index': k[1] if e.nb_groupes > 1 else None,
+                            'lon': lon, 'n': reste.count(lon), 'course_code': e.code,
+                            'course_name': noms_cours.get(e.course_id, ''), 'teaching_type': e.type,
+                            'tp_type': self.tp_types.get(e.course_id), 'lib': self.lib(e),
+                            'teacher_id': e.enseignant, 'teacher_name': self.noms_ens.get(e.enseignant),
+                            'year_group': e.annee, 'form_type': e.formation, 'semester_code': e.semestre,
+                            'sem_mut': 1 if e.semestre in self.don.mut else 0,
+                            'publics': sorted({(a, f) for a, f, _, _ in e.public}),
+                            'listes': (k in self.etu)})
+        out.sort(key=lambda x: (x['year_group'] or 0, x['course_code'], x['teaching_type'], x['groupe']))
+        return out
+
+    def conflits_poses(self):
+        """Conflits des cours déjà posés : {id: [{type, texte}]}."""
+        out = {}
+        for s in self.slots:
+            c = self.conflits(s['sid'], s['g'], s['d'], s['t0'], s['t1'], s['tid'], exclure=s['id'])
+            rid = s['rid']
+            if rid and any(o['rid'] == rid and o['id'] != s['id'] and o['d'] == s['d']
+                           and o['t0'] < s['t1'] and s['t0'] < o['t1'] for o in self.slots):
+                c.append({'type': 'salle', 'texte': f'salle {self.noms_salles.get(rid, "?")} prise par un autre cours'})
+            if c:
+                out[s['id']] = c
+        return out
+
+
+def _edt_place_lue(data, reg):
+    """(jour, début en minutes) d'un corps {jour, debut 'HH:MM'}, calé sur le pas du calcul."""
+    try:
+        d = int(data.get('jour'))
+        t0 = _dispo_minutes(str(data.get('debut') or '')[:5])
+    except (TypeError, ValueError):
+        return None, None
+    if t0 is None or not 0 <= d <= 5:
+        return None, None
+    return d, reg.debut + round((t0 - reg.debut) / reg.pas) * reg.pas
+
+
+@app.route('/api/timetable/places', methods=['POST'])
+def timetable_places():
+    """Places possibles d'un cours dans la semaine (Planning, comme les « places libres »
+    d'Hyperplanning). Corps {semaine, slot_id} (cours à déplacer) ou {semaine, session_id,
+    groupe, lon (minutes)} (cours à positionner) -> {lon, places: [{jour, debut, conflits}]}
+    pour chaque début possible (pas du calcul, 8 h → 20 h, samedi matin)."""
+    err = _hp_droit(('svc:planning',))
+    if err:
+        return err
+    data = request.get_json(silent=True) or {}
+    db = get_db()
+    try:
+        w = int(data.get('semaine'))
+    except (TypeError, ValueError):
+        return error_response('Semaine invalide', 400)
+    ctx = _EdtSemaine(db, w)
+    slot_id = data.get('slot_id')
+    if slot_id is not None:
+        s = next((x for x in ctx.slots if x['id'] == slot_id), None)
+        if not s:
+            return error_response('Cours introuvable : rechargez la semaine', 404)
+        sid, g, lon, tid, rid = s['sid'], s['g'], s['t1'] - s['t0'], s['tid'], s['rid']
+    else:
+        try:
+            sid, g, lon = int(data.get('session_id')), int(data.get('groupe') or 1), int(data.get('lon'))
+        except (TypeError, ValueError):
+            return error_response('Séance invalide', 400)
+        e = ctx.cat.get((sid, g))
+        tid, rid = (e.enseignant if e else None), None
+    reg = ctx.reg
+    places = []
+    for d in reg.jours:
+        fin = reg.samedi_fin if d == 5 else reg.fin
+        for t0 in range(reg.debut, fin - lon + 1, reg.pas):
+            c, _ = ctx.controle(sid, g, d, t0, t0 + lon, tid, rid, exclure=slot_id)
+            places.append({'jour': d, 'debut': _hhmm_min(t0), 'conflits': c})
+    return jsonify({'lon': lon, 'pas': reg.pas, 'places': places})
+
+
+def _hhmm_min(m):
+    return f'{int(m) // 60:02d}:{int(m) % 60:02d}'
+
+
+def _edt_refus(conflits):
+    """Réponse 409 : la place a des conflits ; le Planning propose de passer outre."""
+    return jsonify({'error': 'Conflits à cette place', 'conflits': conflits}), 409
+
+
+@app.route('/api/timetable/slots', methods=['POST'])
+def timetable_slot_placer():
+    """Pose un cours à positionner dans l'EDT (Planning). Corps {semaine, session_id, groupe,
+    jour, debut 'HH:MM', lon (minutes), force}. Le cours est figé (« Optimiser l'EDT » le
+    garde à sa place) ; origine 'manuel'. Conflits sans force -> 409 {conflits}."""
+    err = _hp_droit(('svc:planning',))
+    if err:
+        return err
+    data = request.get_json(silent=True) or {}
+    db = get_db()
+    try:
+        w, sid, g = int(data.get('semaine')), int(data.get('session_id')), int(data.get('groupe') or 1)
+        lon = int(data.get('lon'))
+    except (TypeError, ValueError):
+        return error_response('Corps attendu : {semaine, session_id, groupe, jour, debut, lon}', 400)
+    ctx = _EdtSemaine(db, w)
+    e = ctx.cat.get((sid, g))
+    if e is None:
+        return error_response('Séance inconnue cette année : rechargez la page', 400)
+    d, t0 = _edt_place_lue(data, ctx.reg)
+    if d is None or not 15 <= lon <= 12 * 60:
+        return error_response('Place invalide', 400)
+    conflits, rid = ctx.controle(sid, g, d, t0, t0 + lon, e.enseignant)
+    if conflits and not data.get('force'):
+        return _edt_refus(conflits)
+    cur = db.execute('''INSERT INTO timetable_slots (course_session_id, week_number, day_of_week, start_time, end_time,
+                            room_id, teacher_id, formation_type, group_index, fige, origine)
+                        VALUES (?,?,?,?,?,?,?,?,?,1,'manuel')''',
+                     (sid, w, d, _hhmm_min(t0), _hhmm_min(t0 + lon), rid, e.enseignant, e.formation,
+                      g if e.nb_groupes > 1 else None))
+    db.commit()
+    _audit('EDT_PLACER', ip=_client_ip(), user=session.get('user'), semaine=w, seance=f'{sid}/{g}', jour=d,
+           debut=_hhmm_min(t0), force=bool(conflits))
+    return jsonify({'id': cur.lastrowid, 'conflits': conflits, 'room_id': rid})
+
+
+@app.route('/api/timetable/slots/<int:slot_id>', methods=['PUT'])
+def timetable_slot_deplacer(slot_id):
+    """Déplace un cours de l'EDT dans sa semaine (Planning, glisser-déposer). Corps {jour,
+    debut 'HH:MM', force}. Le cours devient figé à sa nouvelle place ; un cours repris
+    d'Hyperplanning garde le lien avec sa place Hyperplanning (hp_jour, hp_debut) : le
+    prochain import le remet là où Hyperplanning le pose. Conflits sans force -> 409."""
+    err = _hp_droit(('svc:planning',))
+    if err:
+        return err
+    data = request.get_json(silent=True) or {}
+    db = get_db()
+    r = db.execute('SELECT * FROM timetable_slots WHERE id = ?', (slot_id,)).fetchone()
+    if not r:
+        return error_response('Cours introuvable : l\'EDT a peut-être été recalculé, rechargez la semaine', 404)
+    ctx = _EdtSemaine(db, r['week_number'])
+    d, t0 = _edt_place_lue(data, ctx.reg)
+    a, b = _dispo_minutes(str(r['start_time'])[:5]), _dispo_minutes(str(r['end_time'])[:5])
+    if d is None or a is None or b is None or b <= a:
+        return error_response('Place invalide', 400)
+    g = int(r['group_index'] or 1)
+    conflits, rid = ctx.controle(r['course_session_id'], g, d, t0, t0 + b - a, r['teacher_id'], r['room_id'],
+                                 exclure=slot_id)
+    if conflits and not data.get('force'):
+        return _edt_refus(conflits)
+    db.execute('''UPDATE timetable_slots SET day_of_week = ?, start_time = ?, end_time = ?, room_id = ?, fige = 1,
+                      updated_at = CURRENT_TIMESTAMP WHERE id = ?''',
+               (d, _hhmm_min(t0), _hhmm_min(t0 + b - a), rid, slot_id))
+    db.commit()
+    _audit('EDT_DEPLACER', ip=_client_ip(), user=session.get('user'), semaine=r['week_number'],
+           seance=f"{r['course_session_id']}/{g}", de=f"{r['day_of_week']} {str(r['start_time'])[:5]}",
+           vers=f'{d} {_hhmm_min(t0)}', force=bool(conflits))
+    return jsonify({'id': slot_id, 'conflits': conflits, 'room_id': rid})
+
+
+@app.route('/api/timetable/slots/<int:slot_id>', methods=['DELETE'])
+def timetable_slot_retirer(slot_id):
+    """Retire un cours de l'EDT (Planning) : sa séance redevient à positionner. Un cours
+    repris d'Hyperplanning revient au prochain import de son EDT."""
+    err = _hp_droit(('svc:planning',))
+    if err:
+        return err
+    db = get_db()
+    r = db.execute('SELECT * FROM timetable_slots WHERE id = ?', (slot_id,)).fetchone()
+    if not r:
+        return error_response('Cours introuvable : rechargez la semaine', 404)
+    db.execute('DELETE FROM timetable_slots WHERE id = ?', (slot_id,))
+    db.commit()
+    _audit('EDT_RETIRER', ip=_client_ip(), user=session.get('user'), semaine=r['week_number'],
+           seance=f"{r['course_session_id']}/{r['group_index'] or 1}",
+           place=f"{r['day_of_week']} {str(r['start_time'])[:5]}", origine=r['origine'] or 'calcul')
+    return jsonify({'id': slot_id, 'origine': r['origine']})
 
 @app.route('/api/timetable/teacher/<int:teacher_id>/week/<int:week_number>', methods=['GET'])
 def get_teacher_timetable_week(teacher_id, week_number):
