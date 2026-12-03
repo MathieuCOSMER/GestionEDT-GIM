@@ -22393,7 +22393,7 @@ def _edt_familles(tt, tp_type, code):
     return []
 
 
-def _edt_etudiants_seances(db, don, faces=None):
+def _edt_etudiants_seances(db, don, faces=None, semestres=None):
     """Étudiants de chaque (séance, groupe), d'après Promotions › Groupes (inscriptions
     actives de la promotion de l'année d'étude, pour le semestre de la séance) :
     {(séance, groupe): frozenset(id d'inscription)}. Une séance absente : on ne sait pas
@@ -22401,7 +22401,8 @@ def _edt_etudiants_seances(db, don, faces=None):
     le contrôle retombe alors sur l'emboîtement des groupes du solveur. Groupe n de la
     séance = n-ième groupe de la famille parmi les étudiants de sa face (les apprentis
     ont les derniers groupes d'un TP commun), sinon le groupe qui porte le numéro n.
-    `faces` (dict) reçoit la face (FTP / ALT) de chaque inscription rencontrée."""
+    `faces` (dict) reçoit la face (FTP / ALT) de chaque inscription rencontrée ;
+    `semestres` : seulement les séances de ces semestres (codes)."""
     import solveur_edt
     try:
         y0 = int(str(get_current_year())[:4])
@@ -22429,10 +22430,13 @@ def _edt_etudiants_seances(db, don, faces=None):
         return cache[(an, sem)]
 
     out = {}
-    for r in db.execute('''SELECT cs.id AS sid, cs.course_id, cs.formation_type, cs.teaching_type, c.code, c.tp_type,
-                                  s.code AS sem, s.year_group
-                           FROM course_sessions cs JOIN courses c ON c.id = cs.course_id
-                           JOIN semesters s ON s.id = c.semester_id''').fetchall():
+    filtre, args = '', ()
+    if semestres:
+        filtre, args = f" WHERE s.code IN ({','.join('?' * len(semestres))})", tuple(semestres)
+    for r in db.execute(f'''SELECT cs.id AS sid, cs.course_id, cs.formation_type, cs.teaching_type, c.code, c.tp_type,
+                                   s.code AS sem, s.year_group
+                            FROM course_sessions cs JOIN courses c ON c.id = cs.course_id
+                            JOIN semesters s ON s.id = c.semester_id{filtre}''', args).fetchall():
         st = membres(r['year_group'], r['sem'])
         if not st:
             continue
@@ -22444,6 +22448,8 @@ def _edt_etudiants_seances(db, don, faces=None):
         tt = solveur_edt._norm_type(r['teaching_type'])
         n = solveur_edt._nb_groupes(don.sg, don.mut, don.tpsep, r['sem'], ft, tt, r['tp_type'],
                                     r['course_id'] in don.demut)
+        # (séance, 0) : tous les étudiants de sa face — une ligne qui réunit tous ses groupes (PT)
+        out[(r['sid'], 0)] = frozenset(s['id'] for s in pool)
         if n <= 1 or tt not in ('TD', 'PT') and not tt.startswith('TP'):
             out[(r['sid'], 1)] = frozenset(s['id'] for s in pool)
             continue
@@ -22988,11 +22994,50 @@ def put_hetd_coeffs():
     _audit('HETD_COEFFS_UPDATE', ip=_client_ip(), user=session.get('user'))
     return jsonify(coeffs)
 
+def _repartition_etudiants(db, rows, semestres=None):
+    """Étudiants de chaque ligne de la Répartition (une par séance, ou par groupe pour les TD
+    et les TP), d'après Promotions › Groupes : ({(séance, groupe): frozenset(inscriptions)},
+    {inscription: 'FTP' | 'ALT'}). Une ligne absente : liste inconnue ou incomplète. Une
+    ligne qui réunit plusieurs groupes (PT) : l'union de leurs étudiants."""
+    import solveur_edt
+    don = solveur_edt.Donnees(db, solveur_edt.lire_reglages({'annee_universitaire': get_current_year()}))
+    faces = {}
+    etu = _edt_etudiants_seances(db, don, faces, semestres)
+    out = {}
+    for r in rows:
+        sid, g = r['session_id'], int(r.get('group_index') or 1)
+        if (r.get('n_groups') or 1) > 1:
+            s = etu.get((sid, g))
+        else:               # ligne unique (CM, PT…) : tous ses groupes, donc toute sa face
+            s = etu.get((sid, 0))
+        if s:
+            out[(sid, g)] = s
+    return out, faces
+
+
 @app.route('/api/repartition', methods=['GET'])
 def get_repartition():
-    """Tableau pivot : pour un semestre donné, heures par cours et par semaine"""
+    """Tableau pivot : pour un semestre donné, heures par cours et par semaine. Chaque ligne
+    porte, si Promotions › Groupes le dit, ses étudiants (`etudiants` : numéros
+    d'inscription, sans nom) et la réponse leur face (`faces_etudiants`) : la page en tire la
+    charge réelle de chaque partie de la promotion (lignes FTP1, ALT1…) — un TD sans
+    alternant ne compte pas dans l'horaire des ALT."""
     try:
-        return jsonify(_repartition_payload(request.args.get('semester', ''))), 200
+        sem = request.args.get('semester', '')
+        payload = _repartition_payload(sem)
+        try:
+            etu, faces = _repartition_etudiants(get_db(), payload.get('rows') or [],
+                                                [s for s in sem.split('+') if s] or None)
+            vus = set()
+            for r in payload.get('rows') or []:
+                s = etu.get((r['session_id'], int(r.get('group_index') or 1)))
+                if s:
+                    r['etudiants'] = sorted(s)
+                    vus |= s
+            payload['faces_etudiants'] = {str(i): faces.get(i) for i in sorted(vus) if faces.get(i)}
+        except Exception as e:      # listes illisibles : la page garde l'emboîtement des groupes
+            app.logger.warning('Répartition %s : listes de groupes : %s', sem, e)
+        return jsonify(payload), 200
     except Exception as e:
         return error_response(f'Error fetching repartition: {str(e)}', 500)
 
@@ -23606,9 +23651,17 @@ def optimiser_repartition():
                 publics[(r['session_id'], r['group_index'] or 1)] = don.public(
                     annee[r['semester']], ft_code[r['formation']], r['group_index'] or 1,
                     r['n_groups'] or 1, r['semester'], (r['type'] or '').upper())
+        # Étudiants de chaque ligne (Promotions › Groupes) : la charge d'une année se calcule
+        # partie par partie réelle quand toutes ses lignes ont leur liste (sinon groupes emboîtés)
+        try:
+            etu_lignes, faces_etu = _repartition_etudiants(db, lignes)
+        except Exception as e:
+            app.logger.warning('Optimiser la répartition : listes de groupes : %s', e)
+            etu_lignes, faces_etu = {}, {}
         ctx = {'annee': annee, 'semaines': semaines, 'speciales': speciales, 'plages': plages,
                'spw': spw, 'ordres': ordres, 'voeux': voeux, 'publics': publics,
-               'semaines_voeu': _wish_semaines_listes(db)}
+               'semaines_voeu': _wish_semaines_listes(db),
+               'etudiants': etu_lignes, 'faces_etudiants': faces_etu}
         res = optim_repartition.optimiser(lignes, ctx, {'semestres': sems, 'faces': faces, 'mode': mode,
                                                          'temps': temps, 'placer_vides': placer_vides,
                                                          'poids': poids},

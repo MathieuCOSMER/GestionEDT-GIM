@@ -37,6 +37,7 @@ from __future__ import annotations
 import bisect
 import time
 from collections import defaultdict
+from fractions import Fraction
 
 try:
     import pulp
@@ -600,15 +601,47 @@ def _ecarts_grille(pb, placement, orgs=None):
 
 
 def _atomes(pb):
-    """Parties indivisibles de chaque promotion : {(année, face, min, max): {clés des lignes}}."""
+    """Parties indivisibles de chaque promotion : {(année, face, min, max): {clés des lignes}}.
+
+    Semestre dont toutes les lignes ont leur liste d'étudiants (ctx['etudiants'], d'après
+    Promotions › Groupes) : une partie par ensemble de lignes que suit au moins un étudiant
+    de la face — un TD sans alternant ne compte pas dans la charge des ALT. Sinon, parts
+    d'effectif de `publics` (groupes emboîtés)."""
+    etu = pb.ctx.get('etudiants') or {}
+    faces_etu = pb.ctx.get('faces_etudiants') or {}
+    par_sem = defaultdict(set)              # (année, semestre) -> clés des lignes
+    for r in pb.lignes:
+        for an, *_ in pb.ctx['publics'].get(_cle(r)) or ():
+            par_sem[(an, r.get('semester'))].add(_cle(r))
+    listes = {k for k, cles in par_sem.items() if cles and all(c in etu for c in cles)}
+    en_liste = set().union(*(par_sem[k] for k in listes)) if listes else set()
+    out = {}
+    n = 0
+    for an, sem in sorted(listes, key=str):
+        suivies = defaultdict(set)          # (face, inscription) -> lignes suivies
+        for c in par_sem[(an, sem)]:
+            for s in etu[c]:
+                f = faces_etu.get(s)
+                if f in ('FTP', 'ALT'):
+                    suivies[(f, s)].add(c)
+        vues = set()
+        for (f, _), cles in sorted(suivies.items()):
+            m = frozenset(cles)
+            if (f, m) in vues:
+                continue
+            vues.add((f, m))
+            # bornes : un simple numéro de partie (au-delà de 1 : jamais celles des parts d'effectif)
+            out[(an, f, Fraction(1000 + n), Fraction(1001 + n))] = m
+            n += 1
     bornes = defaultdict(set)
     pubs = {}
     for r in pb.lignes:
+        if _cle(r) in en_liste:
+            continue
         p = pb.ctx['publics'].get(_cle(r)) or ()
         pubs[_cle(r)] = p
         for an, face, lo, hi in p:
             bornes[(an, face)].update((lo, hi))
-    out = {}
     for (an, face), bs in bornes.items():
         bs = sorted(bs)
         for lo, hi in zip(bs, bs[1:]):
@@ -616,8 +649,10 @@ def _atomes(pb):
                                 if any(a == an and f == face and l < hi and h > lo for a, f, l, h in p))
             if membres:
                 out[(an, face, lo, hi)] = membres
-    # Seules les parties maximales comptent (une partie incluse a moins d'heures)
-    return {k: m for k, m in out.items() if not any(m < m2 for m2 in out.values())}
+    # Seules les parties maximales comptent (une partie incluse a moins d'heures) — au sein d'une
+    # même promotion (année, face) : une partie des ALT incluse dans une des FTP garde son plafond
+    return {k: m for k, m in out.items()
+            if not any(m < m2 for k2, m2 in out.items() if k2[:2] == k[:2])}
 
 
 def _enseignants(pb):

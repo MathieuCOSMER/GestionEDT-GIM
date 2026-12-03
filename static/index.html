@@ -20849,7 +20849,9 @@ async function loadRepartition() {
 
         // Charge hebdomadaire des promotions (lignes FTP1, ALT1…) : parties d'effectif de
         // chaque promotion, sur les semestres affichés et leurs pairs (promoStructure)
-        const promoStruct = promoStructure(allRows);
+        // (listes de Promotions › Groupes : face de chaque inscription, réunie sur les semestres lus)
+        const facesEtu = Object.assign({}, ...Object.values(datas).map(d => (d && d.faces_etudiants) || {}));
+        const promoStruct = promoStructure(allRows, facesEtu);
         // Aide à la réussite de chaque semestre : ce que se partagent les lignes DS / AaR
         const aarBySem = {};
         promoSet.forEach(s => { aarBySem[s] = datas[s].aar || []; });
@@ -24122,9 +24124,14 @@ function promoParts(r, kAlt) {
     return [['FTP', ...part(g - 1, g, n)], ['ALT', ...part(g - 1, g, n)]];
 }
 
-// Parties d'effectif de chaque promotion : { 'FTP1': { form, yg, parties: [{ rows, label }] } }
+// Parties d'effectif de chaque promotion : { 'FTP1': { form, yg, rows, parties: [{ rows, label }],
+// listes: { semestre: [{ rows, label }] } } }
 // (label : le groupe le plus fin qui la couvre — « TP gr.3 », « TP ALT » ; '' = toute la promotion)
-function promoStructure(rows) {
+// Listes de Promotions › Groupes (r.etudiants, faces : {inscription: 'FTP' | 'ALT'}) : un semestre
+// dont toutes les lignes ont leur liste a ses parties RÉELLES — les étudiants de la face qui
+// suivent exactement les mêmes lignes : un TD sans alternant ne compte pas chez les ALT
+// (demande du 2026-12-03). Sinon, les parties d'effectif ci-dessus (groupes emboîtés).
+function promoStructure(rows, faces) {
     const ygOf = sem => Math.ceil((parseInt(String(sem).replace(/\D/g, '')) || 0) / 2);
     const kAlt = {};
     rows.forEach(r => { if (r.alt_group) kAlt[r.session_id] = (kAlt[r.session_id] || 0) + 1; });
@@ -24134,7 +24141,7 @@ function promoStructure(rows) {
         if (!yg) return;
         promoParts(r, kAlt[r.session_id] || 0).forEach(([form, lo, hi]) => {
             const k = form + yg;
-            (out[k] = out[k] || { form, yg, cov: [], parties: [] }).cov.push({ r, lo, hi });
+            (out[k] = out[k] || { form, yg, cov: [], parties: [], listes: {} }).cov.push({ r, lo, hi });
         });
     });
     Object.values(out).forEach(p => {
@@ -24146,14 +24153,62 @@ function promoStructure(rows) {
             p.parties.push({ rows: membres.map(c => c.r),
                              label: fin ? `${(fin.r.type || '').toUpperCase()} ${fin.r.group_label || 'gr.' + (fin.r.group_index || 1)}` : '' });
         }
+        p.rows = [...new Set(p.cov.map(c => c.r))];
         delete p.cov;
     });
+    // Parties réelles, semestre par semestre (toutes ses lignes ont leur liste d'étudiants)
+    if (faces) {
+        const parSem = {};
+        rows.filter(r => ['FTP', 'ALT', 'MUT'].includes(r.formation))
+            .forEach(r => (parSem[r.semester] = parSem[r.semester] || []).push(r));
+        Object.entries(parSem).forEach(([sem, rs]) => {
+            if (!rs.every(r => Array.isArray(r.etudiants) && r.etudiants.length)) return;
+            const yg = ygOf(sem);
+            const suivies = new Map();      // « face|inscription » -> lignes suivies
+            rs.forEach(r => r.etudiants.forEach(s => {
+                const f = faces[s];
+                if (f !== 'FTP' && f !== 'ALT') return;
+                const k = f + '|' + s;
+                if (!suivies.has(k)) suivies.set(k, new Set());
+                suivies.get(k).add(r);
+            }));
+            const vues = new Set();
+            suivies.forEach((lignes, k) => {
+                const f = k.split('|')[0], p = out[f + yg];
+                if (!p) return;
+                const ls = [...lignes];
+                const sig = ls.map(r => `${r.session_id}|${r.group_index || 1}`).sort().join(',');
+                if (vues.has(f + sig)) return;
+                vues.add(f + sig);
+                const fins = ls.filter(r => (r.n_groups || 1) > 1)
+                    .map(r => `${(r.type || '').toUpperCase()} ${r.group_label || 'gr.' + (r.group_index || 1)}`);
+                (p.listes[sem] = p.listes[sem] || []).push({ rows: ls, label: [...new Set(fins)].join(' · ') });
+            });
+        });
+    }
     return out;
 }
 
-// Charge d'une semaine : { h : heures de la partie la plus chargée, label : cette partie }
+// Charge d'une semaine : { h : heures de la partie la plus chargée, label : cette partie, listes }
+// (listes : calculée sur les parties réelles — toutes les lignes de la semaine ont leur liste)
 function promoChargeSemaine(p, w) {
     let best = { h: 0, label: '' };
+    const actives = (p.rows || []).filter(r => ((r.by_week || {})[w] || 0) > 0);
+    const sems = [...new Set(actives.map(r => r.semester))];
+    if (actives.length && sems.every(s => (p.listes || {})[s])) {
+        // une partie réelle par semestre ; deux semestres la même semaine : leurs pics s'ajoutent
+        sems.forEach(s => {
+            let b = { h: 0, label: '' };
+            p.listes[s].forEach(pt => {
+                const h = pt.rows.reduce((t, r) => t + ((r.by_week || {})[w] || 0), 0);
+                if (h > b.h + 1e-9) b = { h, label: pt.label };
+            });
+            best = { h: best.h + b.h, label: [best.label, b.label].filter(Boolean).join(' · ') };
+        });
+        best.h = Math.round(best.h * 100) / 100;
+        best.listes = true;
+        return best;
+    }
     p.parties.forEach(pt => {
         const h = pt.rows.reduce((s, r) => s + ((r.by_week || {})[w] || 0), 0);
         if (h > best.h + 1e-9) best = { h, label: pt.label };
@@ -24165,7 +24220,9 @@ function promoChargeSemaine(p, w) {
 function promoCelluleTitre(key, w, c) {
     if (!(c.h > 0)) return '';
     return `${key}, S${w} : ${String(c.h).replace('.', ',')} h pour ${c.label ? 'le groupe ' + c.label : 'toute la promotion'}`
-        + ` — la partie de la promotion la plus chargée (un étudiant ne suit qu'un groupe de TD et un de TP)`;
+        + ` — la partie de la promotion la plus chargée (un étudiant ne suit qu'un groupe de TD et un de TP)`
+        + (c.listes ? `, d'après les listes de Promotions › Groupes (un groupe sans ${key.startsWith('ALT') ? 'alternant' : 'FTP'} n'y compte pas)`
+                    : ', groupes supposés emboîtés (pas de liste complète des groupes pour cette semaine)');
 }
 
 // Recalcule et réaffiche la cellule « heures / semaine » d'une promo pour une semaine (édition live).
