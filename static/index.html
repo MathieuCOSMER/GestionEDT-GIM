@@ -474,6 +474,15 @@
         .grp-tag-alt { color: #9a3412; background: #fff7ed; border-radius: 3px; padding: 0 3px; }
         .cell-hours { text-align: center; font-weight: 600; color: #111; padding: 1px 1px; line-height: 1.2; }
         .cell-empty { text-align: center; color: #bbb; padding: 1px 1px; line-height: 1.2; }
+        /* Lignes un peu moins hautes (2026-12-03) : badge de type sans marge verticale,
+           étiquette de groupe collée dessous, cases sur une hauteur de ligne plus serrée.
+           Ligne simple ≈ 20 px (au lieu de 24), ligne avec « gr.N » ≈ 29 px (au lieu de 34). */
+        .repartition-wrap td .badge { padding: 0 6px; line-height: 1.4; }
+        .repartition-wrap .grp-tag { font-size: .56rem; margin-top: 0; }
+        .repartition-wrap td.cell-hours, .repartition-wrap td.cell-empty,
+        .repartition-wrap tr.row-data td.s-col { line-height: 1.1; }
+        /* « sur CM » d'une ligne DS : sur une ligne (passait à la ligne, ligne de 43 px) */
+        .repartition-wrap tr.row-aar td.col-total { font-size: .72rem; line-height: 1.1; }
         .col-week { text-align: center; min-width: 28px; font-size: .75rem; border-left: 1px solid #374151; color: #111; border-bottom: 1px solid #374151; }
         .repartition-wrap thead tr.hrow-weeks th { height: 24px; }
         .col-module { text-align: center; font-weight: 600; color: #374151; background: #f3f4f6 !important; border-left: 2px solid #374151; }
