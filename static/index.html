@@ -6609,8 +6609,12 @@ function _mcWorking(cid) { return _mcDraft.get(cid) || _mcSaved(cid); }
 // Semaines disponibles du semestre de la matière pour une face ('FTP', 'ALT', 'MUT') :
 // vacances et stage retirés côté FTP, entreprise côté ALT, les deux pour le mutualisé
 function _mcLim(cid, face) {
-    const l = (_mcWishes[cid] || {}).limites;
-    return l && Number.isInteger(l[face]) ? Math.min(l[face], _MC_MAX_WEEKS) : _MC_MAX_WEEKS;
+    const e = _mcWishes[cid] || {}, l = e.limites;
+    // matière à séances mutualisées : ses lignes FTP / ALT suivent les semaines communes
+    // (prolongées) — une colonne est la même semaine pour toutes ses lignes
+    const mut = ['FTP', 'ALT'].includes(face) && (e.sessions || []).some(s => s.formation === 'MUT' && !s.libre);
+    const v = l && (mut && Number.isInteger(l[face + '_MUT']) ? l[face + '_MUT'] : l[face]);
+    return Number.isInteger(v) ? Math.min(v, _MC_MAX_WEEKS) : _MC_MAX_WEEKS;
 }
 // Colonnes de la grille : au plus les semaines disponibles de la face la mieux lotie
 function _mcMaxCols(cid) {
@@ -25000,61 +25004,120 @@ function wishBande(arr, n, t, nGr, cap) {
     };
 }
 
-// Grille d'une matière : { ecart, debuts: {FTP, ALT}, cases: Map(case → [voulu, placé, type]) } | null
-// (cases : semaines où la grille veut un autre nombre de séances, pour le début retenu)
-// force : {FTP, ALT} = 1re semaine choisie par l'admin dans le panneau du vœu (sinon : au mieux)
+// Grille d'une matière : { ecart, debuts: {FTP, ALT}, lignes: Map(ligne « séance|groupe » → 1re semaine),
+// cases: Map(case → [voulu, placé, type]) } | null
+// (cases : semaines où la grille veut un autre nombre de séances, pour le début de la ligne)
+// force : {FTP, ALT} = semaine choisie par l'admin dans le panneau du vœu (sinon : au mieux).
+// Le début n'impose pas de commencer cette semaine-là : c'est un « pas avant » (demande du
+// 2026-12-03). Chaque ligne — chaque groupe — suit la grille à partir de sa propre 1re semaine,
+// au mieux, jamais avant ce début : les TP d'un groupe qui commencent une semaine après ceux
+// du groupe 1 ne sont pas en écart ; une séance posée avant le début l'est.
+// Une séance posée hors des semaines disponibles de sa face (vacances, stage, entreprise,
+// hors du semestre) compte avec la semaine disponible suivante (la dernière, au-delà) : les
+// écarts dus aux vacances ou à l'entreprise ne comptent pas.
+// Semaines où se lit la grille d'une ligne : celles de sa face (FTP : sans vacances ni stage ;
+// ALT : sans entreprise ; mutualisé : communes aux deux). Matière à séances mutualisées (mut) :
+// une colonne est la même semaine pour toutes ses lignes (demande du 2026-12-03 : les TP que
+// la grille met après les derniers TD ne doivent pas tomber sous eux) — ses lignes FTP et ALT
+// suivent les semaines communes, prolongées par leurs semaines propres avant et après
+// (FTP_MUT, ALT_MUT : /api/courses/wishes)
+function wishSemainesLigne(semaines, mut, r) {
+    const s = semaines || {};
+    return (mut && ['FTP', 'ALT'].includes(r.formation) && s[r.formation + '_MUT']) || s[r.formation] || [];
+}
 function wishGrille(w, rows, semaines, skey, force) {
     if (!w || !w.n_weeks || !semaines) return null;
     const n = w.n_weeks;
+    const mut = rows.some(r => r.formation === 'MUT');
     const suivies = [];
     rows.forEach(r => {
         const t = (r.type || '').toUpperCase();
         const k = wishCleLigne(w.rows, r.formation, t);
         if (!k) return;
         const arr = Array.from({ length: n }, (_, c) => Math.max(0, parseInt((w.rows[k] || [])[c]) || 0));
-        const ws = semaines[r.formation] || [];
-        if (!ws.length || !arr.some(v => v > 0)) return;
+        const listes = [wishSemainesLigne(semaines, mut, r)].filter(ws => ws.length);
+        if (!listes.length || !arr.some(v => v > 0)) return;
         // Séances placées par semaine, comme l'optimiseur (heures / durée, arrondi)
         const slot = r.slot_duration || 1.5, pl = {};
         Object.entries(r.by_week || {}).forEach(([x, h]) => { const v = Math.round((h || 0) / slot); if (v > 0) pl[+x] = v; });
         const cap = Object.values(pl).reduce((a, b) => a + b, 0);
-        const X = ws.map(x => Object.entries(pl).reduce((a, [y, v]) => a + (skey(+y) <= skey(x) ? v : 0), 0));
-        suivies.push({ r, k, t, arr, ws, pl, cap, X });
+        // cumul à la fin de chaque semaine disponible (une séance posée hors de ces semaines
+        // compte avec la suivante) ; la dernière prend tout ce qui suit
+        const vs = listes.map(ws => ({ ws, X: ws.map((x, j) => j === ws.length - 1 ? cap
+            : Object.entries(pl).reduce((a, [y, v]) => a + (skey(+y) <= skey(x) ? v : 0), 0)) }));
+        suivies.push({ r, k, t, arr, vs, ws: vs[0].ws, X: vs[0].X, pl, cap });
     });
     if (!suivies.length) return null;
     const nGr = {};
     suivies.forEach(L => { nGr[L.k] = (nGr[L.k] || 0) + 1; });
-    const longueur = arr => arr.reduce((m, v, c) => (v > 0 ? c + 1 : m), 0);
-    const j0 = (L, s) => L.ws.filter(x => skey(x) < skey(s)).length;
-    const ecartLigne = (L, s) => {
+    const j0 = (ws, s) => ws.filter(x => skey(x) < skey(s)).length;
+    // d : rang, dans les semaines suivies, de la semaine où la ligne commence la grille
+    const ecartLigne = (L, v, d) => {
         if (L.cap <= 0) return 0;                  // ligne pas encore placée : rien à comparer
-        const b = wishBande(L.arr, n, L.t, nGr[L.k], L.cap), d = j0(L, s);
-        return L.ws.reduce((e, x, j) => { const [lo, hi] = b(j - d); return e + Math.max(0, L.X[j] - hi, lo - L.X[j]); }, 0);
+        const b = wishBande(L.arr, n, L.t, nGr[L.k], L.cap);
+        return v.ws.reduce((e, x, j) => { const [lo, hi] = b(j - d); return e + Math.max(0, v.X[j] - hi, lo - v.X[j]); }, 0);
     };
-    const res = { ecart: 0, debuts: {}, cases: new Map() };
-    ['FTP', 'ALT'].forEach(g => {
-        const part = suivies.filter(L => (L.r.formation === 'ALT') === (g === 'ALT'));
+    const premiere = L => Object.keys(L.pl).map(Number).sort((a, b) => skey(a) - skey(b))[0];
+    const res = { ecart: 0, debuts: {}, lignes: new Map(), listes: new Map(), cases: new Map() };
+    // Matière à séances mutualisées : un seul début pour toutes ses lignes, FTP et ALT (les
+    // lignes ALT se lisent dans le même enchaînement — comme la reprise de la répartition) ;
+    // sinon un début pour les FTP, un pour les ALT
+    const avecMut = suivies.some(L => L.r.formation === 'MUT');
+    const cotes = avecMut ? [['FTP', suivies]]
+        : ['FTP', 'ALT'].map(g => [g, suivies.filter(L => (L.r.formation === 'ALT') === (g === 'ALT'))]);
+    cotes.forEach(([g, part]) => {
         if (!part.length) return;
-        const tous = [...new Set(part.flatMap(L => L.ws))].sort((a, b) => skey(a) - skey(b));
-        let debuts = tous.filter(s => part.every(L => L.ws.filter(x => skey(x) >= skey(s)).length >= longueur(L.arr)));
-        if (!debuts.length) debuts = tous.slice(0, 1);
-        if (force && force[g] != null) debuts = [force[g]];
-        let best = null;
-        debuts.forEach(s => {
-            const e = part.reduce((a, L) => a + ecartLigne(L, s), 0);
-            if (!best || e < best.e) best = { e, s };
+        const f = force && (force[g] != null ? force[g] : avecMut ? force.ALT : null);
+        const plancher = f != null ? f : null;     // « pas avant »
+        // Groupes d'une même ligne du vœu (TP12_1, TP12_2…) : le plus tôt placé sert de repère ;
+        // un groupe qui commence après lui (rotation des TP) suit le même rythme, décalé d'autant
+        const repere = {};
+        part.filter(L => L.cap > 0).forEach(L => {
+            L.prem = premiere(L);
+            if (!repere[L.k] || skey(L.prem) < skey(repere[L.k])) repere[L.k] = L.prem;
         });
+        // Rang de départ de la ligne dans les semaines v pour un début s de la matière
+        const depart = (L, v, s) => j0(v.ws, s) + (L.cap > 0 ? Math.max(0, j0(v.ws, L.prem) - j0(v.ws, repere[L.k])) : 0);
+        const lire = (L, s) => {
+            let best = null;
+            L.vs.forEach(v => {
+                const d = depart(L, v, s), e = ecartLigne(L, v, d);
+                if (!best || e < best.e) best = { e, v, d };
+            });
+            return best;
+        };
+        // Début de la matière, commun à toutes ses lignes de ce côté : la 1re colonne de la grille
+        // est la semaine de la 1re séance posée (demande du 2026-12-03), et la grille se lit à
+        // partir d'elle (« 6e semaine à partir du début »). Début choisi dans le panneau du vœu :
+        // la grille se lit à partir de lui, une séance posée avant est en écart (« pas avant »).
+        // Rien de posé : la 1re semaine disponible.
+        const tous = [...new Set(part.flatMap(L => L.vs[0].ws))].sort((a, b) => skey(a) - skey(b));
+        const posees = part.filter(L => L.cap > 0).map(L => L.prem).sort((a, b) => skey(a) - skey(b));
+        const s0 = plancher != null ? plancher : posees.length ? posees[0] : tous[0];
+        const best = { s: s0, e: part.reduce((a, L) => a + lire(L, s0).e, 0) };
         res.ecart += best.e;
         res.debuts[g] = best.s;
-        if (!best.e) return;
-        // Semaines où la grille fixe le nombre de séances (hors période libre) et où il diffère
+        if (avecMut && part.some(L => L.r.formation === 'ALT')) res.debuts.ALT = best.s;
         part.forEach(L => {
-            if (L.cap <= 0) return;
-            const b = wishBande(L.arr, n, L.t, nGr[L.k], L.cap), d = j0(L, best.s);
+            const b = lire(L, best.s);
+            L.ws = b.v.ws;
+            L.X = b.v.X;
+            L.d = b.d;
+            L.e = b.e;
+            L.debut = L.ws[Math.min(b.d, L.ws.length - 1)] ?? best.s;
+            res.lignes.set(`${L.r.session_id}|${L.r.group_index || 1}`, L.debut);
+            res.listes.set(`${L.r.session_id}|${L.r.group_index || 1}`, L.ws);
+        });
+        const places = part.filter(L => L.cap > 0);
+        // Semaines où la grille fixe le nombre de séances (hors période libre) et où il diffère
+        // (séances hors semaines disponibles comptées avec la semaine disponible suivante)
+        places.forEach(L => {
+            if (!L.e) return;
+            const b = wishBande(L.arr, n, L.t, nGr[L.k], L.cap), d = L.d;
             L.ws.forEach((x, j) => {
                 const [lo, hi] = b(j - d), [lo0, hi0] = b(j - d - 1);
                 if (lo !== hi || lo0 !== hi0) return;
-                const voulu = hi - hi0, place = L.pl[x] || 0;
+                const voulu = hi - hi0, place = L.X[j] - (j ? L.X[j - 1] : 0);
                 if (voulu !== place) res.cases.set(repDraftKey(L.r.session_id, L.r.group_index || 1, x), [voulu, place, L.t]);
             });
         });
@@ -25162,10 +25225,13 @@ function repWishEvaluate() {
         res.grille = wishGrille(w, rows.filter(r => ['FTP', 'ALT', 'MUT'].includes(r.formation)),
                                 (_repWishes[cid] || {}).semaines, skey, _repVoeuDebut.get(cid));
         if (res.grille && res.grille.ecart) {
-            const deb = wishDebutsTexte(res.grille.debuts);
             res.grille.cases.forEach(([voulu, place, t], key) => {
-                out.grille.set(key, `Grille de la répartition souhaitée (début ${deb}) : ${voulu} ${t} voulu${
-                    voulu > 1 ? 's' : ''} cette semaine, ${place} placé${place > 1 ? 's' : ''}`);
+                const [sid, g] = key.split('|');
+                const deb = res.grille.lignes.get(`${sid}|${g}`);
+                out.grille.set(key, `Grille de la répartition souhaitée (début ${wishDebutsTexte(res.grille.debuts)}${
+                    deb != null && !Object.values(res.grille.debuts).includes(deb) ? `, ce groupe à partir de S${deb}` : ''}) : ${voulu} ${t} voulu${
+                    voulu > 1 ? 's' : ''} cette semaine, ${place} placé${place > 1 ? 's' : ''}`
+                    + ' — une séance posée pendant des vacances, un stage ou l\'entreprise compte avec la semaine suivante');
             });
         }
         if (res.seqs.length || res.grille) out.per.set(cid, res);
@@ -25224,9 +25290,10 @@ function repOrdRefresh() {
         b.textContent = r.nBad ? `vœu ✗${r.nBad}` : eg ? `vœu ~${eg}` : 'vœu ✓';
         const w = r.wish;
         const choisi = _repVoeuDebut.has(parseInt(b.dataset.wishCid));
+        // la grille se lit à partir du début de la matière (au mieux, ou choisi : « pas avant »)
         const grilleTxt = !r.grille ? '' : eg
-            ? `\n\nGrille : ${eg} décalage${eg > 1 ? 's' : ''} d'une semaine (séance × semaine)${choisi ? '' : ' au mieux'}, début ${
-                wishDebutsTexte(r.grille.debuts)}${choisi ? ' (choisi)' : ''} — cases en orange`
+            ? `\n\nGrille : ${eg} décalage${eg > 1 ? 's' : ''} d'une semaine (séance × semaine), lue à partir du début ${
+                wishDebutsTexte(r.grille.debuts)}${choisi ? ' (choisi)' : ' (1re séance posée)'} — cases en orange`
             : `\n\nGrille suivie semaine par semaine (début ${wishDebutsTexte(r.grille.debuts)}${choisi ? ', choisi' : ''})`;
         b.title = `Répartition souhaitée${w.updated_by ? ' par ' + w.updated_by : ''}${
             w.updated_at ? ' le ' + _mcDate(w.updated_at) : ''} :\n${r.seqs.join('\n')}${
@@ -25295,14 +25362,21 @@ function repVoeuDebuts(cid) {
         Object.entries((w && w.rows) || {}).some(([k, a]) =>
             _REP_VOEU_COTE(_WISH_FACE[k.split(':')[0]]) === g && (a || []).some(v => +v > 0))
         || lignes.some(r => _REP_VOEU_COTE(r.formation) === g && w && w.rows && wishCleLigne(w.rows, r.formation, (r.type || '').toUpperCase())));
-    const auto = ((w && wishGrille(w, lignes, e.semaines, skey)) || {}).debuts || {};
+    // matière à séances mutualisées : un seul début (wishGrille), donc un seul choix, côté FTP
+    if (cotes.length > 1 && lignes.some(r => r.formation === 'MUT')) cotes.splice(cotes.indexOf('ALT'), 1);
+    const auto = ((w && wishGrille(w, lignes, e.semaines, skey, null)) || {}).debuts || {};
     const force = _repVoeuDebut.get(cid) || {};
     const debuts = {};
     cotes.forEach(g => {
         const v = force[g] != null ? force[g] : auto[g] != null ? auto[g] : _repVoeuSemainesCote(e, g)[0];
         if (v != null) debuts[g] = v;
     });
-    return { debuts, auto, cotes, skey };
+    // 1re semaine et semaines suivies de chaque ligne (chaque groupe), au mieux et jamais avant le début choisi
+    const gr = (w && wishGrille(w, lignes, e.semaines, skey, force)) || {};
+    const parLigne = gr.lignes || new Map(), listes = gr.listes || new Map();
+    const debutLigne = r => parLigne.get(`${r.session_id}|${r.group_index || 1}`) ?? debuts[_REP_VOEU_COTE(r.formation)];
+    const semainesLigne = r => listes.get(`${r.session_id}|${r.group_index || 1}`) || wishSemainesLigne(e.semaines, lignes.some(x => x.formation === 'MUT'), r);
+    return { debuts, auto, cotes, skey, debutLigne, semainesLigne };
 }
 const _WISH_FACE = { 0: 'FTP', 1: 'ALT', 2: 'MUT' };
 
@@ -25313,13 +25387,13 @@ function repVoeuCases() {
     if (!cid || !_repVoeuRepere || !_repartitionData) return out;
     const e = _repWishes[cid], w = e && e.wish;
     if (!w || !w.n_weeks || !e.semaines) return out;
-    const { debuts, skey } = repVoeuDebuts(cid);
+    const { skey, debutLigne, semainesLigne } = repVoeuDebuts(cid);
     _repVoeuLignes(cid).forEach(r => {
         const t = (r.type || '').toUpperCase();
         const k = wishCleLigne(w.rows, r.formation, t);
-        const s0 = debuts[_REP_VOEU_COTE(r.formation)];
+        const s0 = debutLigne(r);
         if (!k || s0 == null) return;
-        const ws = e.semaines[r.formation] || [];
+        const ws = semainesLigne(r);
         const j0 = ws.filter(x => skey(x) < skey(s0)).length;
         const arr = w.rows[k] || [], slot = r.slot_duration || 1.5;
         for (let c = 0; c < w.n_weeks; c++) {
@@ -25386,7 +25460,12 @@ function repVoeuRender() {
     const l0 = lignes[0];
     const code = l0 ? l0.course_code : (e.nom || '');
     document.getElementById('rep-voeu-titre').textContent = `Répartition souhaitée · ${code}${l0 && l0.course_name ? ' — ' + l0.course_name : ''} · ${e.semestre || ''}`;
-    const { debuts, auto, cotes, skey } = repVoeuDebuts(cid);
+    const { debuts, auto, cotes, skey, debutLigne, semainesLigne } = repVoeuDebuts(cid);
+    // semaine d'une colonne de la grille pour une ligne de la répartition (sa 1re semaine, ses semaines)
+    const semLigne = (r, c) => {
+        const s0 = debutLigne(r), ws = semainesLigne(r);
+        return s0 == null ? undefined : ws[ws.filter(x => skey(x) < skey(s0)).length + c];
+    };
     const force = _repVoeuDebut.get(cid) || {};
     const n = w.n_weeks;
     const badge = { CM: 'badge-cm', TD: 'badge-td', TP: 'badge-tp', PT: 'badge-pt', DS: 'badge-ds' };
@@ -25396,14 +25475,14 @@ function repVoeuRender() {
     if (e.contraintes) h += `<div class="rep-voeu-txt" title="Contraintes de la matière (texte libre)">${esc(e.contraintes)}</div>`;
     // 1re semaine de chaque côté : au mieux (d'après le placement), ou choisie
     if (cotes.length) {
-        h += '<div class="rep-voeu-debut"><span>1<sup>re</sup> semaine de la grille :</span>';
+        h += `<div class="rep-voeu-debut"><span title="1re colonne de la grille : la semaine de la 1re séance posée de la matière, ou celle choisie ici (une séance posée avant est en écart). La grille se lit à partir d'elle : la 6e colonne est la 6e semaine disponible, la même semaine pour toutes les lignes de la matière. Un groupe qui commence après les autres groupes du même type suit le même rythme, décalé d'autant.">Début de la grille :</span>`;
         cotes.forEach(g => {
             const opts = _repVoeuSemainesCote(e, g);
             const lib = cotes.length > 1 || g === 'ALT' ? g + ' ' : '';
             const a = auto[g] != null ? auto[g] : opts[0];
             h += `<label>${lib}<select class="${force[g] != null ? 'is-force' : ''}" onchange="repVoeuSetDebut(${cid}, '${g}', this.value)"
-                    title="Choix d'affichage : où lire la grille dans le calendrier (projection dans le tableau, écarts en orange). Rien n'est enregistré ; l'optimiseur garde son propre début.">
-                <option value="">S${a} (au mieux)</option>${
+                    title="Choix d'affichage : la 1re colonne de la grille est cette semaine-là (projection dans le tableau, écarts en orange). Rien n'est enregistré ; l'optimiseur garde son propre début.">
+                <option value="">S${a} (1re séance posée)</option>${
                 opts.map(x => `<option value="${x}"${force[g] === x ? ' selected' : ''}>S${x}</option>`).join('')}</select></label>`;
         });
         h += '</div>';
@@ -25445,14 +25524,17 @@ function repVoeuRender() {
                 if (x === undefined)
                     return v ? `<td class="rv-c rv-hors" title="${v} séance${v > 1 ? 's' : ''} voulue${v > 1 ? 's' : ''} au-delà des semaines disponibles de ${esc(f.label)} en ${esc(e.semestre || 'ce semestre')}, à partir de la 1re semaine retenue">${v}</td>`
                              : '<td class="rv-c rv-off"></td>';
-                const pl = suit.map(r => Math.round(((r.by_week || {})[x] || 0) / (r.slot_duration || 1.5)));
+                // chaque groupe à sa semaine pour cette colonne (sa 1re semaine, ses semaines disponibles)
+                const xs = suit.map(r => semLigne(r, c) ?? x);
+                const pl = suit.map((r, i) => Math.round(((r.by_week || {})[xs[i]] || 0) / (r.slot_duration || 1.5)));
                 const cls = !suit.length || (!v && !pl.some(q => q)) ? (v ? '' : ' rv-zero')
                     : pl.every(q => q === v) ? (v ? ' rv-ok' : ' rv-zero') : ' rv-ko';
                 const detail = suit.length > 1
-                    ? suit.map((r, i) => `${r.group_label || 'gr.' + (r.group_index || 1)} ${pl[i]}`).join(', ') : String(pl[0] ?? 0);
+                    ? suit.map((r, i) => `${r.group_label || 'gr.' + (r.group_index || 1)} ${pl[i]}${xs[i] !== x ? ` (S${xs[i]})` : ''}`).join(', ')
+                    : String(pl[0] ?? 0) + (suit.length && xs[0] !== x ? ` (S${xs[0]})` : '');
                 const tit = `S${x} · ${c + 1}${c ? 'e' : 're'} semaine de la grille : ${v} ${s.type} voulu${v > 1 ? 's' : ''}`
                     + (suit.length ? `, posé : ${detail}` : '') + (suit.length ? '\nCliquer pour aller à la case' : '');
-                const go = suit.length ? ` onclick="repVoeuAller(${suit[0].session_id}, ${x}, ${suit[0].group_index || 1})"` : '';
+                const go = suit.length ? ` onclick="repVoeuAller(${suit[0].session_id}, ${xs[0]}, ${suit[0].group_index || 1})"` : '';
                 return `<td class="rv-c${cls}" title="${esc(tit)}"${go}>${v || '·'}</td>`;
             }).join('');
             const titre = `Séances de ${_mcFmtDur(s.slot)}` + (grp ? ` · ${s.groups} groupes (même rythme pour chaque groupe)` : '')

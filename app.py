@@ -5738,8 +5738,9 @@ def _ical_preparer(db, cours, bornes, associations, libres):
         enseignant à qui le compter — seul lui le reçoit, les autres en sont « couverts »),
         ou None. Le DS ne compte qu'une fois : pour l'enseignant de la ligne DS si elle
         existe et qu'il est du cours, sinon pour le titulaire du module (référent) s'il en
-        est, sinon pour le premier enseignant du cours. Une ligne créée a pour enseignant le
-        titulaire du module (à défaut : celui qui reçoit le DS)."""
+        est, sinon pour un enseignant du cours qui a une sous-matière de la matière (sa
+        sous-matière reçoit le DS), sinon pour le premier enseignant du cours. Une ligne créée
+        a pour enseignant ce titulaire (à défaut : celui qui reçoit le DS)."""
         memo = c.get('memo') or ''
         if not re.match(r'\s*DS\b', memo, re.I):
             return None
@@ -5761,6 +5762,13 @@ def _ical_preparer(db, cours, bornes, associations, libres):
         if k is None:
             return None
         tit = titulaire_module(k['id'], ft) if len(tids_c) > 1 else None
+        if tit is not None and tit not in tids_c:
+            # référent absent du cours : le DS va à un enseignant du cours qui a une sous-matière
+            # de la matière (signalé le 2026-12-03 : « DS GE1 » surveillé par LAFONT et BOTTIN,
+            # compté à CARRE, référent de R1.04, au lieu de LAFONT, qui a R1.04b)
+            base = _mat_base_key(k['code'])
+            tit = next((t for t in tids_c if any(_mat_base_key((infos_cours.get(c) or {}).get('code', '')) == base
+                                                 for c in cours_de_ens.get(t, ()))), tit)
         if tit is not None:         # sous-matières (R1.01a / R1.01b) : celle du titulaire
             k = _ical_ds_matiere(texte, annees, pair_de(w), [tit], cours_info, cours_de_ens) or k
         # origine des heures de CE DS : la réserve d'aide à la réussite s'il est posé en aide à la
@@ -19728,7 +19736,12 @@ def _wish_semaines_listes(db):
     plage de son année d'études), moins les vacances et le stage côté FTP, moins
     l'entreprise côté ALT ; le mutualisé n'a que les semaines communes aux deux.
     Une colonne du vœu = une de ces semaines, dans l'ordre de l'année.
-    {code semestre: {'FTP': [semaines], 'ALT': [...], 'MUT': [...]}}"""
+    Matière à séances mutualisées : une colonne est la même semaine pour toutes ses lignes
+    (demande du 2026-12-03 : « pourquoi mettre les TP sous les dernières séances de TD alors
+    que le tableau indique après ») — ses lignes FTP et ALT suivent les semaines communes,
+    prolongées par les semaines propres de leur face avant la première et après la dernière
+    ('FTP_MUT', 'ALT_MUT').
+    {code semestre: {'FTP': [semaines], 'ALT': [...], 'MUT': [...], 'FTP_MUT': [...], 'ALT_MUT': [...]}}"""
     cfg = get_year_config()
     sc = {}
     for r in db.execute('SELECT week_number, week_type FROM special_calendar').fetchall():
@@ -19746,8 +19759,22 @@ def _wish_semaines_listes(db):
         ftp = sem - sc.get(f'vacation_ftp_y{yg}', set()) - sc.get(f'stage_ftp_y{yg}', set())
         alt = sem - sc.get(f'company_alt_y{yg}', set())
         cle = lambda w, a_debut=a_debut, a_max=a_max: school_week_key(w, a_debut, a_max)
-        out[code] = {'FTP': sorted(ftp, key=cle), 'ALT': sorted(alt, key=cle), 'MUT': sorted(ftp & alt, key=cle)}
+        mut = ftp & alt
+
+        def etendue(face, mut=mut, cle=cle):
+            if not mut:
+                return sorted(face, key=cle)
+            k0, k1 = cle(min(mut, key=cle)), cle(max(mut, key=cle))
+            return sorted(mut | {w for w in face if cle(w) < k0 or cle(w) > k1}, key=cle)
+        out[code] = {'FTP': sorted(ftp, key=cle), 'ALT': sorted(alt, key=cle), 'MUT': sorted(mut, key=cle),
+                     'FTP_MUT': etendue(ftp), 'ALT_MUT': etendue(alt)}
     return out
+
+def _wish_face_lue(face, mutualisee):
+    """Semaines que suit une ligne du vœu : celles de sa face ; dans une matière à séances
+    mutualisées, une ligne FTP ou ALT suit les semaines communes (prolongées), pour que ses
+    colonnes soient les mêmes semaines que celles des lignes mutualisées."""
+    return f'{face}_MUT' if mutualisee and face in ('FTP', 'ALT') else face
 
 def _wish_depassement(sem, face, typ, lim):
     """Message : séances d'une ligne au-delà des semaines disponibles de sa face."""
@@ -19892,16 +19919,21 @@ def save_course_wishes(course_id):
                             WHERE c.id = ?''', (course_id,)).fetchone()
         lim = _wish_semaines_dispo(db).get(sem['code']) if sem else None
         if lim:
+            # matière à séances mutualisées : ses lignes FTP / ALT suivent les semaines communes
+            mutualisee = db.execute('SELECT 1 FROM course_sessions WHERE course_id = ? AND formation_type = 2',
+                                    (course_id,)).fetchone() is not None
+
             def face_de(key):
                 ft = key.split(':')[0]
                 return _WISH_FORMATIONS.get(int(ft)) if ft.isdigit() else None
             for key, counts in rows.items():
                 face = face_de(key)
                 dernier = max(i + 1 for i, v in enumerate(counts) if v)
-                if face and dernier > lim[face]:
-                    return error_response(_wish_depassement(sem['code'], face, key.split(':')[1], lim[face]), 400)
+                n_face = lim.get(_wish_face_lue(face, mutualisee), lim.get(face)) if face else None
+                if face and dernier > n_face:
+                    return error_response(_wish_depassement(sem['code'], face, key.split(':')[1], n_face), 400)
             faces = {face_de(k) for k in valid_keys} - {None}
-            max_cols = max(1, max((lim[f] for f in faces), default=n_weeks))
+            max_cols = max(1, max((lim.get(_wish_face_lue(f, mutualisee), lim[f]) for f in faces), default=n_weeks))
             if n_weeks > max_cols:
                 n_weeks = max_cols
                 rows = {k: v[:n_weeks] for k, v in rows.items()}
@@ -19981,7 +20013,7 @@ def _voeux_depuis_repartition(db, course_ids=None):
         s_debut, s_fin = semester_default_weeks(sem, cfg)
         du_semestre = (get_valid_school_weeks(s_debut, s_fin, a_max) & get_valid_school_weeks(a_debut, a_fin, a_max)
                        if s_debut and s_fin else set())
-        perdues = {}               # (face, type, hors du semestre ?) -> [(semaine, séances)]
+        perdues = {}               # (face, type, hors du semestre ?) -> [(semaine, séances, semaine où elle compte)]
         # Séances placées de chaque face × type, au rythme du groupe de référence
         places = {}                # clé -> {semaine: séances}
         for s in sess:
@@ -20024,19 +20056,37 @@ def _voeux_depuis_repartition(db, course_ids=None):
             ws = [w for k, d in places.items() if k.split(':')[0] in fts for w in d]
             if ws:
                 res['debuts'][cote] = min(ws, key=cle)
+        # Avec des séances mutualisées, une seule origine : les lignes ALT se lisent dans le
+        # même enchaînement que les lignes mutualisées (contrôle de l'ordre, colonne par
+        # colonne) — partir de leur propre 1re semaine les décalait (« TP attendu avant » à tort)
+        mutualisee = any(s['formation_type'] == 2 for s in sess)
+        if mutualisee and len(res['debuts']) == 2:
+            d0 = min(res['debuts'].values(), key=cle)
+            res['debuts'] = {'FTP': d0, 'ALT': d0}
         for key, d in places.items():
             ft, tt = key.split(':')
             face = _WISH_FORMATIONS[int(ft)]
             debut = res['debuts']['ALT' if ft == '1' else 'FTP']
-            dispo = semaines.get(face) or []
+            # semaines que suit la ligne : celles de sa face (mutualisé : communes aux FTP et aux
+            # ALT) ; dans une matière à séances mutualisées, une colonne est la même semaine pour
+            # toutes les lignes : FTP et ALT suivent les semaines communes, prolongées
+            suivies = face
+            dispo = semaines.get(_wish_face_lue(face, mutualisee)) or semaines.get(face) or []
+            if not dispo:
+                continue
             rang = {w: i for i, w in enumerate(dispo)}
             j0 = sum(1 for w in dispo if cle(w) < cle(debut))
             row = []
             for w in sorted(d, key=cle):
-                if w not in rang:
-                    perdues.setdefault((face, tt, w not in du_semestre), []).append((w, d[w]))
-                    continue
-                c = rang[w] - j0
+                if w in rang:
+                    i = rang[w]
+                else:
+                    # séance posée hors des semaines disponibles (vacances, stage, entreprise,
+                    # hors du semestre) : comptée avec la semaine disponible suivante (la
+                    # dernière, au-delà) — comme la Répartition la lit (wishGrille)
+                    i = next((k for k, x in enumerate(dispo) if cle(x) > cle(w)), len(dispo) - 1)
+                    perdues.setdefault((suivies, tt, w not in du_semestre), []).append((w, d[w], dispo[i]))
+                c = max(0, i - j0)
                 row += [0] * (c + 1 - len(row))
                 v = row[c] + d[w]
                 if v > _WISH_MAX_PER_WEEK:
@@ -20045,12 +20095,13 @@ def _voeux_depuis_repartition(db, course_ids=None):
                 row[c] = v
             if any(row):
                 res['rows'][key] = row
-        # Séances que la grille ne peut pas porter : une note par ligne et par raison
+        # Séances posées hors des semaines disponibles : une note par ligne et par raison
         for (face, tt, hors), ws in perdues.items():
-            n = sum(v for _, v in ws)
-            res['notes'].append(f"{face} · {tt} {', '.join(f'S{w}' for w, _ in ws)} : "
+            n = sum(v for _, v, _ in ws)
+            res['notes'].append(f"{face} · {tt} {', '.join(f'S{w} (avec S{x})' for w, _, x in ws)} : "
                                 f"{'hors des semaines de ' + sem if hors else pourquoi[face]} — "
-                                f"{n} séance{'s' if n > 1 else ''} non reprise{'s' if n > 1 else ''} dans la grille")
+                                f"{n} séance{'s' if n > 1 else ''} comptée{'s' if n > 1 else ''} avec la semaine "
+                                "disponible suivante")
         n_weeks = max((len(r) for r in res['rows'].values()), default=0)
         res['n_weeks'] = min(n_weeks, _WISH_MAX_WEEKS)
         res['rows'] = {k: (r + [0] * n_weeks)[:res['n_weeks']] for k, r in res['rows'].items()}

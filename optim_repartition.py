@@ -525,6 +525,10 @@ def _organisation(pb):
         if not rows or not n:
             continue
         listes = sv.get(rows[0]['semester']) or {}
+        # matière à séances mutualisées : une colonne est la même semaine pour toutes ses lignes
+        # (FTP et ALT suivent les semaines communes, prolongées : app._wish_semaines_listes) et
+        # un seul début pour toutes
+        mutualisee = any(r['formation'] == 'MUT' for r in rows)
         suivies = []
         for r in rows:
             t = _type(r)
@@ -533,7 +537,8 @@ def _organisation(pb):
                 continue
             brut = w['rows'][k] or []
             arr = [max(0, int((brut[c] if c < len(brut) else 0) or 0)) for c in range(n)]
-            ws = [x for x in (listes.get(r['formation']) or []) if pb.k(r, x) is not None]
+            lue = f"{r['formation']}_MUT" if mutualisee and r['formation'] in ('FTP', 'ALT') else r['formation']
+            ws = [x for x in (listes.get(lue) or listes.get(r['formation']) or []) if pb.k(r, x) is not None]
             if sum(arr) > 0 and ws:
                 suivies.append((r, k, t, arr, ws))
         if not suivies:
@@ -547,8 +552,8 @@ def _organisation(pb):
 
         def longueur(arr):
             return max(c for c in range(n) if arr[c] > 0) + 1
-        for gnom in ('FTP', 'ALT'):
-            part = [x for x in suivies if (x[0]['formation'] == 'ALT') == (gnom == 'ALT')]
+        for gnom in (('FTP',) if mutualisee else ('FTP', 'ALT')):
+            part = suivies if mutualisee else [x for x in suivies if (x[0]['formation'] == 'ALT') == (gnom == 'ALT')]
             if not part:
                 continue
             r0 = part[0][0]

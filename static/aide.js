@@ -881,8 +881,15 @@ function _aideService() {
             <span class="wish-badge ord-bad">vœu ✗1</span>. Exemple : vœu « CM → TD → CM », deux CM placés d'affilée : le second est
             encadré tant qu'aucun TD (dans chaque groupe) n'est placé avant lui ou la même semaine ;</li>
             <li>la <b>grille</b>, semaine par semaine : une colonne du vœu est une semaine disponible de la face (sans vacances ni stage
-            pour les FTP, sans entreprise pour les ALT), à partir d'une semaine de début — une pour les FTP et le mutualisé, une pour
-            les ALT —, celle qui colle le mieux à la répartition. Chaque séance décalée d'une semaine compte 1 : le repère passe à
+            pour les FTP, sans entreprise pour les ALT, les deux pour le mutualisé). Dans une matière à séances mutualisées, une
+            colonne est <b>la même semaine pour toutes ses lignes</b> : les lignes FTP et ALT suivent les semaines communes, prolongées
+            par leurs semaines propres avant et après — des TP que la grille met après les derniers TD tombent après eux. La
+            <b>1re colonne</b> est la semaine de la <b>1re séance posée</b> de la matière (ou celle choisie dans le panneau de la
+            grille : une séance posée avant est en écart) ; la 6e colonne est la 6e semaine disponible à partir d'elle. Un groupe qui
+            commence après les autres groupes du même type (rotation des TP) suit le même rythme, décalé d'autant : il n'est pas en
+            écart. Une séance posée
+            pendant des vacances, un stage ou l'entreprise compte avec la semaine disponible suivante : ces trous ne sont pas des
+            écarts. Chaque séance décalée d'une semaine compte 1 : le repère passe à
             <span class="wish-badge ord-warn">vœu ~3</span> et les semaines où la grille veut un autre nombre de séances prennent un
             <b>cadre orange</b> (« 1 CM voulu cette semaine, 0 placé »). Le survol du repère donne la semaine de début retenue.</li>
         </ul>
@@ -1343,9 +1350,11 @@ function _aideService() {
         ${typeof adminPower === 'function' && adminPower('svc:contraintes-matiere') ? `<p>${_aUi('Reprendre la répartition')}, sous
         la grille d'une matière, la remplit d'après son <b>placement enregistré</b> dans la Répartition Calendaire : par face et par
         type, les séances semaine après semaine, à partir de la première semaine où elle a cours (une pour les FTP et le mutualisé,
-        une pour les ALT) ; un TD ou un TP à plusieurs groupes prend le rythme du groupe le plus avancé. Les séances posées sur une
-        semaine indisponible pour leur face ne peuvent pas entrer dans la grille : elles sont signalées sous la grille, avec les
-        groupes au placement différent. ${_aUi('Reprendre la répartition…')}, dans la barre, fait de même pour toutes les matières
+        une pour les ALT — la même quand la matière a des séances mutualisées, dont toutes les lignes suivent alors les mêmes
+        semaines) ; un TD ou un TP à plusieurs groupes prend le rythme
+        du groupe le plus avancé. Une séance posée sur une semaine indisponible pour sa face (vacances, stage, entreprise, hors du
+        semestre) compte avec la semaine disponible suivante, comme dans la Répartition : c'est signalé sous la grille, avec les
+        groupes au placement différent (le seul écart qui reste, une grille n'ayant qu'un rythme par type). ${_aUi('Reprendre la répartition…')}, dans la barre, fait de même pour toutes les matières
         affichées — seulement celles sans répartition souhaitée, ou toutes. Rien n'est enregistré : vérifiez, puis
         ${_aUi('Enregistrer')} ou ${_aUi('Enregistrer tout')}.</p>` : ''}
         <p>Le volet ${_aUi('Matières à placer avant')} liste les matières qui doivent être <b>terminées avant le début</b> de celle-ci.
