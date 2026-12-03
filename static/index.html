@@ -31,6 +31,21 @@
            ParcourSup → pleine largeur, sinon le tableau défile alors que l'écran
            a de la place de reste de chaque côté. */
         main:has(#page-promotions.active #promo-subtab-effectif.active) { max-width: none; }
+        /* Répartition Calendaire › annuelle (2026-12-03) : toute la largeur de la fenêtre,
+           et les filtres compactés pour tenir sur une seule ligne (ils ne passent à la
+           ligne que sur un écran étroit). La journalière garde la largeur ordinaire. */
+        main:has(#page-repartition.active #rep-subtab-annuelle.active) { max-width: none; }
+        #page-repartition > .toolbar { gap: 8px 24px; }
+        #rep-filters-annuelle { gap: 3px; flex: 1 1 auto; }
+        #rep-filters-annuelle label { font-size: .78rem; white-space: nowrap; }
+        #rep-filters-annuelle label.rf-cb { font-weight: 400; display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; }
+        #rep-filters-annuelle .rf-sep { margin-left: 6px; }
+        #rep-filters-annuelle select, #rep-filters-annuelle input[type="text"] { padding: 3px 4px; font-size: .8rem; }
+        #rep-filters-annuelle .sem-toggle { gap: 2px; }
+        #rep-filters-annuelle .sem-btn { padding: 3px 5px; font-size: .76rem; }
+        #rep-filters-annuelle .btn-sm { padding: 4px 7px; font-size: .76rem; white-space: nowrap; }
+        #filter-teacher-repartition, #filter-room-repartition { max-width: 125px; }
+        #filter-search-repartition { width: 100px; }
 
         .page { display: none; }
         .page.active { display: block; }
@@ -520,9 +535,12 @@
         .cal-comment:hover { border-color: #6366f1; color: #4f46e5; background: #eef2ff; }
         .cal-comment.has-comment { background: #ede9fe; color: #6d28d9; border: 1px solid #c4b5fd; font-weight: 700; }
         /* Ligne des commentaires (codes, texte vertical) au-dessus de la répartition */
-        .repartition-wrap thead tr.hrow-codes th { height: 120px; vertical-align: bottom; padding: 4px 0; background: #fff; }
-        .repartition-wrap thead tr.hrow-codes th.s-col { background: #fff; }
-        .rep-code { writing-mode: vertical-rl; text-orientation: mixed; display: inline-block; white-space: nowrap; font-size: .85rem; font-weight: 600; color: #000; line-height: 1.15; max-height: 112px; overflow: hidden; }
+        /* Ligne compacte (2026-12-03) : petit texte vertical, sur deux colonnes si besoin,
+           sans majuscules forcées ; le texte complet reste dans la bulle (title).
+           Hauteur à garder en phase avec CODES_H (renderRepartition). */
+        .repartition-wrap thead tr.hrow-codes th { height: 64px; vertical-align: bottom; padding: 2px 0; background: #fff; text-transform: none; }
+        .repartition-wrap thead tr.hrow-codes th.s-col { background: #fff; text-transform: uppercase; vertical-align: middle; }
+        .rep-code { writing-mode: vertical-rl; text-orientation: mixed; display: inline-block; white-space: normal; overflow-wrap: anywhere; font-size: .66rem; font-weight: 600; color: #000; line-height: 1.05; max-height: 58px; max-width: 100%; overflow: hidden; }
         /* Séparation fin semestre impair / début semestre pair */
         .cal-grid th.sem-sep, .cal-grid td.sem-sep { border-left: 4px double #374151; }
         th.sem-sep, td.sem-sep { border-left: 4px double #374151 !important; }
@@ -1889,50 +1907,51 @@
                 <button type="button" class="sem-btn" data-sem="S5" onclick="toggleSemester('S5',this)">S5</button>
                 <button type="button" class="sem-btn" data-sem="S6" onclick="toggleSemester('S6',this)">S6</button>
             </div>
-            <label style="margin-left:12px">Type :</label>
-            <div id="type-toggle" class="sem-toggle">
+            <!-- Semaines des semestres impairs / pairs (à côté des semestres : plus besoin du libellé « Semestre : ») -->
+            <label class="rf-cb" title="Afficher les semaines des semestres impairs"><input type="checkbox" id="cb-sem-odd" checked onchange="filterRepartition()"> Impair</label>
+            <label class="rf-cb" title="Afficher les semaines des semestres pairs"><input type="checkbox" id="cb-sem-even" checked onchange="filterRepartition()"> Pair</label>
+            <!-- Libellés Type / Formation / Matière retirés pour tenir sur une ligne :
+                 les boutons et la liste se lisent seuls (bulle au survol) -->
+            <div id="type-toggle" class="sem-toggle rf-sep" title="Types de séance affichés">
                 <button type="button" class="sem-btn active" data-type="CM" onclick="toggleCourseType('CM',this)">CM</button>
                 <button type="button" class="sem-btn active" data-type="TD" onclick="toggleCourseType('TD',this)">TD</button>
                 <button type="button" class="sem-btn active" data-type="TP" onclick="toggleCourseType('TP',this)">TP</button>
                 <button type="button" class="sem-btn active" data-type="PT" onclick="toggleCourseType('PT',this)">PT</button>
             </div>
-            <label style="margin-left:12px">Formation :</label>
-            <select id="filter-formation-repartition" onchange="filterRepartition()">
+            <select id="filter-formation-repartition" class="rf-sep" title="Formation" onchange="filterRepartition()">
                 <option value="">FTP + ALT</option>
                 <option value="ftp">FTP</option>
                 <option value="alt">ALT</option>
             </select>
-            <label style="margin-left:12px">Enseignant :</label>
+            <label class="rf-sep">Enseignant :</label>
             <select id="filter-teacher-repartition" onchange="filterRepartition()">
                 <option value="">Tous</option>
             </select>
-            <label style="margin-left:12px">Salle :</label>
+            <label class="rf-sep">Salle :</label>
             <select id="filter-room-repartition" onchange="filterRepartition()">
                 <option value="">Toutes</option>
             </select>
-            <label style="margin-left:12px">Matière :</label>
-            <input type="text" id="filter-search-repartition" placeholder="Rechercher…"
-                   oninput="filterRepartition()" style="margin-left:4px;padding:6px 10px;border:1px solid #d1d5db;border-radius:6px;width:150px">
-            <label style="margin-left:12px">Semestre :</label>
-            <label style="font-weight:400;margin-left:4px"><input type="checkbox" id="cb-sem-odd" checked onchange="filterRepartition()"> Impair</label>
-            <label style="font-weight:400;margin-left:6px"><input type="checkbox" id="cb-sem-even" checked onchange="filterRepartition()"> Pair</label>
-            <label class="rates-toggle" style="font-weight:400;margin-left:12px"><input type="checkbox" id="cb-show-rates" checked onchange="filterRepartition()"> Taux horaires</label>
-            <button class="btn btn-primary btn-sm rep-tool-restricted" style="margin-left:16px" onclick="runRepartitionChecks()">
+            <input type="text" id="filter-search-repartition" class="rf-sep" placeholder="Matière…"
+                   title="Rechercher une matière (code ou nom)" oninput="filterRepartition()">
+            <label class="rates-toggle rf-cb rf-sep"><input type="checkbox" id="cb-show-rates" checked onchange="filterRepartition()"> Taux horaires</label>
+            <button class="btn btn-primary btn-sm rep-tool-restricted rf-sep" onclick="runRepartitionChecks()">
                 Contrôle
             </button>
-            <button class="btn btn-secondary btn-sm rep-tool-restricted" style="margin-left:8px" onclick="openRepOptim()" id="rep-optim-btn"
+            <button class="btn btn-secondary btn-sm rep-tool-restricted" onclick="openRepOptim()" id="rep-optim-btn"
                     title="Propose une répartition des heures semaine par semaine pour les semestres affichés, qui respecte les contraintes matière (ordonnancements, répartition souhaitée), le calendrier et les charges — posée dans le brouillon, rien n'est enregistré. L'emploi du temps (jours et heures) s'optimise dans Service › Planning.">
-                Optimiser la répartition…
+                Optimiser…
             </button>
-            <button class="btn btn-secondary btn-sm rep-tool-restricted" style="margin-left:8px" onclick="openRepEdt()"
+            <button class="btn btn-secondary btn-sm rep-tool-restricted" onclick="openRepEdt()"
                     title="Remplace les heures de matières choisies par celles des cours posés dans l'EDT (Service › Planning : emploi du temps importé d'Hyperplanning) — posé dans le brouillon, rien n'est enregistré. Aussi au clic droit sur la ligne bleue d'une matière.">
                 Reprendre l'EDT…
             </button>
-            <button class="btn btn-secondary btn-sm export-btn" style="margin-left:8px" onclick="exportRepartitionExcel(this)">
-                Export Excel
+            <button class="btn btn-secondary btn-sm export-btn rf-sep" onclick="exportRepartitionExcel(this)"
+                    title="Exporter la répartition affichée dans un fichier Excel (.xlsx)">
+                Export
             </button>
-            <button class="btn btn-secondary btn-sm rep-tool-restricted" style="margin-left:4px" onclick="document.getElementById('import-excel-input').click()">
-                Import Excel
+            <button class="btn btn-secondary btn-sm rep-tool-restricted" onclick="document.getElementById('import-excel-input').click()"
+                    title="Importer une répartition depuis un fichier Excel (.xlsx)">
+                Import
             </button>
             <input type="file" id="import-excel-input" accept=".xlsx" style="display:none" onchange="importRepartitionExcel(this)">
         </div>
@@ -24045,7 +24064,7 @@ function renderRepartition({ weeks, rows, special_weeks, specialBySem }) {
         return out.join(' / ');
     };
     const anyCode = weeks.some(w => codeForWeek(w));
-    const CODES_H = 124;
+    const CODES_H = 66;   // hauteur réelle de la ligne .hrow-codes (CSS : 64px + bordures), mesurée
     let codesHeaderRow = '';
     if (anyCode) {
         codesHeaderRow = `<tr class="hrow-codes">
