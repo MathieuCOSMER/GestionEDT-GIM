@@ -19761,8 +19761,8 @@ def get_course_wishes():
     """Séances de chaque matière (face × type, nb de séances, durée, groupes), vœux
     de répartition enregistrés et semaines disponibles de son semestre par face
     (nombre, et liste dans l'ordre de l'année : une colonne du vœu = une semaine).
-    {course_id: {sessions: [...], wish: {...} | null, semestre, limites: {FTP, ALT, MUT} | null,
-                 semaines: {FTP: [...], ALT: [...], MUT: [...]} | null}}"""
+    {course_id: {sessions: [...], wish: {...} | null, semestre, contraintes (texte libre),
+                 limites: {FTP, ALT, MUT} | null, semaines: {FTP: [...], ALT: [...], MUT: [...]} | null}}"""
     try:
         db = get_db()
         sg_map, mut_set, tpsep_set = _load_semester_groups(db)
@@ -19772,6 +19772,7 @@ def get_course_wishes():
         out = {}
         for r in db.execute('''
                 SELECT c.id AS course_id, c.tp_type, c.name AS course_name, s.code AS semester_code,
+                       c.constraints,
                        cs.formation_type, cs.teaching_type, cs.nb_sessions, COALESCE(c.demutualisee, 0) AS demut,
                        cs.total_hours, cs.slot_duration, t.name AS teacher_name,
                        (SELECT SUM(wh.hours) FROM weekly_hours wh WHERE wh.course_session_id = cs.id
@@ -19786,6 +19787,8 @@ def get_course_wishes():
                 continue
             entry = out.setdefault(r['course_id'], {'sessions': [], 'wish': None, 'nom': r['course_name'] or '',
                                                     'semestre': r['semester_code'],
+                                                    # texte libre de Contraintes MatiÃ¨re (dÃ©jÃ  dans /api/courses)
+                                                    'contraintes': (r['constraints'] or '').strip(),
                                                     'limites': dispo.get(r['semester_code']),
                                                     'semaines': listes.get(r['semester_code'])})
             slot = r['slot_duration'] or 1.5

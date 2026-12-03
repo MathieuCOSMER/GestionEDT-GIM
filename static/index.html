@@ -694,6 +694,56 @@
         .rep-ds-sem select { padding: 2px 4px; border: 1px solid #d1d5db; border-radius: 5px; }
         @keyframes repCellFlash { from { box-shadow: inset 0 0 0 3px #4f46e5; } to { box-shadow: inset 0 0 0 3px transparent; } }
         .repartition-wrap td.cell-flash { animation: repCellFlash 1.2s ease-out; }
+        /* Répartition souhaitée affichée (panneau) : séances voulues projetées dans le tableau,
+           à partir de la 1re semaine retenue — fond indigo (à poser), vert (posé comme voulu) */
+        .repartition-wrap tr.row-data td.cell-voeu, .repartition-wrap tr.row-data td.cell-voeu-ok { position: relative; }
+        .repartition-wrap tr.row-data td.cell-voeu { background: #c7d2fe; }
+        .repartition-wrap tr.row-data td.cell-voeu-ok { background: #dcfce7; }
+        .repartition-wrap td[data-voeu]::before { content: attr(data-voeu); position: absolute; top: 0; left: 1px;
+            font-size: .5rem; font-weight: 700; line-height: 1; color: #4338ca; pointer-events: none; }
+        .repartition-wrap td.cell-voeu-ok[data-voeu]::before { color: #15803d; }
+        .repartition-wrap tr.row-mat.rep-voeu-actif td { box-shadow: inset 0 -2px 0 #6366f1; }
+        .rep-voeu-panel { position: fixed; right: 16px; bottom: 72px; z-index: 90; display: flex; flex-direction: column;
+            width: max-content; max-width: min(820px, calc(100vw - 32px)); max-height: 60vh; background: #fff; border: 1px solid #c7d2fe;
+            border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.18); font-size: .8rem; }
+        .rep-voeu-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; background: #eef2ff;
+            border-bottom: 1px solid #c7d2fe; border-radius: 10px 10px 0 0; cursor: move; user-select: none; touch-action: none; }
+        .rep-voeu-head strong { color: #3730a3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .rep-voeu-x { margin-left: auto; border: none; background: none; font-size: 1.2rem; line-height: 1; cursor: pointer; color: #4b5563; padding: 0 4px; }
+        .rep-voeu-x:hover { color: #111; }
+        .rep-voeu-body { padding: 8px 12px 10px; overflow: auto; }
+        .rep-voeu-meta { color: #6b7280; margin-bottom: 6px; max-width: 540px; }
+        .rep-voeu-txt { max-width: 540px; margin: 0 0 8px; padding: 6px 8px; background: #f9fafb; border-left: 3px solid #a5b4fc; border-radius: 4px;
+            white-space: pre-wrap; max-height: 7em; overflow: auto; color: #374151; }
+        .rep-voeu-debut { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px; }
+        .rep-voeu-debut select { padding: 2px 4px; border: 1px solid #d1d5db; border-radius: 5px; font-size: .8rem; }
+        .rep-voeu-debut .is-force { border-color: #6366f1; background: #eef2ff; font-weight: 600; }
+        .rep-voeu-debut .btn, .rep-voeu-outils .btn { padding: 2px 8px; font-size: .75rem; }
+        .rep-voeu-outils { max-width: 560px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; color: #6b7280; }
+        .rep-voeu-panel table.rv-table { width: auto; border-collapse: collapse; font-size: .75rem; user-select: none;
+            border-radius: 0; overflow: visible; box-shadow: none; }
+        .rep-voeu-panel .rv-table th, .rep-voeu-panel .rv-table td { border: 1px solid #e5e7eb; padding: 2px 5px; text-align: center;
+            vertical-align: middle; white-space: nowrap; font-size: .75rem; text-transform: none; }
+        .rv-table th { background: #f9fafb; color: #4b5563; font-weight: 600; }
+        .rv-table th.rv-seq { text-align: left; }
+        .rv-table td.rv-type { text-align: left; }
+        .rv-table .rv-dur, .rv-table .rv-grp { font-size: .68rem; color: #6b7280; margin-left: 3px; }
+        .rv-table td.rv-form { font-size: .62rem; font-weight: 700; letter-spacing: .04em; }
+        .rv-table td.rv-form-ftp { background: #e0f2fe; color: #0369a1; }
+        .rv-table td.rv-form-alt { background: #fff7ed; color: #9a3412; }
+        .rv-table td.rv-form-mut { background: #f3e8ff; color: #6b21a8; }
+        .rv-table tr.rv-sem td { background: #f8fafc; color: #64748b; font-size: .66rem; padding: 1px 3px; }
+        .rv-table tr.rv-sem td.rv-sem-lbl { text-align: right; }
+        .rv-table td.rv-c { min-width: 20px; font-weight: 700; color: #111; cursor: pointer; }
+        .rv-table td.rv-c:hover { outline: 2px solid #6366f1; outline-offset: -2px; }
+        .rv-table td.rv-c.rv-zero { color: #c4c4c4; font-weight: 400; }
+        .rv-table td.rv-c.rv-ko { background: #c7d2fe; color: #3730a3; }
+        .rv-table td.rv-c.rv-ok { background: #dcfce7; color: #166534; }
+        .rv-table td.rv-c.rv-hors { background: #fee2e2; color: #b91c1c; cursor: help; }
+        .rv-table td.rv-c.rv-off { background: repeating-linear-gradient(135deg, #f3f4f6 0 4px, #e5e7eb 4px 8px); cursor: default; }
+        .rv-table td.rv-c.rv-off:hover { outline: none; }
+        .rv-table td.rv-bad { color: #dc2626; font-weight: 700; }
+        .rv-leg { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-right: 3px; border: 1px solid #94a3b8; }
         .rep-draft-bar { margin-left: auto; display: flex; align-items: center; gap: 6px; }
         .rep-draft-status { font-size: .8rem; font-weight: 600; padding: 3px 10px; border-radius: 999px; white-space: nowrap; color: #047857; background: #ecfdf5; }
         .rep-draft-bar.is-dirty .rep-draft-status { color: #92400e; background: #fef3c7; }
@@ -1906,6 +1956,15 @@
         <div class="repartition-layout">
             <div id="repartition-table"><div class="spinner">Chargement…</div></div>
             <div id="checks-panel"></div>
+        </div>
+        <!-- Répartition souhaitée d'une matière (grille saisie par l'enseignant dans Contraintes Matière) :
+             panneau flottant, non bloquant, à côté du tableau pendant qu'on place les séances -->
+        <div id="rep-voeu-panel" class="rep-voeu-panel" role="dialog" aria-labelledby="rep-voeu-titre" style="display:none">
+            <div class="rep-voeu-head" id="rep-voeu-head" title="Glisser pour déplacer">
+                <strong id="rep-voeu-titre"></strong>
+                <button type="button" class="rep-voeu-x" onclick="repVoeuFermer()" title="Fermer" aria-label="Fermer">×</button>
+            </div>
+            <div class="rep-voeu-body" id="rep-voeu-body"></div>
         </div>
     </div>
     <div id="rep-pane-jour" style="display:none">
@@ -20654,6 +20713,18 @@ async function loadRepartition() {
         if (seq !== _repLoadSeq) return;   // une autre sélection est déjà en cours de chargement
         _repOrders = orders || [];
         _repWishes = wishes || {};
+        // Autre année : la matière du panneau « répartition souhaitée » et les 1res semaines
+        // choisies ne valent plus (course_id propres à chaque base)
+        const anVoeu = _serviceYear || state.defaultYear || '';
+        if (anVoeu !== _repVoeuAnnee) {
+            if (_repVoeuAnnee !== null) {
+                _repVoeuDebut.clear();
+                _repVoeuCid = null;
+                const p = document.getElementById('rep-voeu-panel');
+                if (p) p.style.display = 'none';
+            }
+            _repVoeuAnnee = anVoeu;
+        }
         _repJF = jfParSemaine(fermes && fermes.jours);
         // Brouillon : les cases modifiées reprennent leur valeur de travail
         const allRows = promoSet.flatMap(s => datas[s].rows);
@@ -24136,7 +24207,7 @@ function repRowMenu(tr) {
         items.push({ label: 'Retirer la ligne', note: vide ? '' : 'videz-la et enregistrez d\'abord',
                      disabled: !vide, action: () => repLigneRetirer(row) });
     }
-    items.push(..._repMenuLignes(row.course_id, row.semester, row.course_code), ..._repMenuEdt(row.course_id));
+    items.push(..._repMenuVoeu(row.course_id), ..._repMenuLignes(row.course_id, row.semester, row.course_code), ..._repMenuEdt(row.course_id));
     return { title: repRowName(row), items };
 }
 
@@ -24148,7 +24219,7 @@ function repFormMenu(tr) {
                      what: `${code} ${form}` }];
     if (rows.some(t => t.dataset.formation !== form))
         items.push({ label: 'Vider la matière', cells: repCellsOf(rows), what: code });
-    items.push(..._repMenuLignes(parseInt(mat.dataset.cid), mat.dataset.sem, code), ..._repMenuEdt(parseInt(mat.dataset.cid)));
+    items.push(..._repMenuVoeu(parseInt(mat.dataset.cid)), ..._repMenuLignes(parseInt(mat.dataset.cid), mat.dataset.sem, code), ..._repMenuEdt(parseInt(mat.dataset.cid)));
     return { title: `${code} · ${form}`, items };
 }
 
@@ -24160,8 +24231,16 @@ function repMatMenu(trMat) {
     if (forms.length > 1)
         forms.forEach(f => items.push({ label: `Vider seulement ${f}`,
             cells: repCellsOf(rows.filter(t => t.dataset.formation === f)), what: `${code} ${f}` }));
-    items.push(..._repMenuLignes(parseInt(trMat.dataset.cid), trMat.dataset.sem, code), ..._repMenuEdt(parseInt(trMat.dataset.cid)));
+    items.push(..._repMenuVoeu(parseInt(trMat.dataset.cid)), ..._repMenuLignes(parseInt(trMat.dataset.cid), trMat.dataset.sem, code), ..._repMenuEdt(parseInt(trMat.dataset.cid)));
     return { title: code, items };
+}
+
+// Choix du menu : afficher la grille de la répartition souhaitée (si l'enseignant l'a renseignée)
+function _repMenuVoeu(cid) {
+    const w = (_repWishes[cid] || {}).wish;
+    if (!cid || !w || !w.n_weeks) return [];
+    return [{ label: 'Afficher la répartition souhaitée', note: w.updated_by ? 'par ' + w.updated_by : '',
+              action: () => repVoeuOuvrir(cid) }];
 }
 
 // Un filtre masque-t-il des lignes d'une matière (le vidage ne les touche pas) ?
@@ -24438,7 +24517,8 @@ function wishBande(arr, n, t, nGr, cap) {
 
 // Grille d'une matière : { ecart, debuts: {FTP, ALT}, cases: Map(case → [voulu, placé, type]) } | null
 // (cases : semaines où la grille veut un autre nombre de séances, pour le début retenu)
-function wishGrille(w, rows, semaines, skey) {
+// force : {FTP, ALT} = 1re semaine choisie par l'admin dans le panneau du vœu (sinon : au mieux)
+function wishGrille(w, rows, semaines, skey, force) {
     if (!w || !w.n_weeks || !semaines) return null;
     const n = w.n_weeks;
     const suivies = [];
@@ -24473,6 +24553,7 @@ function wishGrille(w, rows, semaines, skey) {
         const tous = [...new Set(part.flatMap(L => L.ws))].sort((a, b) => skey(a) - skey(b));
         let debuts = tous.filter(s => part.every(L => L.ws.filter(x => skey(x) >= skey(s)).length >= longueur(L.arr)));
         if (!debuts.length) debuts = tous.slice(0, 1);
+        if (force && force[g] != null) debuts = [force[g]];
         let best = null;
         debuts.forEach(s => {
             const e = part.reduce((a, L) => a + ecartLigne(L, s), 0);
@@ -24594,7 +24675,7 @@ function repWishEvaluate() {
         });
         // Grille semaine par semaine
         res.grille = wishGrille(w, rows.filter(r => ['FTP', 'ALT', 'MUT'].includes(r.formation)),
-                                (_repWishes[cid] || {}).semaines, skey);
+                                (_repWishes[cid] || {}).semaines, skey, _repVoeuDebut.get(cid));
         if (res.grille && res.grille.ecart) {
             const deb = wishDebutsTexte(res.grille.debuts);
             res.grille.cases.forEach(([voulu, place, t], key) => {
@@ -24610,22 +24691,25 @@ function repWishEvaluate() {
 function repOrdRefresh() {
     const { list, bad } = repOrdEvaluate();
     const wish = repWishEvaluate();
+    const voeu = repVoeuCases();      // séances voulues projetées (matière du panneau)
     // Cases : on retire les anciennes marques, puis on pose les nouvelles
-    // (triangle = ordre entre matières, cadre rouge = répartition souhaitée)
+    // (triangle = ordre entre matières, cadre rouge = répartition souhaitée,
+    // fond indigo / vert = séance voulue par la grille affichée dans le panneau)
     const cellTd = key => {
         const [sid, group, week] = key.split('|');
         return document.querySelector(
             `#repartition-table td[data-sid="${sid}"][data-week="${week}"][data-group="${group}"]`);
     };
     _repOrdMarked.forEach(key => {
-        if (bad.has(key) || wish.bad.has(key) || wish.grille.has(key)) return;
+        if (bad.has(key) || wish.bad.has(key) || wish.grille.has(key) || voeu.has(key)) return;
         const td = cellTd(key);
         if (!td) return;
-        td.classList.remove('cell-order-bad', 'cell-wish-bad', 'cell-wish-grille');
+        td.classList.remove('cell-order-bad', 'cell-wish-bad', 'cell-wish-grille', 'cell-voeu', 'cell-voeu-ok');
+        delete td.dataset.voeu;
         const [sid, group, week] = key.split('|').map(Number);
         repRefreshCell(sid, week, group, td);   // rend son titre à la case
     });
-    const keys = new Set([...bad.keys(), ...wish.bad.keys(), ...wish.grille.keys()]);
+    const keys = new Set([...bad.keys(), ...wish.bad.keys(), ...wish.grille.keys(), ...voeu.keys()]);
     keys.forEach(key => {
         const td = cellTd(key);
         if (!td) return;
@@ -24634,11 +24718,16 @@ function repOrdRefresh() {
         td.classList.toggle('cell-order-bad', bad.has(key));
         td.classList.toggle('cell-wish-bad', wish.bad.has(key));
         td.classList.toggle('cell-wish-grille', wish.grille.has(key) && !wish.bad.has(key));
-        td.title = [td.title, bad.get(key), wish.bad.get(key), wish.grille.get(key)].filter(Boolean).join('\n');
+        const v = voeu.get(key);
+        td.classList.toggle('cell-voeu', !!v && !v.ok);
+        td.classList.toggle('cell-voeu-ok', !!v && v.ok);
+        if (v) td.dataset.voeu = v.n; else delete td.dataset.voeu;
+        td.title = [td.title, bad.get(key), wish.bad.get(key), wish.grille.get(key), v && v.texte].filter(Boolean).join('\n');
     });
     _repOrdMarked = keys;
-    // Un clic sur un repère ouvre la matière dans Contraintes Matière, où se posent
-    // ordonnancements et répartition souhaitée (si l'onglet est accessible)
+    // Un clic sur un repère 🔗 ouvre la matière dans Contraintes Matière, où se posent
+    // les ordonnancements (si l'onglet est accessible) ; sur un repère « vœu », la grille
+    // de l'enseignant s'affiche dans un panneau, à côté du tableau
     const lien = !tabHidden('svc:contraintes-matiere');
     const lienTxt = lien ? '\n\nCliquer pour modifier dans Service › Contraintes Matière' : '';
     // Repères « vœu » des lignes bleues : rappel de l'enchaînement voulu
@@ -24646,17 +24735,20 @@ function repOrdRefresh() {
         const r = wish.per.get(parseInt(b.dataset.wishCid));
         if (!r) { b.className = 'wish-badge'; b.textContent = ''; b.removeAttribute('title'); return; }
         const eg = r.grille ? r.grille.ecart : 0;
-        b.className = 'wish-badge ' + (r.nBad ? 'ord-bad' : eg ? 'ord-warn' : 'ord-ok') + (lien ? ' ord-lien' : '');
+        b.className = 'wish-badge ' + (r.nBad ? 'ord-bad' : eg ? 'ord-warn' : 'ord-ok') + ' ord-lien';
         b.textContent = r.nBad ? `vœu ✗${r.nBad}` : eg ? `vœu ~${eg}` : 'vœu ✓';
         const w = r.wish;
+        const choisi = _repVoeuDebut.has(parseInt(b.dataset.wishCid));
         const grilleTxt = !r.grille ? '' : eg
-            ? `\n\nGrille : ${eg} décalage${eg > 1 ? 's' : ''} d'une semaine (séance × semaine) au mieux, début ${
-                wishDebutsTexte(r.grille.debuts)} — cases en orange`
-            : `\n\nGrille suivie semaine par semaine (début ${wishDebutsTexte(r.grille.debuts)})`;
+            ? `\n\nGrille : ${eg} décalage${eg > 1 ? 's' : ''} d'une semaine (séance × semaine)${choisi ? '' : ' au mieux'}, début ${
+                wishDebutsTexte(r.grille.debuts)}${choisi ? ' (choisi)' : ''} — cases en orange`
+            : `\n\nGrille suivie semaine par semaine (début ${wishDebutsTexte(r.grille.debuts)}${choisi ? ', choisi' : ''})`;
         b.title = `Répartition souhaitée${w.updated_by ? ' par ' + w.updated_by : ''}${
             w.updated_at ? ' le ' + _mcDate(w.updated_at) : ''} :\n${r.seqs.join('\n')}${
-            r.msgs.length ? '\n\nÉcarts à l\'ordre :\n' + r.msgs.join('\n') : ''}${grilleTxt}${lienTxt}`;
+            r.msgs.length ? '\n\nÉcarts à l\'ordre :\n' + r.msgs.join('\n') : ''}${grilleTxt}`
+            + '\n\nCliquer pour afficher la grille de l\'enseignant à côté du tableau';
     });
+    repVoeuRender();
     // Repères des lignes bleues : chaque contrainte compte pour ses deux matières
     const per = new Map();
     list.forEach(e => [e.o.pred_id, e.o.succ_id].forEach(cid => {
@@ -24674,11 +24766,251 @@ function repOrdRefresh() {
     });
 }
 
-// Clic sur un repère 🔗 / vœu d'une ligne bleue
+// Clic sur un repère 🔗 (→ Contraintes Matière) / vœu (→ panneau de la grille) d'une ligne bleue
 function repOrdBadgeClick(ev, b, volet) {
     if (!b.classList.contains('ord-lien') || !b.textContent) return;
     ev.stopPropagation();
+    if (volet === 'voeu') { repVoeuOuvrir(parseInt(b.dataset.wishCid)); return; }
     mcOuvrirMatiere(parseInt(b.dataset.ordCid || b.dataset.wishCid), volet);
+}
+
+// ===== Répartition souhaitée affichée à côté du tableau (panneau flottant) =====
+// La grille saisie par l'enseignant dans Contraintes Matière (colonnes = semaines
+// disponibles de la face, sans numéro), lue ici avec les semaines de l'année : à partir
+// d'une 1re semaine — celle qui colle au mieux au placement (wishGrille), ou celle que
+// choisit l'admin (choix d'affichage, rien n'est enregistré). Ses séances voulues sont
+// projetées dans le tableau (fond indigo : à poser, vert : posé comme voulu) ; la
+// 1re semaine choisie sert aussi aux écarts en orange de la matière. Panneau non
+// bloquant : on continue de cliquer dans le tableau, il suit la copie de travail.
+let _repVoeuCid = null;              // matière affichée dans le panneau
+let _repVoeuRepere = true;           // projeter ses séances voulues dans le tableau
+const _repVoeuDebut = new Map();     // course_id → {FTP?, ALT?} : 1re semaine choisie
+let _repVoeuAnnee = null;            // année des choix ci-dessus (course_id propres à l'année)
+const _REP_VOEU_COTE = f => (f === 'ALT' ? 'ALT' : 'FTP');   // le mutualisé suit le côté FTP
+
+function _repSkey() {
+    const anchor = (state.config && state.config.academic_start_week) || 36, mw = maxWeek();
+    return w => (w >= anchor ? w - anchor : w - anchor + mw);
+}
+// Lignes de la répartition (copie de travail) d'une matière, toutes faces
+function _repVoeuLignes(cid) {
+    const d = _repartitionData;
+    return ((d && (d.allRows || d.rows)) || []).filter(r => r.course_id === cid && ['FTP', 'ALT', 'MUT'].includes(r.formation));
+}
+// Semaines où peut commencer la grille d'un côté (FTP : FTP + mutualisé ; ALT)
+function _repVoeuSemainesCote(e, g) {
+    const s = (e && e.semaines) || {};
+    return g === 'ALT' ? (s.ALT || []) : ((s.FTP || []).length ? s.FTP : (s.MUT || []));
+}
+// 1re semaine de chaque côté : { debuts, auto (au mieux), cotes, skey }
+function repVoeuDebuts(cid) {
+    const e = _repWishes[cid] || {}, w = e.wish, skey = _repSkey();
+    const lignes = _repVoeuLignes(cid);
+    const cotes = ['FTP', 'ALT'].filter(g =>
+        Object.entries((w && w.rows) || {}).some(([k, a]) =>
+            _REP_VOEU_COTE(_WISH_FACE[k.split(':')[0]]) === g && (a || []).some(v => +v > 0))
+        || lignes.some(r => _REP_VOEU_COTE(r.formation) === g && w && w.rows && wishCleLigne(w.rows, r.formation, (r.type || '').toUpperCase())));
+    const auto = ((w && wishGrille(w, lignes, e.semaines, skey)) || {}).debuts || {};
+    const force = _repVoeuDebut.get(cid) || {};
+    const debuts = {};
+    cotes.forEach(g => {
+        const v = force[g] != null ? force[g] : auto[g] != null ? auto[g] : _repVoeuSemainesCote(e, g)[0];
+        if (v != null) debuts[g] = v;
+    });
+    return { debuts, auto, cotes, skey };
+}
+const _WISH_FACE = { 0: 'FTP', 1: 'ALT', 2: 'MUT' };
+
+// Séance voulue par la grille du panneau, case par case : Map(case → {n, ok, texte})
+function repVoeuCases() {
+    const out = new Map();
+    const cid = _repVoeuCid;
+    if (!cid || !_repVoeuRepere || !_repartitionData) return out;
+    const e = _repWishes[cid], w = e && e.wish;
+    if (!w || !w.n_weeks || !e.semaines) return out;
+    const { debuts, skey } = repVoeuDebuts(cid);
+    _repVoeuLignes(cid).forEach(r => {
+        const t = (r.type || '').toUpperCase();
+        const k = wishCleLigne(w.rows, r.formation, t);
+        const s0 = debuts[_REP_VOEU_COTE(r.formation)];
+        if (!k || s0 == null) return;
+        const ws = e.semaines[r.formation] || [];
+        const j0 = ws.filter(x => skey(x) < skey(s0)).length;
+        const arr = w.rows[k] || [], slot = r.slot_duration || 1.5;
+        for (let c = 0; c < w.n_weeks; c++) {
+            const v = Math.max(0, parseInt(arr[c]) || 0), x = ws[j0 + c];
+            if (!v || x === undefined) continue;
+            const place = Math.round(((r.by_week || {})[x] || 0) / slot);
+            out.set(repDraftKey(r.session_id, r.group_index || 1, x), { n: v, ok: place === v,
+                texte: `Répartition souhaitée${w.updated_by ? ' (' + w.updated_by + ')' : ''} : ${v} ${t} voulu${v > 1 ? 's' : ''}`
+                    + ` cette semaine (${c + 1}${c ? 'e' : 're'} semaine de la grille), ${place} posé${place > 1 ? 's' : ''}` });
+        }
+    });
+    return out;
+}
+
+function repVoeuOuvrir(cid) {
+    const e = _repWishes[cid];
+    if (!e || !e.wish || !e.wish.n_weeks) { toast('Pas de répartition souhaitée pour cette matière', 'error'); return; }
+    _repVoeuCid = cid;
+    const p = document.getElementById('rep-voeu-panel');
+    p.style.display = '';
+    repVoeuDragInit();
+    repOrdRefresh();        // projette ses séances dans le tableau et remplit le panneau
+}
+function repVoeuFermer() {
+    _repVoeuCid = null;
+    const p = document.getElementById('rep-voeu-panel');
+    if (p) p.style.display = 'none';
+    repOrdRefresh();
+}
+function repVoeuSetDebut(cid, g, val) {
+    const f = { ...(_repVoeuDebut.get(cid) || {}) };
+    if (val === '' || val == null) delete f[g]; else f[g] = parseInt(val);
+    if (Object.keys(f).length) _repVoeuDebut.set(cid, f); else _repVoeuDebut.delete(cid);
+    repOrdRefresh();
+}
+function repVoeuSetRepere(on) { _repVoeuRepere = !!on; repOrdRefresh(); }
+
+// Clic sur une case de la grille : la case correspondante du tableau (1re ligne de la face × type)
+function repVoeuAller(sid, week, group) {
+    const td = document.querySelector(`#repartition-table td[data-sid="${sid}"][data-week="${week}"][data-group="${group}"]`);
+    if (!td) { toast('Case hors affichage (filtres, Impair / Pair)'); return; }
+    td.scrollIntoView({ block: 'center', inline: 'center' });
+    td.classList.remove('cell-flash');
+    void td.offsetWidth;
+    td.classList.add('cell-flash');
+}
+function repVoeuAllerMatiere(cid) {
+    const tr = document.querySelector(`#repartition-table tr.row-mat[data-cid="${cid}"]`);
+    if (!tr) { toast('Matière hors affichage (semestres, filtres)'); return; }
+    tr.scrollIntoView({ block: 'start', inline: 'nearest' });
+}
+
+// (Re)remplit le panneau d'après la copie de travail
+function repVoeuRender() {
+    document.querySelectorAll('#repartition-table tr.row-mat.rep-voeu-actif').forEach(t => t.classList.remove('rep-voeu-actif'));
+    const box = document.getElementById('rep-voeu-panel');
+    const cid = _repVoeuCid;
+    if (!box || !cid) return;
+    const e = _repWishes[cid], w = e && e.wish;
+    if (!w || !w.n_weeks) { _repVoeuCid = null; box.style.display = 'none'; return; }   // vœu retiré, autre année
+    const trMat = document.querySelector(`#repartition-table tr.row-mat[data-cid="${cid}"]`);
+    if (trMat) trMat.classList.add('rep-voeu-actif');
+    const lignes = _repVoeuLignes(cid);
+    const l0 = lignes[0];
+    const code = l0 ? l0.course_code : (e.nom || '');
+    document.getElementById('rep-voeu-titre').textContent = `Répartition souhaitée · ${code}${l0 && l0.course_name ? ' — ' + l0.course_name : ''} · ${e.semestre || ''}`;
+    const { debuts, auto, cotes, skey } = repVoeuDebuts(cid);
+    const force = _repVoeuDebut.get(cid) || {};
+    const n = w.n_weeks;
+    const badge = { CM: 'badge-cm', TD: 'badge-td', TP: 'badge-tp', PT: 'badge-pt', DS: 'badge-ds' };
+    let h = `<div class="rep-voeu-meta">Renseignée${w.updated_by ? ' par <b>' + esc(w.updated_by) + '</b>' : ''}${
+        w.updated_at ? ' le ' + esc(_mcDate(w.updated_at)) : ''} dans Contraintes Matière : séances voulues semaine après
+        semaine (semaines disponibles de la face, sans vacances, stage ni entreprise).</div>`;
+    if (e.contraintes) h += `<div class="rep-voeu-txt" title="Contraintes de la matière (texte libre)">${esc(e.contraintes)}</div>`;
+    // 1re semaine de chaque côté : au mieux (d'après le placement), ou choisie
+    if (cotes.length) {
+        h += '<div class="rep-voeu-debut"><span>1<sup>re</sup> semaine de la grille :</span>';
+        cotes.forEach(g => {
+            const opts = _repVoeuSemainesCote(e, g);
+            const lib = cotes.length > 1 || g === 'ALT' ? g + ' ' : '';
+            const a = auto[g] != null ? auto[g] : opts[0];
+            h += `<label>${lib}<select class="${force[g] != null ? 'is-force' : ''}" onchange="repVoeuSetDebut(${cid}, '${g}', this.value)"
+                    title="Choix d'affichage : où lire la grille dans le calendrier (projection dans le tableau, écarts en orange). Rien n'est enregistré ; l'optimiseur garde son propre début.">
+                <option value="">S${a} (au mieux)</option>${
+                opts.map(x => `<option value="${x}"${force[g] === x ? ' selected' : ''}>S${x}</option>`).join('')}</select></label>`;
+        });
+        h += '</div>';
+    }
+    // Grille : un bloc par face (MUT, FTP, ALT), chacun avec ses semaines
+    const sess = (e.sessions || []).filter(s => {
+        const a = w.rows[s.key] || [];
+        return a.some(v => +v > 0) || (!s.libre && s.nb > 0);
+    });
+    h += `<table class="rv-table"><thead><tr><th>Form.</th><th>Type</th>
+        <th title="Séances à répartir (par groupe)">Séances</th><th title="Séances de la grille de l'enseignant">Grille</th>
+        <th class="rv-seq" colspan="${n}">Semaine après semaine →</th></tr></thead><tbody>`;
+    const faces = [];
+    sess.forEach(s => {
+        let f = faces.find(x => x.ft === s.ft);
+        if (!f) faces.push(f = { ft: s.ft, label: s.formation, list: [] });
+        f.list.push(s);
+    });
+    faces.forEach(f => {
+        const ws = (e.semaines || {})[f.label] || [];
+        const s0 = debuts[_REP_VOEU_COTE(f.label)];
+        const j0 = s0 == null ? 0 : ws.filter(x => skey(x) < skey(s0)).length;
+        const semOf = c => (s0 == null ? undefined : ws[j0 + c]);
+        h += `<tr class="rv-sem"><td class="rv-form rv-form-${f.label.toLowerCase()}" rowspan="${f.list.length + 1}">${esc(f.label)}</td>
+            <td class="rv-sem-lbl" colspan="3">semaine</td>${Array.from({ length: n }, (_, c) => {
+                const x = semOf(c);
+                return `<td>${x === undefined ? '—' : x}</td>`;
+            }).join('')}</tr>`;
+        f.list.forEach(s => {
+            const arr = Array.from({ length: n }, (_, c) => Math.max(0, parseInt((w.rows[s.key] || [])[c]) || 0));
+            const somme = arr.reduce((a, b) => a + b, 0);
+            // Lignes de la répartition qui suivent cette ligne de la grille (même face)
+            const suit = lignes.filter(r => r.formation === f.label && (r.type || '').toUpperCase() === s.type
+                && wishCleLigne(w.rows, r.formation, s.type) === s.key);
+            const tLbl = s.type === 'TP' ? (s.tp_type === 'TP8' ? 'TP8' : 'TP12') : s.type;
+            const grp = s.type !== 'CM' && s.groups > 1;
+            const cells = arr.map((v, c) => {
+                const x = semOf(c);
+                if (x === undefined)
+                    return v ? `<td class="rv-c rv-hors" title="${v} séance${v > 1 ? 's' : ''} voulue${v > 1 ? 's' : ''} au-delà des semaines disponibles de ${esc(f.label)} en ${esc(e.semestre || 'ce semestre')}, à partir de la 1re semaine retenue">${v}</td>`
+                             : '<td class="rv-c rv-off"></td>';
+                const pl = suit.map(r => Math.round(((r.by_week || {})[x] || 0) / (r.slot_duration || 1.5)));
+                const cls = !suit.length || (!v && !pl.some(q => q)) ? (v ? '' : ' rv-zero')
+                    : pl.every(q => q === v) ? (v ? ' rv-ok' : ' rv-zero') : ' rv-ko';
+                const detail = suit.length > 1
+                    ? suit.map((r, i) => `${r.group_label || 'gr.' + (r.group_index || 1)} ${pl[i]}`).join(', ') : String(pl[0] ?? 0);
+                const tit = `S${x} · ${c + 1}${c ? 'e' : 're'} semaine de la grille : ${v} ${s.type} voulu${v > 1 ? 's' : ''}`
+                    + (suit.length ? `, posé : ${detail}` : '') + (suit.length ? '\nCliquer pour aller à la case' : '');
+                const go = suit.length ? ` onclick="repVoeuAller(${suit[0].session_id}, ${x}, ${suit[0].group_index || 1})"` : '';
+                return `<td class="rv-c${cls}" title="${esc(tit)}"${go}>${v || '·'}</td>`;
+            }).join('');
+            const titre = `Séances de ${_mcFmtDur(s.slot)}` + (grp ? ` · ${s.groups} groupes (même rythme pour chaque groupe)` : '')
+                + (s.teacher ? ` · ${s.teacher}` : '');
+            h += `<tr><td class="rv-type" title="${esc(titre)}"><span class="badge ${badge[s.type] || 'badge-cm'}">${tLbl}</span><span class="rv-dur">${
+                _mcFmtDur(s.slot)}</span>${grp ? `<span class="rv-grp">× ${s.groups} gr.</span>` : ''}</td>
+                <td>${s.libre ? '' : s.nb}</td>
+                <td class="${!s.libre && somme !== s.nb ? 'rv-bad' : ''}"${!s.libre && somme !== s.nb
+                    ? ` title="La grille compte ${somme} séance${somme > 1 ? 's' : ''} pour ${s.nb} à répartir"` : ''}>${somme}</td>${cells}</tr>`;
+        });
+    });
+    h += '</tbody></table>';
+    h += `<div class="rep-voeu-outils">
+        <span><span class="rv-leg" style="background:#c7d2fe"></span>voulu, pas posé ainsi · <span class="rv-leg" style="background:#dcfce7"></span>posé comme voulu</span>
+        <label style="font-weight:400"><input type="checkbox" ${_repVoeuRepere ? 'checked' : ''} onchange="repVoeuSetRepere(this.checked)"> Repères dans le tableau</label>
+        <button type="button" class="btn btn-secondary" onclick="repVoeuAllerMatiere(${cid})">Aller à la matière</button>
+        ${tabHidden('svc:contraintes-matiere') ? '' : `<button type="button" class="btn btn-secondary" onclick="mcOuvrirMatiere(${cid}, 'voeu')"
+            title="Ouvrir la grille dans Service › Contraintes Matière (le brouillon de la répartition est d'abord enregistré ou abandonné)">Modifier dans Contraintes Matière</button>`}
+    </div>`;
+    document.getElementById('rep-voeu-body').innerHTML = h;
+}
+
+// Déplacement du panneau par son en-tête (position gardée tant que la page est ouverte)
+function repVoeuDragInit() {
+    const head = document.getElementById('rep-voeu-head');
+    if (!head || head.dataset.drag) return;
+    head.dataset.drag = '1';
+    head.addEventListener('pointerdown', ev => {
+        if (ev.button !== 0 || ev.target.closest('button')) return;
+        const p = document.getElementById('rep-voeu-panel');
+        const r = p.getBoundingClientRect();
+        const dx = ev.clientX - r.left, dy = ev.clientY - r.top;
+        head.setPointerCapture(ev.pointerId);
+        const move = e => {
+            const x = Math.max(0, Math.min(e.clientX - dx, window.innerWidth - 60));
+            const y = Math.max(0, Math.min(e.clientY - dy, window.innerHeight - 30));
+            Object.assign(p.style, { left: x + 'px', top: y + 'px', right: 'auto', bottom: 'auto' });
+        };
+        const up = () => { head.removeEventListener('pointermove', move); head.removeEventListener('pointerup', up); };
+        head.addEventListener('pointermove', move);
+        head.addEventListener('pointerup', up);
+        ev.preventDefault();
+    });
 }
 
 // Contrôle → matière : défilement jusqu'à sa ligne bleue et halo sur ses cases en cause
