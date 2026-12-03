@@ -21540,7 +21540,9 @@ async function runEdtGen() {
         try { poids = _edtgPoidsSaisis(); }
         catch (e) { document.getElementById('edtgen-poids').open = true; toast(e.message, 'error'); return; }
     }
-    const agg = { semaines: [], conflicts: [], avert: [], charges: [], creneaux: [], ecrits: 0, duree: 0, solveur: '' };
+    // listes / repli : semestres calculés avec les listes de groupes (Promotions › Groupes) ou en groupes emboîtés
+    const agg = { semaines: [], conflicts: [], avert: [], charges: [], creneaux: [], ecrits: 0, duree: 0, solveur: '',
+                  listes: new Set(), repli: new Set() };
     _edtGen = { run: true, stop: false, agg, apercu, semaine: toutes ? null : w };
     const btnRun = document.getElementById('edtgen-run'), btnStop = document.getElementById('edtgen-stop');
     btnRun.disabled = true;
@@ -21565,7 +21567,11 @@ async function runEdtGen() {
             premier = false;
             agg.semaines.push(...(res.semaines || []));
             agg.conflicts.push(...(res.conflicts || []));
-            agg.avert.push(...(res.avertissements || []));
+            // une ligne de bilan par requête sur les listes de groupes : réunie en une seule note
+            agg.avert.push(...(res.avertissements || []).filter(a => !a.startsWith('Conflits d\'étudiants')));
+            const lg = res.listes_groupes || {};
+            (lg.semestres || []).forEach(s => agg.listes.add(s));
+            (lg.repli || []).forEach(s => agg.repli.add(s));
             agg.charges.push(...(res.charges || []));
             if (apercu) agg.creneaux.push(...(res.creneaux || []));
             else agg.ecrits += res.generated_slots || 0;
@@ -21658,6 +21664,13 @@ function edtGenRendre() {
             esp.cas.map(c => `<li>S${c.semaine} · ${esc(c.matiere)} · ${esc(c.public)} : ${
                 c.type === 'meme_jour' ? '<b>deux fois le ' + esc(c.jours) + '</b>' : esc(c.jours)}</li>`).join('')
             || '<li>aucun cas</li>'}</ul></details>`;
+    }
+    if (agg.listes && (agg.listes.size || agg.repli.size)) {
+        const tri = s => [...s].sort((a, b) => a.localeCompare(b, 'fr', { numeric: true })).join(', ');
+        const repli = new Set([...agg.repli].filter(s => !agg.listes.has(s)));
+        html += `<p class="edtg-note" style="margin:6px 0">👥 Étudiants : ${agg.listes.size
+            ? `cours simultanés seulement sans étudiant commun, d'après les listes de Promotions › Groupes, pour <b>${tri(agg.listes)}</b>`
+            : 'aucune liste de groupes complète'}${repli.size ? ` ; groupes emboîtés (un TP dans son TD) pour ${tri(repli)}, faute de liste complète` : ''}.</p>`;
     }
     const alertes = agg.avert.filter(a => !/salle info mobile/.test(a));
     const mobiles = agg.avert.length - alertes.length;

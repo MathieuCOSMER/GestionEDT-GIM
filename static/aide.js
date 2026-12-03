@@ -1069,6 +1069,11 @@ function _aideService() {
         même jour si on peut l'éviter, idéalement 2 ou 3 jours d'écart), le moins de demi-journées de présence, une pause déjeuner, les CM
         avant les TD et les TD avant les TP d'une même matière, la salle info fixe plutôt que la mobile, et les soirées (après 18 h) et le
         samedi seulement quand il le faut.</p>
+        <p><b>Groupes d'étudiants</b> : quand toutes les séances d'une année d'étude ont, cette semaine-là, leur liste d'étudiants
+        dans ${_aOng('Promotions › Groupes')} (TD, TP12, TP8, PT, groupes de SAÉ répartis pour au moins 90 % des étudiants), le
+        calcul ne pose en même temps que des cours <b>sans étudiant commun</b> : un TD_1 et un TP12_ALT peuvent avoir lieu ensemble
+        si aucun apprenti n'est dans le TD_1. Sinon, il suppose les groupes emboîtés (un TP fait partie de son TD). La ligne
+        👥 du bilan dit quels semestres ont été calculés avec les listes.</p>
         <p>${_aUi('Poids du calcul')}, dans la fenêtre, règle l'importance de chacune de ces préférences : plus un poids est fort, plus
         le calcul évite ce qu'il pénalise ; 0 l'ignore. Placer toutes les séances passe toujours avant. Les valeurs affichées servent au
         calcul suivant, même sans les enregistrer : on peut essayer en aperçu. ${_aUi('Enregistrer ces poids')} les garde pour tous les

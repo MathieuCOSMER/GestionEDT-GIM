@@ -21903,7 +21903,19 @@ def generate_timetable():
             solveur_edt = None
         if solveur_edt is not None and solveur_edt.solveur_disponible():
             try:
-                return jsonify(solveur_edt.generer(get_db(), data)), 200
+                # Étudiants de chaque séance d'après Promotions › Groupes : le calcul ne pose
+                # en même temps que des cours sans étudiant commun (sans liste complète :
+                # groupes emboîtés). {"listes_groupes": false} revient à l'emboîtement seul.
+                etudiants = None
+                if data.get('listes_groupes') is not False:
+                    try:
+                        faces = {}
+                        don = solveur_edt.Donnees(get_db(), solveur_edt.lire_reglages(
+                            {'annee_universitaire': data['annee_universitaire']}))
+                        etudiants = {'seances': _edt_etudiants_seances(get_db(), don, faces), 'faces': faces}
+                    except Exception as e:     # listes illisibles : le calcul garde l'emboîtement
+                        app.logger.warning('Optimiser l\'EDT : listes de groupes : %s', e)
+                return jsonify(solveur_edt.generer(get_db(), data, etudiants=etudiants)), 200
             except ValueError as e:
                 return error_response(str(e), 400)
             except Exception as e:
@@ -22330,14 +22342,15 @@ def _edt_familles(tt, tp_type, code):
     return []
 
 
-def _edt_etudiants_seances(db, don):
+def _edt_etudiants_seances(db, don, faces=None):
     """Étudiants de chaque (séance, groupe), d'après Promotions › Groupes (inscriptions
     actives de la promotion de l'année d'étude, pour le semestre de la séance) :
     {(séance, groupe): frozenset(id d'inscription)}. Une séance absente : on ne sait pas
     (pas de liste, ou une famille de groupes remplie pour moins de 90 % des étudiants) —
     le contrôle retombe alors sur l'emboîtement des groupes du solveur. Groupe n de la
     séance = n-ième groupe de la famille parmi les étudiants de sa face (les apprentis
-    ont les derniers groupes d'un TP commun), sinon le groupe qui porte le numéro n."""
+    ont les derniers groupes d'un TP commun), sinon le groupe qui porte le numéro n.
+    `faces` (dict) reçoit la face (FTP / ALT) de chaque inscription rencontrée."""
     import solveur_edt
     try:
         y0 = int(str(get_current_year())[:4])
@@ -22359,6 +22372,8 @@ def _edt_etudiants_seances(db, don):
                     app.logger.warning('groupes %s %s : %s', pid, sem, e)
                     p = None
                 st += [s for s in ((p or {}).get('students') or []) if s.get('actif')]
+            if faces is not None:
+                faces.update((s['id'], s.get('formation')) for s in st)
             cache[(an, sem)] = st
         return cache[(an, sem)]
 

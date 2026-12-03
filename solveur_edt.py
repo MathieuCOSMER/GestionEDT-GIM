@@ -375,6 +375,9 @@ class Evenement:
     salle_fixe: int | None = None
     origine: str | None = None      # 'hp' : repris d'Hyperplanning à l'import de son EDT ; 'manuel' : placé à la main
     hp_pos: tuple | None = None     # (jour, 'HH:MM') : sa place dans Hyperplanning (cours repris, même déplacé)
+    # Étudiants qui suivent la séance (inscriptions, d'après Promotions › Groupes), si les
+    # listes le disent ; None : on ne sait pas, ses parts d'effectif (`public`) font foi
+    etudiants: frozenset | None = None
 
     @property
     def libelle(self):
@@ -831,13 +834,39 @@ def publics_creneaux(db, creneaux, don=None):
 
 # ───────────────────────── modèle d'une semaine ─────────────────────────
 
+def _annees_listes(evts):
+    """Années d'étude dont TOUTES les séances de la semaine ont leur liste d'étudiants
+    (Promotions › Groupes) : leurs conflits se calculent étudiant par étudiant. Une seule
+    séance sans liste, et l'année reste aux parts d'effectif (groupes emboîtés) : mêler
+    les deux laisserait passer des chevauchements."""
+    oui, non = set(), set()
+    for e in evts:
+        (oui if e.etudiants else non).add(e.annee)
+    return oui - non
+
+
 def _atomes(evts):
-    """Parties d'effectif indivisibles : {frozenset(idx des séances qui la touchent)}."""
+    """Parties d'effectif indivisibles : {frozenset(idx des séances qui la touchent)}.
+
+    Année à listes d'étudiants (`_annees_listes`) : un atome par ensemble de séances que
+    suit au moins un étudiant (TD_1 et TP12_3 ne se gênent que s'ils ont un étudiant en
+    commun). Autres années : les parts d'effectif de `public` (un TP est inclus dans son TD)."""
+    listes = _annees_listes(evts)
+    atomes = {}
+    for an in sorted(listes):
+        suivies = defaultdict(set)
+        for e in evts:
+            if e.annee == an:
+                for s in e.etudiants:
+                    suivies[s].add(e.idx)
+        for s, idxs in sorted(suivies.items()):
+            atomes.setdefault(frozenset(idxs), (an, 'LISTE', None, None))
     bornes = defaultdict(set)
     for e in evts:
+        if e.annee in listes:
+            continue
         for an, face, lo, hi in e.public:
             bornes[(an, face)].update((lo, hi))
-    atomes = {}
     for (an, face), bs in bornes.items():
         bs = sorted(bs)
         for lo, hi in zip(bs, bs[1:]):
@@ -1151,6 +1180,9 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
     b = max(0, min(U, math.ceil((coupure - reg.debut) / reg.pas)))
 
     def se_croisent(e1, e2):
+        # un étudiant en commun d'après les listes de groupes, sinon parts d'effectif qui se recouvrent
+        if e1.etudiants and e2.etudiants:
+            return not e1.etudiants.isdisjoint(e2.etudiants)
         return any(a1 == a2 and f1 == f2 and l1 < h2 and l2 < h1
                    for a1, f1, l1, h1 in e1.public for a2, f2, l2, h2 in e2.public)
 
@@ -1671,14 +1703,27 @@ def attribuer_salles(don, placements, fixes, semaine, avert):
 
 # ───────────────────────── orchestration ─────────────────────────
 
-def _charges(semaine, evts, reg):
-    """Heures prévues par partie d'effectif (contrôle ALT ≤ 40 h, FTP 25–30 h)."""
+def _charges(semaine, evts, reg, faces=None):
+    """Heures prévues par partie d'effectif (contrôle ALT ≤ 40 h, FTP 25–30 h) ; année à
+    listes d'étudiants : étudiant par étudiant (`faces` : FTP / ALT de chaque inscription)."""
     out = []
     atomes = _atomes(evts)
     pire = {}
     for membres, (an, face, _, _) in atomes.items():
+        if face == 'LISTE':
+            continue
         h = sum(evts[i].lon for i in membres) * reg.pas / 60
         pire[(an, face)] = max(pire.get((an, face), 0), h)
+    for an in _annees_listes(evts):
+        par_etu = defaultdict(int)
+        for e in evts:
+            if e.annee == an:
+                for s in e.etudiants:
+                    par_etu[s] += e.lon
+        for s, lon in par_etu.items():
+            face = (faces or {}).get(s)
+            if face in ('FTP', 'ALT'):
+                pire[(an, face)] = max(pire.get((an, face), 0), lon * reg.pas / 60)
     for (an, face), h in sorted(pire.items()):
         if face == 'ALT' and h > 40:
             alerte = 'plus de 40 h'
@@ -1726,8 +1771,21 @@ def _ecrire(db, semaines_ok, resultats, reg):
     return n
 
 
-def generer(db, data):
-    """Point d'entrée : résout les semaines demandées et écrit timetable_slots."""
+def _poser_etudiants(evts, etudiants):
+    """Étudiants de chaque séance, d'après les listes de groupes (`etudiants['seances']` :
+    {(séance, groupe): frozenset d'inscriptions}, calculé par app.py)."""
+    seances = (etudiants or {}).get('seances') or {}
+    for e in evts:
+        e.etudiants = seances.get((e.session_id, e.groupe)) or None
+
+
+def generer(db, data, etudiants=None):
+    """Point d'entrée : résout les semaines demandées et écrit timetable_slots.
+
+    `etudiants` (facultatif) : {'seances': {(séance, groupe): frozenset(inscriptions)},
+    'faces': {inscription: 'FTP' | 'ALT'}}, d'après Promotions › Groupes. Une année d'étude
+    dont toutes les séances de la semaine ont leur liste voit ses conflits calculés
+    étudiant par étudiant ; sinon, groupes emboîtés (`public`)."""
     reg = lire_reglages(data)
     nom_solveur = reg.solveur or solveur_disponible()
     if not nom_solveur:
@@ -1750,15 +1808,23 @@ def generer(db, data):
     rapport, conflits, charges, creneaux, ok, restantes = [], [], [], [], [], []
     noms_cours = {r[0]: r[1] for r in db.execute('SELECT id, name FROM courses')}
     catalogue = catalogue_seances(db, don)
+    faces = (etudiants or {}).get('faces') or {}
+    sem_listes, sem_repli = set(), set()       # semestres calculés avec / sans les listes de groupes
     for w in semaines:
         restant = reg.temps_total - (time.monotonic() - t_debut)
         if restant < 8:
             restantes.append(w)
             continue
         evts = evenements_semaine(db, don, w, avert)
-        charges_w = _charges(w, evts, reg) if evts else []        # charge prévue par la répartition
+        _poser_etudiants(evts, etudiants)
+        charges_w = _charges(w, evts, reg, faces) if evts else []        # charge prévue par la répartition
         # cours figés (repris d'Hyperplanning…), même ceux que la répartition ne prévoit pas
         appliquer_figes(evts, cours_figes(db, reg, w), reg, w, avert, catalogue, don.enseignants)
+        _poser_etudiants(evts, etudiants)
+        if etudiants is not None:
+            listes = _annees_listes(evts)
+            for e in evts:
+                (sem_listes if e.annee in listes else sem_repli).add(e.semestre)
         if not evts:
             ok.append(w)
             rapport.append({'semaine': w, 'statut': 'vide', 'seances': 0})
@@ -1825,6 +1891,14 @@ def generer(db, data):
                       'figes': sum(1 for e, _, _ in placements if e.fixe)})
         rapport.append(infos)
 
+    if etudiants is not None and (sem_listes or sem_repli):
+        tri = lambda s: sorted(x for x in s if x)    # noqa: E731
+        repli = tri(sem_repli - sem_listes)
+        avert.insert(0, 'Conflits d\'étudiants ' + (
+            f'd\'après les listes de groupes (Promotions › Groupes) : {", ".join(tri(sem_listes))}' if sem_listes
+            else 'd\'après l\'emboîtement des groupes : aucune liste de groupes complète')
+            + (f' ; sans liste complète (groupes emboîtés, un TP dans son TD) : {", ".join(repli)}'
+               if sem_listes and repli else ''))
     ecrits = 0
     if not reg.simulation and ok:
         ecrits = _ecrire(db, ok, creneaux, reg)
@@ -1836,6 +1910,8 @@ def generer(db, data):
         'semaines': rapport, 'semaines_restantes': restantes,
         'charges': [c for c in charges if c['alerte']], 'avertissements': avert[:300],
         'duree_s': round(time.monotonic() - t_debut, 1),
+        'listes_groupes': {'semestres': sorted(x for x in sem_listes if x),
+                           'repli': sorted(x for x in sem_repli - sem_listes if x)},
     }
     if reg.simulation:
         res['creneaux'] = creneaux
