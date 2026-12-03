@@ -1074,8 +1074,9 @@ function _aideService() {
         (dès 12 h 30), sauf la semaine d'un jour férié ou d'un pont, où il sert à rattraper ; aucun cours un <b>jour férié</b> ni un
         <b>pont</b>. Il cherche ensuite le meilleur emploi du temps : une même matière <b>espacée</b> pour un groupe (jamais deux fois le
         même jour si on peut l'éviter, idéalement 2 ou 3 jours d'écart), le moins de demi-journées de présence, une pause déjeuner, les CM
-        avant les TD et les TD avant les TP d'une même matière, la salle info fixe plutôt que la mobile, et les soirées (après 18 h) et le
-        samedi seulement quand il le faut.</p>
+        avant les TD et les TD avant les TP d'une même matière, les <b>CM et TD le matin ou en début d'après-midi</b> (jusqu'à 15 h),
+        les <b>TP après les CM et TD</b> de la journée d'un même groupe, la salle info fixe plutôt que la mobile, et les soirées
+        (18 h → 20 h, possibles mais à éviter) et le samedi seulement quand il le faut.</p>
         <p><b>Groupes d'étudiants</b> : quand toutes les séances d'une année d'étude ont, cette semaine-là, leur liste d'étudiants
         dans ${_aOng('Promotions › Groupes')} (TD, TP12, TP8, PT, groupes de SAÉ répartis pour au moins 90 % des étudiants), le
         calcul ne pose en même temps que des cours <b>sans étudiant commun</b> : un TD_1 et un TP12_ALT peuvent avoir lieu ensemble

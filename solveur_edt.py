@@ -117,7 +117,12 @@ POIDS_DEFAUT = {
     'matiere_meme_jour': 10.0,      # par séance en trop le même jour
     'matiere_lendemain': 3.0,       # par paire de jours consécutifs (lundi puis mardi)
     'matiere_ecart_long': 1.0,      # 4 jours ou plus sans elle entre deux séances (lundi puis vendredi)
-    'soir_samedi': 1.0,             # par 30 min de cours après 18 h ou le samedi (permis, mais en dernier)
+    # 18 h → 20 h : possible mais à éviter (demande du 2026-12-03 ; 1 auparavant)
+    'soir_samedi': 3.0,             # par 30 min de cours après 18 h ou le samedi (permis, mais en dernier)
+    # Heures de la journée (demande du 2026-12-03) : CM et TD le matin ou en début d'après-midi,
+    # TP de préférence après les CM / TD de la journée
+    'cm_td_tard': 1.0,              # par 30 min de CM ou TD après reg.cm_td_fin (15 h)
+    'tp_avant_cm_td': 0.5,          # par 30 min : TP d'un groupe commencé avant la fin d'un de ses CM / TD du jour
 }
 # Ancien nom → nouveau (requêtes ou réglages enregistrés avant le renommage)
 POIDS_ALIAS = {'etalement': 'matiere_meme_jour'}
@@ -142,7 +147,11 @@ POIDS_INFOS = [
     ('ordre_cm_td_tp', 'Ordre CM → TD → TP non respecté', 'par paire', 'TD placé un jour avant son CM, TP avant son TD.'),
     ('enchainement', 'Enchaînement imposé non respecté', 'par paire', 'Ordres saisis dans Contraintes Matière.'),
     ('salle_info_mobile', 'Salle info mobile plutôt que fixe', 'par 30 min', ''),
-    ('soir_samedi', 'Cours après 18 h ou le samedi', 'par 30 min', 'Permis, mais pris en dernier.'),
+    ('soir_samedi', 'Cours après 18 h ou le samedi', 'par 30 min', 'Permis, mais à éviter : pris en dernier.'),
+    ('cm_td_tard', 'CM ou TD en fin d’après-midi', 'par 30 min après 15 h',
+     'Les CM et TD se placent le matin ou en début d’après-midi si possible.'),
+    ('tp_avant_cm_td', 'TP avant les CM / TD de la journée', 'par 30 min',
+     'Pour un même groupe d’étudiants, les TP se placent de préférence après ses CM et TD du jour.'),
 ]
 POIDS_MAX = 1000.0
 
@@ -221,6 +230,7 @@ class Reglages:
     jours: list = field(default_factory=lambda: [0, 1, 2, 3, 4, 5])
     samedi_fin: int = 12 * 60 + 30   # samedi : le matin seulement, 8 h → 12 h 30
     soiree: int = 18 * 60            # au-delà : créneau permis mais pénalisé (poids soir_samedi)
+    cm_td_fin: int = 15 * 60         # CM / TD au-delà : pénalisés (poids cm_td_tard) — matin ou début d'après-midi
     jeudi_ftp_libre: int | None = 12 * 60 + 30   # jeudi après-midi libre pour les FTP à partir de…
     feries: bool = True              # jours fériés et ponts fermés ; leur semaine rouvre le jeudi après-midi
     annee_universitaire: str = ''    # « 2026-2027 » : dates des semaines (jours fériés)
@@ -310,6 +320,7 @@ def lire_reglages(data):
         reg.jours = sorted({int(j) for j in g('jours', defaut=[0, 1, 2, 3, 4, 5])})
         reg.samedi_fin = _minutes(g('samedi_fin', defaut='12:30'))
         reg.soiree = _minutes(g('soiree', defaut='18:00'))
+        reg.cm_td_fin = _minutes(g('cm_td_fin', defaut='15:00'))
         jeudi = data.get('jeudi_ftp_libre', '12:30')
         reg.jeudi_ftp_libre = None if jeudi in (None, False, '') else _minutes('12:30' if jeudi is True else jeudi)
         reg.feries = bool(g('feries', defaut=True))
@@ -1297,6 +1308,44 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
                     if n:
                         cout['soir_samedi'].append(P['soir_samedi'] * n * v)
 
+        # CM et TD le matin ou en début d'après-midi si possible : chaque 30 min au-delà de
+        # reg.cm_td_fin (15 h) coûte (demande du 2026-12-03)
+        if P.get('cm_td_tard'):
+            for e in evts:
+                if e.type not in ('CM', 'TD') or e.fixe:
+                    continue
+                for d, u, v in vars_de[e.idx]:
+                    n = sum(1 for w in range(u, u + e.lon) if reg.debut + w * reg.pas >= reg.cm_td_fin)
+                    if n:
+                        cout['cm_td_tard'].append(P['cm_td_tard'] * n * v)
+
+        # TP de préférence après les CM / TD de la journée, pour un même groupe d'étudiants :
+        # pour chaque partie d'effectif et chaque jour, fin du dernier CM / TD (L) et début du
+        # premier TP (F) ; chaque 30 min de L au-delà de F coûte (TP commencé avant la fin d'un
+        # CM / TD du même jour). Sans TP ou sans CM / TD ce jour-là : rien.
+        if P.get('tp_avant_cm_td'):
+            for k, membres in par_atome.items():
+                cmtd = [e for e in membres if e.type in ('CM', 'TD')]
+                tps = [e for e in membres if e.type.startswith('TP')]
+                if not cmtd or not tps:
+                    continue
+                for d in J:
+                    ec = [(e, [(u, v) for dd, u, v in vars_de[e.idx] if dd == d]) for e in cmtd]
+                    et = [(e, [(u, v) for dd, u, v in vars_de[e.idx] if dd == d]) for e in tps]
+                    ec = [(e, l) for e, l in ec if l]
+                    et = [(e, l) for e, l in et if l]
+                    if not ec or not et:
+                        continue
+                    fin_cmtd = pulp.LpVariable(f'fcmtd_{k}_{d}', lowBound=0, upBound=U)
+                    deb_tp = pulp.LpVariable(f'dtp_{k}_{d}', lowBound=0, upBound=U)
+                    avance = pulp.LpVariable(f'tpav_{k}_{d}', lowBound=0)
+                    for e, l in ec:
+                        prob += fin_cmtd >= pulp.lpSum((u + e.lon) * v for u, v in l)
+                    for e, l in et:      # TP pas ce jour-là : la contrainte ne dit rien (début « en fin de journée »)
+                        prob += deb_tp <= pulp.lpSum(u * v for u, v in l) + U * (1 - pulp.lpSum(v for _, v in l))
+                    prob += avance >= fin_cmtd - deb_tp
+                    cout['tp_avant_cm_td'].append(P['tp_avant_cm_td'] * avance)
+
         # Demi-journées de présence (MinTutorsHalfDays / MinGroupsHalfDays)
         def demis(e, u):
             return [h for h, ok in ((0, u < b), (1, u + e.lon > b)) if ok]
@@ -1490,7 +1539,13 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
                         meme = max((matj[(k, e.course_id, d)] for k in ats), default=0)
                         voisin = max((matj[(k, e.course_id, d - 1)] + matj[(k, e.course_id, d + 1)]
                                       for k in ats), default=0)
-                        score = (meme, voisin, max(charge[(c, d)] for c in cles) if cles else 0, u)
+                        # heures de la journée : soirée à éviter, CM / TD tôt, TP plutôt l'après-midi
+                        heures = [reg.debut + w * reg.pas for w in range(u, u + e.lon)]
+                        tard = (P['soir_samedi'] * (e.lon if d == 5 else sum(1 for m in heures if m >= reg.soiree))
+                                + (P.get('cm_td_tard', 0) * sum(1 for m in heures if m >= reg.cm_td_fin)
+                                   if e.type in ('CM', 'TD') else 0))
+                        score = (meme, voisin, tard, max(charge[(c, d)] for c in cles) if cles else 0,
+                                 -u if e.type.startswith('TP') else u)
                         if meilleur is None or score < meilleur[0]:
                             meilleur = (score, d, u)
                 if meilleur is None:
