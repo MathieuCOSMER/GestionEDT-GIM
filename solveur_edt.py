@@ -31,8 +31,7 @@ Correspondance avec les contraintes de flop! :
   GroupsLunchBreak                 pause déjeuner (étudiants)
   LimitSimultaneousRoomCourses     une salle, une séance ; « STD » = pool de N salles
   ConsiderRoomSorts                salle info fixe (123) préférée à la salle mobile
-  ConsiderDependencies             CM avant TD avant TP d'une matière, au jour près ;
-                                   course_sequences (même semaine)
+  ConsiderDependencies             CM avant TD avant TP d'une matière, au jour près
   CourseStartTimeConstraint        heures de début autorisées par durée de séance
   fixed courses / other depts      créneaux déjà posés des années non recalculées
   (règle du département)           espacement d'une matière pour les mêmes étudiants :
@@ -112,7 +111,6 @@ POIDS_DEFAUT = {
     'dejeuner': 4.0,                # par 30 min de pause déjeuner manquante
     'salle_info_mobile': 0.5,       # par 30 min passées en salle info mobile
     'ordre_cm_td_tp': 5.0,          # par paire inversée (TD un jour avant son CM, TP avant son TD)
-    'enchainement': 20.0,           # idem pour course_sequences (même semaine)
     # Espacement d'une matière pour un même groupe d'étudiants (CM, TD et TP confondus)
     'matiere_meme_jour': 10.0,      # par séance en trop le même jour
     'matiere_lendemain': 3.0,       # par paire de jours consécutifs (lundi puis mardi)
@@ -123,9 +121,15 @@ POIDS_DEFAUT = {
     # TP de préférence après les CM / TD de la journée
     'cm_td_tard': 1.0,              # par 30 min de CM ou TD après reg.cm_td_fin (15 h)
     'tp_avant_cm_td': 0.5,          # par 30 min : TP d'un groupe commencé avant la fin d'un de ses CM / TD du jour
+    # Préférences de placement des promotions par type de séance (Contraintes ›
+    # Promotions, demande du 2026-12-04) : par 30 min, niveau 2 = 1, 3 = 2, 4 = 3
+    'pref_promo': 1.0,
 }
 # Ancien nom → nouveau (requêtes ou réglages enregistrés avant le renommage)
 POIDS_ALIAS = {'etalement': 'matiere_meme_jour'}
+# Poids retirés, ignorés s'ils sont encore enregistrés : « enchainement » lisait
+# course_sequences, qu'aucun écran ne remplit (retiré le 2026-12-04)
+POIDS_RETIRES = {'enchainement'}
 
 # Poids réglables dans la fenêtre « Optimiser l'EDT » : (clé, libellé, unité, explication).
 # « non_place » n'y figure pas : le placement passe toujours avant les préférences
@@ -145,13 +149,15 @@ POIDS_INFOS = [
      'Idem pour les étudiants.'),
     ('dejeuner', 'Pause déjeuner manquante', 'par 30 min', "Moins d'une heure libre entre 12 h et 14 h."),
     ('ordre_cm_td_tp', 'Ordre CM → TD → TP non respecté', 'par paire', 'TD placé un jour avant son CM, TP avant son TD.'),
-    ('enchainement', 'Enchaînement imposé non respecté', 'par paire', 'Ordres saisis dans Contraintes Matière.'),
     ('salle_info_mobile', 'Salle info mobile plutôt que fixe', 'par 30 min', ''),
     ('soir_samedi', 'Cours après 18 h ou le samedi', 'par 30 min', 'Permis, mais à éviter : pris en dernier.'),
     ('cm_td_tard', 'CM ou TD en fin d’après-midi', 'par 30 min après 15 h',
      'Les CM et TD se placent le matin ou en début d’après-midi si possible.'),
     ('tp_avant_cm_td', 'TP avant les CM / TD de la journée', 'par 30 min',
      'Pour un même groupe d’étudiants, les TP se placent de préférence après ses CM et TD du jour.'),
+    ('pref_promo', 'Créneau non préféré d’une promotion', 'par 30 min',
+     'Grilles des CM, TD, TP et PT (Contraintes › Promotions) : « possible » 1, « si besoin » 2, '
+     '« dernier recours » 3 ; « indisponible » est interdit.'),
 ]
 POIDS_MAX = 1000.0
 
@@ -296,6 +302,8 @@ def lire_poids(poids):
     out = {}
     for cle, val in poids.items():
         cle = POIDS_ALIAS.get(cle, cle)
+        if cle in POIDS_RETIRES:
+            continue
         if cle not in POIDS_DEFAUT:
             raise ValueError(f'Poids inconnu : {cle}')
         try:
@@ -386,6 +394,17 @@ class Evenement:
     salle_fixe: int | None = None
     origine: str | None = None      # 'hp' : repris d'Hyperplanning à l'import de son EDT ; 'manuel' : placé à la main
     hp_pos: tuple | None = None     # (jour, 'HH:MM') : sa place dans Hyperplanning (cours repris, même déplacé)
+    # Cours figé hors de la grille du calcul (posé à 5 min près dans le Planning, repris
+    # d'Hyperplanning) : (début, fin) en minutes, réécrits tels quels ; pour le calcul, il
+    # occupe tous les pas qu'il touche (`lon` les couvre)
+    exact: tuple | None = None
+    duree_pas: float | None = None  # sa vraie durée, en pas (pas forcément entière)
+
+    @property
+    def charge(self):
+        """Durée comptée dans les heures de la journée de l'enseignant, en pas : la vraie
+        pour un cours figé hors grille (`lon` couvre tous les pas qu'il touche)."""
+        return self.lon if self.duree_pas is None else self.duree_pas
     # Étudiants qui suivent la séance (inscriptions, d'après Promotions › Groupes), si les
     # listes le disent ; None : on ne sait pas, ses parts d'effectif (`public`) font foi
     etudiants: frozenset | None = None
@@ -438,12 +457,6 @@ class Donnees:
                 if r['teacher_id']:
                     self.gt[r['course_session_id']][r['group_index']] = r['teacher_id']
 
-        self.enchainements = []
-        if _table_existe(db, 'course_sequences'):
-            self.enchainements = [(r['predecessor_session_id'], r['successor_session_id'])
-                                  for r in _rows(db, 'SELECT * FROM course_sequences')
-                                  if not r.get('min_gap_weeks')]
-
         lignes = defaultdict(list)
         if _table_existe(db, 'teacher_availability'):
             for r in _rows(db, 'SELECT * FROM teacher_availability'):
@@ -457,8 +470,10 @@ class Donnees:
                 db, 'SELECT teacher_id, week_number, grille FROM teacher_availability_weeks')
                 if r['teacher_id'] in self.enseignants}
         self._dispos_sem = {}
-        # Indisponibilités importées d'Hyperplanning (même format de grille) : fermées
-        # EN PLUS de la grille de l'enseignant, cette semaine-là
+        # Indisponibilités importées d'Hyperplanning (même format de grille) : l'import les
+        # peint en rouge dans la grille de l'enseignant, et c'est cette grille qui compte
+        # (une zone repeinte depuis par l'enseignant ou l'administration n'est plus fermée).
+        # Gardées pour mémoire seulement (depuis le 2026-12-04)
         self.grilles_hp = {}
         if _table_existe(db, 'teacher_availability_hp'):
             self.grilles_hp = {(r['teacher_id'], r['week_number']): r['grille'] for r in _rows(
@@ -496,6 +511,68 @@ class Donnees:
         self.jours_fermes = None if liste is None else {
             date.fromisoformat(j['date']): j['libelle'] or ('pont' if j['type'] == 'pont' else 'férié')
             for j in liste}
+
+        # Contraintes des promotions (Service › Contraintes › Promotions) :
+        # {(année, face): {'bornes': (début, fin) | None, 'dejeuner': (début, fin, libre) | None
+        # si la promotion n'en a pas, absent = réglage du calcul}} et grilles de préférence
+        # par type de séance {(année, face, type, semaine | 0): grille}
+        self.timing = {}
+        if _table_existe(db, 'promo_timing'):
+            for r in _rows(db, 'SELECT * FROM promo_timing'):
+                t = {}
+                if r.get('debut') or r.get('fin'):
+                    t['bornes'] = (_minutes(r.get('debut') or '08:00'), _minutes(r.get('fin') or '20:00'))
+                if any(r.get(k) is not None for k in ('dej_debut', 'dej_fin', 'dej_libre')):
+                    libre = 60 if r.get('dej_libre') is None else int(r['dej_libre'])
+                    t['dejeuner'] = (_minutes(r.get('dej_debut') or '12:00'), _minutes(r.get('dej_fin') or '14:00'),
+                                     libre) if libre > 0 else None
+                self.timing[(int(r['year_group']), str(r['formation']).upper())] = t
+        self.grilles_promo = {}
+        if _table_existe(db, 'promo_timing_grilles'):
+            self.grilles_promo = {(int(r['year_group']), str(r['formation']).upper(), str(r['type']).upper(),
+                                   int(r['week_number'])): r['grille']
+                                  for r in _rows(db, 'SELECT * FROM promo_timing_grilles')}
+        self._pref_promo = {}
+
+    def pref_promo(self, an, face, tt, semaine):
+        """(créneaux interdits, coût par créneau) d'un type de séance pour la promotion
+        cette semaine : sa grille propre s'il y en a une, sinon sa semaine type, et les
+        horaires de la promotion (rien avant le début ni après la fin des cours). Coût par
+        pas : niveau − 1 (préféré 0, possible 1, si besoin 2, dernier recours 3)."""
+        tt = 'TP' if _norm_type(tt).startswith('TP') else _norm_type(tt)
+        cle = (an, face, tt, semaine)
+        if cle in self._pref_promo:
+            return self._pref_promo[cle]
+        reg = self.reg
+        interdit, cout = set(), {}
+        bornes = (self.timing.get((an, face)) or {}).get('bornes')
+        if bornes:
+            for d in reg.jours:
+                for u in range(reg.nb_pas):
+                    m = reg.debut + u * reg.pas
+                    if m < bornes[0] or m + reg.pas > bornes[1]:
+                        interdit.add((d, u))
+        g = self.grilles_promo.get((an, face, tt, semaine)) or self.grilles_promo.get((an, face, tt, 0))
+        if g:
+            for d in reg.jours:
+                for u in range(reg.nb_pas):
+                    m0, m1 = reg.debut + u * reg.pas, reg.debut + (u + 1) * reg.pas
+                    # demi-heures de la grille que touche le pas : la plus contrainte compte
+                    niv = [g[d * GRILLE_U + k] for k in range(GRILLE_U)
+                           if GRILLE_DEBUT + k * GRILLE_PAS < m1 and GRILLE_DEBUT + (k + 1) * GRILLE_PAS > m0
+                           and d * GRILLE_U + k < len(g) and g[d * GRILLE_U + k] in '01234']
+                    if '0' in niv:
+                        interdit.add((d, u))
+                    elif niv and max(niv) > '1':
+                        cout[(d, u)] = float(int(max(niv)) - 1)
+        self._pref_promo[cle] = (interdit, cout)
+        return interdit, cout
+
+    def dejeuner_promo(self, an, face):
+        """Pause repas de la promotion (début, fin, minutes libres), None sans pause, ou
+        le réglage du calcul si elle n'en a pas défini."""
+        t = self.timing.get((an, face)) or {}
+        return t['dejeuner'] if 'dejeuner' in t else self.reg.dejeuner
 
     def _dispos(self, lignes):
         """(créneaux interdits, coût par créneau, dispos saisies ?) d'un enseignant.
@@ -542,18 +619,14 @@ class Donnees:
 
     def dispos_de(self, tid, semaine):
         """(créneaux interdits, coût par créneau, dispos saisies ?) de l'enseignant
-        pour cette semaine : sa grille propre s'il en a une, sinon sa semaine type ;
-        les indisponibilités importées d'Hyperplanning (PDF) et ses cours d'Hyperplanning
-        que l'appli ne place pas (iCal) s'y ajoutent."""
+        pour cette semaine : sa grille propre s'il en a une, sinon sa semaine type (les
+        indisponibilités importées d'Hyperplanning y sont peintes en rouge, modifiables) ;
+        ses cours d'Hyperplanning que l'appli ne place pas (iCal) s'y ajoutent."""
         cle = (tid, semaine)
         if cle in self._dispos_sem:
             return self._dispos_sem[cle]
         g = self.grilles_semaine.get(cle)
         res = self.dispos[tid] if g is None else self._dispos(lignes_grille(g))
-        hp = self.grilles_hp.get(cle)
-        if hp:
-            ferme = self._dispos([l for l in lignes_grille(hp) if not l['available']])[0]
-            res = (res[0] | ferme, res[1], res[2])
         occupe = self.occupe_hp.get(cle)
         if occupe:
             reg = self.reg
@@ -777,6 +850,11 @@ def appliquer_figes(evts, figes, reg, semaine, avert, catalogue=None, enseignant
         t0, t1 = _minutes(f['start_time']), _minutes(f['end_time'])
         u, reste = divmod(t0 - reg.debut, reg.pas)
         lon = max(1, round((t1 - t0) / reg.pas))
+        # hors de la grille du calcul (début ou durée) : gardé à son heure exacte, en
+        # occupant tous les pas qu'il touche
+        exact = (t0, t1) if t1 > t0 and (reste or (t1 - t0) % reg.pas) else None
+        couvre = (-(-(t1 - reg.debut) // reg.pas) - u) if exact else lon
+        reste = 0
         cle = (f['course_session_id'], int(f['group_index'] or 1))
         cands = libres.get(cle, [])
         e = next((e for e in cands if e.lon == lon), cands[0] if cands else None)
@@ -790,8 +868,8 @@ def appliquer_figes(evts, figes, reg, semaine, avert, catalogue=None, enseignant
                              'cette semaine, gardé à sa place')
             cands = [e]
         if reste or u < 0:
-            avert.append(f'S{semaine} · {f["code"]} ({quand}) : cours figé qui ne commence pas sur la grille '
-                         f'du calcul (pas de {reg.pas} min depuis {_hhmm(reg.debut)}), pas gardé')
+            avert.append(f'S{semaine} · {f["code"]} ({quand}) : cours figé qui commence avant le début de la '
+                         f'grille du calcul ({_hhmm(reg.debut)}), pas gardé')
             continue
         if e is None:
             avert.append(f'S{semaine} · {f["code"]} ({quand}) : cours figé sans séance correspondante dans la '
@@ -799,6 +877,8 @@ def appliquer_figes(evts, figes, reg, semaine, avert, catalogue=None, enseignant
             continue
         cands.remove(e)
         e.fixe = (int(f['day_of_week']), int(u))
+        if exact:
+            e.lon, e.exact, e.duree_pas = couvre, exact, (exact[1] - exact[0]) / reg.pas
         e.salle_fixe = f['room_id']
         e.origine = f.get('origine')
         if f.get('hp_jour') is not None:
@@ -1151,7 +1231,10 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
                              f'({"enseignant pris par une autre année" if pris else "jour fermé ou créneau bloqué"})')
             continue
         interdit = don.dispos_de(e.enseignant, semaine)[0] if e.enseignant else set()
-        poss = []
+        # horaires et créneaux « indisponible » de sa promotion pour ce type de séance
+        promo = set().union(*(don.pref_promo(an, f, e.type, semaine)[0]
+                              for an, f, _, _ in e.public if f in ('FTP', 'ALT')))
+        poss, sans_promo = [], 0
         autorises = sorted(reg.debuts_pour(e.lon))
         for d in J:
             for u in autorises:
@@ -1160,10 +1243,15 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
                     continue
                 if e.enseignant and any((e.enseignant, d, v) in ens_occupe for v in range(u, u + e.lon)):
                     continue
+                sans_promo += 1
+                if any(c in promo for c in couvre):
+                    continue
                 poss.append((d, u))
         debuts[e.idx] = poss
         if not poss:
-            avert.append(f'S{semaine} · {e.libelle} : aucun créneau compatible avec les dispos')
+            avert.append(f'S{semaine} · {e.libelle} : aucun créneau compatible '
+                         + ('avec les horaires et préférences de sa promotion (Contraintes › Promotions)'
+                            if sans_promo else 'avec les dispos'))
 
     # Structures indépendantes du modèle
     atomes = _atomes(evts)
@@ -1189,6 +1277,27 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
     espacement = _espacement_matieres(evts, maximaux)
     coupure = (reg.dejeuner[0] + reg.dejeuner[1]) // 2 if reg.dejeuner else 13 * 60
     b = max(0, min(U, math.ceil((coupure - reg.debut) / reg.pas)))
+
+    # Préférences de placement des promotions (Contraintes) : coûts par pas de
+    # chaque séance non figée, une table par promotion qu'elle touche (la pire compte)
+    couts_promo = {}
+    for e in evts:
+        if not e.fixe:
+            cs = [don.pref_promo(an, f, e.type, semaine)[1] for an, f, _, _ in e.public if f in ('FTP', 'ALT')]
+            couts_promo[e.idx] = [c for c in cs if c]
+
+    def cout_promo(e, d, u):
+        cs = couts_promo.get(e.idx)
+        return sum(max(c.get((d, w), 0.0) for c in cs) for w in range(u, u + e.lon)) if cs else 0.0
+
+    def dejeuner_atome(k):
+        """Pause repas des étudiants d'un atome : celle de leur promotion (Contraintes)."""
+        an, face = atomes[maximaux[k]][:2]
+        if face in ('FTP', 'ALT'):
+            return don.dejeuner_promo(an, face)
+        communs = set.intersection(*({(a, f) for a, f, _, _ in e.public} for e in par_atome[k]))
+        communs = {c for c in communs if c[1] in ('FTP', 'ALT')}
+        return don.dejeuner_promo(*communs.pop()) if len(communs) == 1 else reg.dejeuner
 
     def se_croisent(e1, e2):
         # un étudiant en commun d'après les listes de groupes, sinon parts d'effectif qui se recouvrent
@@ -1264,10 +1373,10 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
         for tid, es in par_ens.items():
             max_pas = int(float(don.enseignants[tid].get('max_hours_day') or 6) * 60 // reg.pas)
             cmtd = [e for e in es if e.type in ('CM', 'TD')]
-            if sum(e.lon for e in cmtd) <= max_pas:
+            if sum(e.charge for e in cmtd) <= max_pas:
                 continue
             for d in J:
-                termes = [e.lon * v for e in cmtd for dd, _, v in vars_de[e.idx] if dd == d]
+                termes = [e.charge * v for e in cmtd for dd, _, v in vars_de[e.idx] if dd == d]
                 if termes:
                     prob += pulp.lpSum(termes) <= max_pas, f'max_jour_{tid}_{d}'
 
@@ -1298,6 +1407,16 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
                     k = sum(c_ens.get((d, w), 0.0) for w in range(u, u + e.lon))
                     if k:
                         cout['pref_enseignant'].append(P['pref_enseignant'] * k * v)
+
+        # Préférences de placement des promotions par type de séance (Contraintes)
+        if P.get('pref_promo'):
+            for e in evts:
+                if not couts_promo.get(e.idx):
+                    continue
+                for d, u, v in vars_de[e.idx]:
+                    k = cout_promo(e, d, u)
+                    if k:
+                        cout['pref_promo'].append(P['pref_promo'] * k * v)
 
         # Soirées (après reg.soiree) et samedi : permis, mais pris en dernier
         if P['soir_samedi']:
@@ -1370,28 +1489,37 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
         demi_journees(par_ens, 'demi_journee_enseignant', 'hdE')
         demi_journees(par_atome, 'demi_journee_groupe', 'hdG')
 
-        # Pause déjeuner (TutorsLunchBreak / GroupsLunchBreak)
-        if reg.dejeuner and P['dejeuner']:
-            w0 = max(0, (reg.dejeuner[0] - reg.debut) // reg.pas)
-            w1 = min(U, math.ceil((reg.dejeuner[1] - reg.debut) / reg.pas))
-            libre = math.ceil(reg.dejeuner[2] / reg.pas)
-            tolere = (w1 - w0) - libre
-            if w1 > w0 and libre > 0:
-                for prefixe, groupes in (('dejE', par_ens), ('dejG', par_atome)):
-                    for cle, es in groupes.items():
-                        if sum(e.lon for e in es) <= tolere:
-                            continue
-                        for d in J:
-                            termes = []
-                            for e in es:
-                                for dd, u, v in vars_de[e.idx]:
-                                    n = len(set(range(u, u + e.lon)) & set(range(w0, w1)))
-                                    if dd == d and n:
-                                        termes.append(n * v)
-                            if termes:
-                                s = pulp.LpVariable(f'{prefixe}_{cle}_{d}', lowBound=0)
-                                prob += pulp.lpSum(termes) <= tolere + s
-                                cout['dejeuner'].append(P['dejeuner'] * s)
+        # Pause déjeuner (TutorsLunchBreak / GroupsLunchBreak) : celle du calcul pour les
+        # enseignants, celle de leur promotion pour les étudiants (Contraintes)
+        def fenetre(dej):
+            if not dej:
+                return None
+            w0 = max(0, (dej[0] - reg.debut) // reg.pas)
+            w1 = min(U, math.ceil((dej[1] - reg.debut) / reg.pas))
+            libre = math.ceil(dej[2] / reg.pas)
+            return (w0, w1, libre) if w1 > w0 and libre > 0 else None
+
+        if P['dejeuner']:
+            pauses = [('dejE', cle, es, fenetre(reg.dejeuner)) for cle, es in par_ens.items()]
+            pauses += [('dejG', k, es, fenetre(dejeuner_atome(k))) for k, es in par_atome.items()]
+            for prefixe, cle, es, fen in pauses:
+                if not fen:
+                    continue
+                w0, w1, libre = fen
+                tolere = (w1 - w0) - libre
+                if sum(e.lon for e in es) <= tolere:
+                    continue
+                for d in J:
+                    termes = []
+                    for e in es:
+                        for dd, u, v in vars_de[e.idx]:
+                            n = len(set(range(u, u + e.lon)) & set(range(w0, w1)))
+                            if dd == d and n:
+                                termes.append(n * v)
+                    if termes:
+                        s = pulp.LpVariable(f'{prefixe}_{cle}_{d}', lowBound=0)
+                        prob += pulp.lpSum(termes) <= tolere + s
+                        cout['dejeuner'].append(P['dejeuner'] * s)
 
         # Espacement d'une matière pour un même groupe d'étudiants (CM, TD, TP confondus) :
         # pas deux séances le même jour (s), si possible pas deux jours de suite (l),
@@ -1465,13 +1593,6 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
                     for k1 in avant:
                         if rang[k1] == r:
                             precede(dernier[k1], premier[k2], 'ordre_cm_td_tp', 'ordre')
-        for pred, succ in don.enchainements:
-            for k1 in chaines:
-                if k1[0] != pred:
-                    continue
-                for k2 in chaines:
-                    if k2[0] == succ and se_croisent(dernier[k1], premier[k2]):
-                        precede(dernier[k1], premier[k2], 'enchainement', 'ench')
         return prob, x, vars_de, cout
 
     def cles_de(e):
@@ -1512,7 +1633,7 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
                 for d, u in debuts[e.idx]:
                     if rang_jour[d] * U + u < fin_prec:
                         continue
-                    if max_pas is not None and cmtd[(e.enseignant, d)] + e.lon > max_pas:
+                    if max_pas is not None and cmtd[(e.enseignant, d)] + e.charge > max_pas:
                         continue
                     ok = True
                     for w in range(u, u + e.lon):
@@ -1543,7 +1664,8 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
                         heures = [reg.debut + w * reg.pas for w in range(u, u + e.lon)]
                         tard = (P['soir_samedi'] * (e.lon if d == 5 else sum(1 for m in heures if m >= reg.soiree))
                                 + (P.get('cm_td_tard', 0) * sum(1 for m in heures if m >= reg.cm_td_fin)
-                                   if e.type in ('CM', 'TD') else 0))
+                                   if e.type in ('CM', 'TD') else 0)
+                                + P.get('pref_promo', 0) * cout_promo(e, d, u))
                         score = (meme, voisin, tard, max(charge[(c, d)] for c in cles) if cles else 0,
                                  -u if e.type.startswith('TP') else u)
                         if meilleur is None or score < meilleur[0]:
@@ -1561,7 +1683,7 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
                 for k in atomes_de[e.idx]:
                     matj[(k, e.course_id, d)] += 1
                 if max_pas is not None:
-                    cmtd[(e.enseignant, d)] += e.lon
+                    cmtd[(e.enseignant, d)] += e.charge
                 fin_prec = rang_jour[d] * U + u + e.lon
         return {f'x_{e.idx}_{d}_{u}': 1 if choisi.get(e.idx) == (d, u) else 0
                 for e in evts for d, u in debuts[e.idx]}
@@ -1917,10 +2039,13 @@ def generer(db, data, etudiants=None):
         nom_ens = lambda t: don.enseignants[t]['name'] if t in don.enseignants else None   # noqa: E731
         for e, d, u in placements:
             debut = reg.debut + u * reg.pas
+            fin = debut + e.lon * reg.pas
+            if e.exact and e.fixe == (d, u):          # cours figé hors grille : son heure exacte
+                debut, fin = e.exact
             rid = salles.get(e.idx)
             creneaux.append({
                 'course_session_id': e.session_id, 'week_number': w, 'day_of_week': d,
-                'start_time': _hhmm(debut), 'end_time': _hhmm(debut + e.lon * reg.pas),
+                'start_time': _hhmm(debut), 'end_time': _hhmm(fin),
                 'room_id': rid, 'teacher_id': e.enseignant, 'formation_type': e.formation,
                 # groupe noté seulement quand la séance en a plusieurs (sinon NULL)
                 'group_index': e.groupe if e.nb_groupes > 1 else None,
@@ -1939,7 +2064,8 @@ def generer(db, data, etudiants=None):
             conflits.append({'week': w, 'session_id': e.session_id, 'course': e.code, 'type': e.type,
                              'group': e.groupe if e.nb_groupes > 1 else None, 'teacher_id': e.enseignant,
                              'teacher_name': nom_ens(e.enseignant), 'year_group': e.annee,
-                             'form_type': e.formation, 'hours': e.lon * reg.pas / 60,
+                             'form_type': e.formation,
+                             'hours': (e.exact[1] - e.exact[0]) / 60 if e.exact else e.lon * reg.pas / 60,
                              'reason': ('Cours figé : sa place n\'est plus possible' if e.fixe
                                         else 'Aucun créneau compatible (enseignant, groupe ou salle)')})
         infos.update({'places': len(placements), 'non_places': len(non_places),
@@ -1962,6 +2088,7 @@ def generer(db, data, etudiants=None):
         'moteur': 'pulp', 'solveur': nom_solveur, 'simulation': reg.simulation,
         'generated_slots': ecrits if not reg.simulation else len(creneaux),
         'weeks_processed': len(ok), 'conflicts': conflits[:200], 'nb_conflits': len(conflits),
+        'semaines_ecrites': [] if reg.simulation else list(ok),
         'semaines': rapport, 'semaines_restantes': restantes,
         'charges': [c for c in charges if c['alerte']], 'avertissements': avert[:300],
         'duree_s': round(time.monotonic() - t_debut, 1),

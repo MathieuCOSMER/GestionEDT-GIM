@@ -2335,6 +2335,16 @@ def _apply_migrations(db):
             FOREIGN KEY (teacher_id) REFERENCES teachers(id) ON DELETE CASCADE
         )
     ''')
+    # Indisponibilités (Contraintes enseignant) : l'enseignant déclare les avoir posées
+    # dans Hyperplanning (hp_saisies_at, comparée au dernier import de ses hachures) et
+    # valide sa grille de dispos du site (dispos_validees_at, comparée à dispos_maj_at,
+    # dernier enregistrement de la grille, par lui ou par l'administration).
+    # Dates locales « AAAA-MM-JJ HH:MM », comme imported_at des imports Hyperplanning.
+    for col in ('hp_saisies_at', 'dispos_validees_at', 'dispos_maj_at'):
+        try:
+            db.execute(f'ALTER TABLE teacher_constraints ADD COLUMN {col} TEXT')
+        except sqlite3.OperationalError:
+            pass
     # Disponibilités propres à une semaine (comme les indisponibilités d'Hyperplanning,
     # posées sur une ou plusieurs semaines) : grille complète de la semaine, une case
     # par demi-heure (cf. _DSP_*), qui remplace pour cette semaine-là la semaine type
@@ -2363,6 +2373,21 @@ def _apply_migrations(db):
             source      TEXT,
             imported_at TEXT DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (teacher_id, week_number),
+            FOREIGN KEY (teacher_id) REFERENCES teachers(id) ON DELETE CASCADE
+        )
+    ''')
+    # Grille de dispos de chaque enseignant au moment où l'EDT d'une semaine a été
+    # calculé (« Optimiser l'EDT », Service › Planning) : une grille qui a changé depuis
+    # rend l'EDT de la semaine à revoir (Notifications, Service › Contraintes).
+    # fin_semaine : samedi de la semaine (« AAAA-MM-JJ ») — les semaines passées ne comptent plus.
+    db.execute('''
+        CREATE TABLE IF NOT EXISTS edt_calcul_dispos (
+            week_number INTEGER NOT NULL,
+            teacher_id  INTEGER NOT NULL,
+            grille      TEXT NOT NULL,
+            calcule_le  TEXT NOT NULL,
+            fin_semaine TEXT,
+            PRIMARY KEY (week_number, teacher_id),
             FOREIGN KEY (teacher_id) REFERENCES teachers(id) ON DELETE CASCADE
         )
     ''')
@@ -2466,7 +2491,7 @@ def _apply_migrations(db):
     ''')
     # Ordonnancement : la partie visée de la matière « pred » (toute la matière si
     # '', sinon CM / TD / TP / PT) doit être terminée avant le début de la partie
-    # visée de la matière « succ ». Posé dans Contraintes Matière, sur la matière
+    # visée de la matière « succ ». Posé dans Contraintes › Matière, sur la matière
     # « succ », par ses intervenants ou l'admin (/api/courses/<id>/orderings).
     _ORDERING_DDL = '''
         CREATE TABLE IF NOT EXISTS {name} (
@@ -2832,7 +2857,7 @@ def _apply_migrations(db):
         )
     ''')
 
-    # Vœux de répartition hebdomadaire d'une matière (Contraintes Matière) : nombre
+    # Vœux de répartition hebdomadaire d'une matière (Contraintes › Matière) : nombre
     # de séances semaine après semaine, dans l'ordre et SANS numéro de semaine (la
     # place dans le calendrier revient à l'admin / au responsable FTP), pour chaque
     # face × type. `data` (JSON) : {"<formation_type>:<CM|TD|TP|PT>": [séances par semaine, dans l'ordre]}.
@@ -2845,6 +2870,48 @@ def _apply_migrations(db):
             data       TEXT NOT NULL DEFAULT '{}',
             updated_by TEXT,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
+        )
+    ''')
+    # Contraintes des promotions (Service › Contraintes › Promotions), par
+    # année d'études × face : horaires des cours (premier début, dernière fin, 'HH:MM'),
+    # pause repas des étudiants (fenêtre et minutes libres, 0 = aucune) ; NULL = réglage
+    # par défaut du calcul de l'EDT (8 h → 20 h, 12 h → 14 h dont 1 h libre)
+    db.execute('''
+        CREATE TABLE IF NOT EXISTS promo_timing (
+            year_group INTEGER NOT NULL,
+            formation  TEXT NOT NULL,
+            debut      TEXT,
+            fin        TEXT,
+            dej_debut  TEXT,
+            dej_fin    TEXT,
+            dej_libre  INTEGER,
+            updated_by TEXT,
+            updated_at TEXT,
+            PRIMARY KEY (year_group, formation)
+        )
+    ''')
+    # … et préférences de placement de chaque type de séance (CM, TD, TP, PT) : grille au
+    # format des dispos enseignant ('0' interdit, '1' préféré … '4' dernier recours, '.'
+    # fermé), semaine type (week_number 0) et semaines particulières
+    db.execute('''
+        CREATE TABLE IF NOT EXISTS promo_timing_grilles (
+            year_group  INTEGER NOT NULL,
+            formation   TEXT NOT NULL,
+            type        TEXT NOT NULL,
+            week_number INTEGER NOT NULL,
+            grille      TEXT NOT NULL,
+            PRIMARY KEY (year_group, formation, type, week_number)
+        )
+    ''')
+    # Verrou d'une matière dans Contraintes › Matière, posé par un intervenant : son texte,
+    # sa répartition souhaitée et ses matières à placer avant ne se modifient plus, hors
+    # de ses intervenants, qu'une fois le verrou levé (l'administration doit le décocher)
+    db.execute('''
+        CREATE TABLE IF NOT EXISTS course_locks (
+            course_id INTEGER PRIMARY KEY,
+            locked_by TEXT,
+            locked_at TEXT,
             FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
         )
     ''')
@@ -3124,6 +3191,18 @@ def _apply_migrations(db):
                                WHERE NOT {_HORS_REPARTITION_SQL})''')
     except sqlite3.OperationalError:
         pass                # base sans ces tables (création en cours)
+    # Imports d'Hyperplanning faits avant le 2026-12-04 : leurs indisponibilités sont
+    # peintes en rouge dans les grilles, une fois (comme le fait désormais l'import)
+    try:
+        if not db.execute("SELECT 1 FROM app_settings WHERE key = 'hp_rouge_peint'").fetchone():
+            par_prof = {}
+            for tid, w, g in db.execute('SELECT teacher_id, week_number, grille FROM teacher_availability_hp'):
+                par_prof.setdefault(tid, {})[w] = g
+            for tid, hp in par_prof.items():
+                _dispos_hp_peindre(db, tid, hp)
+            db.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('hp_rouge_peint', '1')")
+    except sqlite3.OperationalError:
+        pass
     db.commit()
 
 def get_year_config():
@@ -3281,7 +3360,7 @@ import re as _re
 # Reconnaît /api/courses/<id>/content et /constraints (autorisés aux intervenants en écriture)
 _COURSE_CONTENT_RE = _re.compile(r'^/api/courses/\d+/(content|constraints)$')
 # Reconnaît /api/constraints/me[...] (l'enseignant gère SES propres contraintes)
-_CONSTRAINTS_SELF_RE = _re.compile(r'^/api/constraints/me(/file|/dispos)?$')
+_CONSTRAINTS_SELF_RE = _re.compile(r'^/api/constraints/me(/file|/dispos|/etat)?$')
 # Reconnaît la saisie de notes par sous-matière (onglet Saisie Notes) : ouverte
 # aux enseignants avec promo_access, l'autorisation fine (colonne éditable,
 # référent) est vérifiée dans les handlers.
@@ -3344,14 +3423,15 @@ _YEAR_OVERRIDE_PREFIXES = (
     '/api/weekly-hours',         # édition des heures depuis la répartition
     '/api/course-sessions',
     '/api/teachers',
-    '/api/courses',              # onglets Matières et Contraintes Matière
+    '/api/courses',              # onglets Matières et Contraintes › Matière
     '/api/semesters',
     '/api/rooms',                # listes du modal matière
     '/api/matieres-programme',
     '/api/matiere-referents',
-    '/api/course-orderings',     # lecture seule (répartition, Contraintes Matière)
+    '/api/course-orderings',     # lecture seule (répartition, Contraintes › Matière)
     '/api/hetd-coeffs',
     '/api/constraints',
+    '/api/promo-timing',         # Contraintes › Promotions
     '/api/my-account',           # onglet Mon Compte (contact + heures hors GIM)
     '/api/external-hours',       # heures hors GIM publiques (admin, Bilan Global)
     '/api/qr-attendance',        # appel par QR code, choisi dans le Bilan Global
@@ -3793,8 +3873,10 @@ _TAB_TREE = [
         # EDT de l'appli semaine par semaine ; modifier = importer l'EDT d'Hyperplanning (iCal)
         _tn('svc:planning', 'Planning', [_TA, _RF], [_TA, _RF]),
         _tn('svc:matieres', 'Matières', [_TA, _RF], [_TA, _RF]),
-        _tn('svc:contraintes', 'Contraintes Enseignant', _TALL + [_RF], _TALL + [_RF]),
-        _tn('svc:contraintes-matiere', 'Contraintes Matière', _TALL + [_RF], _TALL + [_RF]),
+        # Contraintes : sous-onglets Enseignants (les siennes ; toutes en administration)
+        # et Promotions (horaires, pause repas, préférences par type : modifiables en administration)
+        _tn('svc:contraintes', 'Contraintes › Enseignants et Promotions', _TALL + [_RF], _TALL + [_RF]),
+        _tn('svc:contraintes-matiere', 'Contraintes › Matière', _TALL + [_RF], _TALL + [_RF]),
         _tn('svc:comparaison', 'Comparaison', [_TA, _RF]),
     ]),
     _tn('nav:enseignants', 'Enseignants', [_TA, _RF], [_TA], place='dans Service'),
@@ -3878,7 +3960,7 @@ _WRITE_TAB_RULES = [(_re.compile(rx), keys, opts) for rx, keys, opts in [
     (r'^/api/teachers(/\d+)?$', ['nav:enseignants'], ''),
     (r'^/api/teachers/\d+/availability$', ['nav:enseignants'], ''),
     (r'^/api/courses/\d+/content$', ['prog:contenu'], ''),
-    (r'^/api/courses/\d+/(constraints|wishes|orderings(/\d+)?)$', ['svc:contraintes-matiere'], ''),
+    (r'^/api/courses/\d+/(constraints|wishes|orderings(/\d+)?|lock)$', ['svc:contraintes-matiere'], ''),
     (r'^/api/courses(/\d+)?$', ['svc:matieres'], ''),
     (r'^/api/courses/\d+/(teaching-hours|weekly-distribution)$', ['svc:matieres'], ''),
     (r'^/api/course-sessions(/\d+)?$', ['svc:matieres'], ''),
@@ -3897,8 +3979,12 @@ _WRITE_TAB_RULES = [(_re.compile(rx), keys, opts) for rx, keys, opts in [
     (r'^/api/(checks|export)/repartition$', ['rep:annuelle'], 'readlike'),
     (r'^/api/edt-planned-weeks$', ['rep:jour'], ''),
     (r'^/api/compare/hyperplanning$', ['svc:comparaison'], 'readlike'),
-    (r'^/api/constraints/me(/file|/dispos)?$', ['svc:contraintes'], ''),
+    (r'^/api/constraints/me(/file|/dispos|/etat)?$', ['svc:contraintes'], ''),
     (r'^/api/constraints/\d+/dispos$', ['svc:contraintes'], 'strict'),
+    # Contraintes écrites d'un enseignant modifiées par l'administration
+    (r'^/api/constraints/\d+$', ['svc:contraintes'], 'strict'),
+    # Contraintes des promotions : horaires, pause repas, préférences par type
+    (r'^/api/promo-timing(/.*)?$', ['svc:contraintes'], 'strict'),
     # Import des indisponibilités d'Hyperplanning (PDF) et retrait d'un import (les
     # jours fériés et ponts du Calendrier se relèvent dans l'iCal, lu par la page)
     (r'^/api/constraints/dispos/hp/(fichier|lire)$', ['svc:contraintes'], 'strict'),
@@ -4395,18 +4481,57 @@ def _constraints_year_dir():
 
 def _constraint_row(teacher_id):
     return get_db().execute(
-        'SELECT teacher_id, content, file_path, file_original, updated_at '
+        'SELECT teacher_id, content, file_path, file_original, updated_at, '
+        '       hp_saisies_at, dispos_validees_at, dispos_maj_at '
         'FROM teacher_constraints WHERE teacher_id=?', (teacher_id,)).fetchone()
 
-def _constraint_payload(row, teacher_name=None):
+def _hp_dernier_import(teacher_id):
+    """Date du dernier import des indisponibilités Hyperplanning de l'enseignant (ou None)."""
+    r = get_db().execute('SELECT MAX(imported_at) FROM teacher_availability_hp WHERE teacher_id = ?',
+                         (teacher_id,)).fetchone()
+    return r[0] if r else None
+
+def _constraint_payload(row, teacher_name=None, teacher_id=None):
+    tid = row['teacher_id'] if row else teacher_id
     return {
-        'teacher_id': row['teacher_id'] if row else None,
+        'teacher_id': tid,
         'teacher_name': teacher_name,
         'content': (row['content'] if row else '') or '',
         'file_original': (row['file_original'] if row else '') or '',
         'has_file': bool(row and row['file_path']),
         'updated_at': (row['updated_at'] if row else '') or '',
+        # indisponibilités déclarées posées dans Hyperplanning / grille du site validée
+        'hp_saisies': (row['hp_saisies_at'] if row else '') or '',
+        'hp_import': (_hp_dernier_import(tid) if tid else '') or '',
+        'dispos_validees': (row['dispos_validees_at'] if row else '') or '',
+        'dispos_maj': (row['dispos_maj_at'] if row else '') or '',
+        # EDT calculé avant sa dernière modification (site ou Hyperplanning)
+        'edt_revoir': _edt_a_revoir(get_db(), tid) if tid else _edt_revoir_vide(),
     }
+
+def _constraint_upsert(teacher_id, **cols):
+    """Écrit des colonnes de teacher_constraints (ligne créée au besoin)."""
+    noms = list(cols)
+    get_db().execute(
+        f'''INSERT INTO teacher_constraints (teacher_id, {", ".join(noms)}) VALUES (?{", ?" * len(noms)})
+            ON CONFLICT(teacher_id) DO UPDATE SET {", ".join(f"{n} = excluded.{n}" for n in noms)}''',
+        (teacher_id, *cols.values()))
+
+def _maintenant():
+    return datetime.now().strftime('%Y-%m-%d %H:%M')
+
+def _date_declaree(v):
+    """Date cochée par l'enseignant (« AAAA-MM-JJ », pas dans le futur) → horodatage
+    comparable aux imports : maintenant si c'est aujourd'hui, sinon la fin de ce jour-là
+    (un import du même jour passe alors pour antérieur : mieux vaut réimporter pour rien
+    que manquer une modification). None : case décochée. ValueError si invalide."""
+    if v in (None, '', False):
+        return None
+    j = datetime.strptime(str(v)[:10], '%Y-%m-%d').date()
+    auj = datetime.now().date()
+    if j > auj:
+        raise ValueError('La date ne peut pas être dans le futur')
+    return _maintenant() if j == auj else f'{j.isoformat()} 23:59'
 
 def _send_constraint_file(row):
     """Envoie le fichier de contrainte en pièce jointe (anti path-traversal)."""
@@ -4442,6 +4567,61 @@ def save_my_constraints():
     if content:
         _notif_sur(_notif_contraintes_lues)
     return jsonify({'content': content or ''})
+
+@app.route('/api/constraints/me/etat', methods=['PUT'])
+def save_my_constraints_etat():
+    """Cases de l'enseignant, chacune avec sa date (« AAAA-MM-JJ », null = décochée) :
+    hp_saisies (indisponibilités posées dans Hyperplanning) et dispos_validees (grille
+    de dispos du site validée). Seules les clés présentes changent."""
+    tid = _current_teacher_id()
+    if not tid:
+        return error_response('Réservé aux enseignants', 403)
+    data = request.get_json(silent=True) or {}
+    cols = {}
+    try:
+        for cle, col in (('hp_saisies', 'hp_saisies_at'), ('dispos_validees', 'dispos_validees_at')):
+            if cle in data:
+                cols[col] = _date_declaree(data.get(cle))
+    except ValueError as e:
+        msg = str(e)
+        return error_response(msg if 'futur' in msg else 'Date invalide', 400)
+    if not cols:
+        return error_response('Rien à enregistrer', 400)
+    db = get_db()
+    revoir = _edt_a_revoir(db, tid)
+    _constraint_upsert(tid, **cols)
+    db.commit()
+    _audit('CONSTRAINTS_ETAT', ip=_client_ip(), user=session.get('user'),
+           **{k: v or '-' for k, v in cols.items()})
+    if any(cols.values()):
+        _notif_sur(_notif_contraintes_lues)
+    if cols.get('hp_saisies_at'):
+        # modifiées dans Hyperplanning après le dernier import : à réimporter ;
+        # après le calcul de l'EDT de semaines à venir : EDT à revoir
+        _hp_reimport_signaler(tid)
+        _edt_revoir_signaler(tid, revoir)
+    return jsonify(_constraint_payload(_constraint_row(tid), session.get('teacher_name'), tid))
+
+@app.route('/api/constraints/<int:teacher_id>', methods=['PUT'])
+def save_teacher_constraints_admin(teacher_id):
+    """L'administration (ou le responsable qui a la main sur l'onglet) modifie les
+    contraintes écrites d'un enseignant. Body {content}."""
+    if not _admin_power('svc:contraintes'):
+        return error_response('Accès réservé à l\'administrateur', 403)
+    db = get_db()
+    t = db.execute('SELECT name FROM teachers WHERE id = ?', (teacher_id,)).fetchone()
+    if not t:
+        return error_response('Enseignant introuvable', 404)
+    content = (request.get_json(silent=True) or {}).get('content')
+    content = content.strip() if isinstance(content, str) else None
+    db.execute('''INSERT INTO teacher_constraints(teacher_id, content, updated_at)
+                  VALUES(?,?,CURRENT_TIMESTAMP)
+                  ON CONFLICT(teacher_id) DO UPDATE SET
+                    content=excluded.content, updated_at=CURRENT_TIMESTAMP''',
+               (teacher_id, content or None))
+    db.commit()
+    _audit('CONSTRAINTS_SAVE', ip=_client_ip(), user=session.get('user'), teacher=teacher_id)
+    return jsonify(_constraint_payload(_constraint_row(teacher_id), t['name'], teacher_id))
 
 @app.route('/api/constraints/me/file', methods=['POST'])
 def upload_my_constraint_file():
@@ -4516,15 +4696,22 @@ def list_constraints():
         return error_response('Accès réservé à l\'administrateur', 403)
     rows = get_db().execute('''
         SELECT t.id AS teacher_id, t.name AS teacher_name,
-               tc.content, tc.file_path, tc.file_original, tc.updated_at
+               tc.content, tc.file_path, tc.file_original, tc.updated_at,
+               tc.hp_saisies_at, tc.dispos_validees_at, tc.dispos_maj_at,
+               (SELECT MAX(th.imported_at) FROM teacher_availability_hp th
+                 WHERE th.teacher_id = t.id) AS hp_import
         FROM teacher_constraints tc
         JOIN teachers t ON t.id = tc.teacher_id
         WHERE (tc.content IS NOT NULL AND tc.content <> '') OR tc.file_path IS NOT NULL
+           OR tc.hp_saisies_at IS NOT NULL OR tc.dispos_validees_at IS NOT NULL
         ORDER BY t.name''').fetchall()
     return jsonify([{
         'teacher_id': r['teacher_id'], 'teacher_name': r['teacher_name'],
         'content': r['content'] or '', 'file_original': r['file_original'] or '',
         'has_file': bool(r['file_path']), 'updated_at': r['updated_at'] or '',
+        'hp_saisies': r['hp_saisies_at'] or '', 'hp_import': r['hp_import'] or '',
+        'dispos_validees': r['dispos_validees_at'] or '', 'dispos_maj': r['dispos_maj_at'] or '',
+        'edt_revoir': _edt_a_revoir(get_db(), r['teacher_id']),
     } for r in rows])
 
 @app.route('/api/constraints/<int:teacher_id>/file', methods=['GET'])
@@ -4695,6 +4882,7 @@ def _dispos_etat(teacher_id):
             'hp': {str(r['week_number']): r['grille'] for r in sorted(hp, key=lambda r: ordre(r['week_number']))},
             'hp_source': dernier['source'] if dernier else None,
             'hp_date': dernier['imported_at'] if dernier else None,
+            'edt_revoir': _edt_a_revoir(db, teacher_id),
             'liste': [{'semaine': w, 'cours': w in cours} for w in liste],
             'annee': fermes['annee'], 'debut': fermes['debut'],
             'fermes': [{'semaine': j['semaine'], 'jour': j['jour'], 'type': j['type'],
@@ -4736,8 +4924,316 @@ def _dispos_enregistrer(teacher_id, data):
     db.execute('DELETE FROM teacher_availability_weeks WHERE teacher_id = ?', (teacher_id,))
     db.executemany('INSERT INTO teacher_availability_weeks (teacher_id, week_number, grille) VALUES (?,?,?)',
                    [(teacher_id, w, g) for w, g in sorted(propres.items())])
+    if typ is None and not sem:
+        # toutes les grilles supprimées : les indisponibilités importées d'Hyperplanning
+        # restent peintes en rouge (« Retirer l'import Hyperplanning » les enlève)
+        _dispos_hp_peindre(db, teacher_id, {r[0]: r[1] for r in db.execute(
+            'SELECT week_number, grille FROM teacher_availability_hp WHERE teacher_id = ?', (teacher_id,))})
     db.commit()
     return None, len(propres)
+
+def _dispos_marquer_maj(teacher_id):
+    """Grille de dispos enregistrée : date gardée pour la comparer à sa validation."""
+    _constraint_upsert(teacher_id, dispos_maj_at=_maintenant())
+    get_db().commit()
+
+# ----- Import Hyperplanning et grille peinte -----
+# L'import d'Hyperplanning peint en rouge (« indisponible ») ses indisponibilités dans la
+# grille de chaque semaine qu'il couvre : sous les hachures, rien d'autre que du rouge.
+# Si l'enseignant ou l'administration modifie ensuite la grille, elle peut s'en écarter
+# (case rouge d'un côté, pas de l'autre) : l'écart se voit dans l'onglet (cases, barre
+# des semaines, « Semaines avec différence ») et l'administration est prévenue
+# (Notifications). Le calcul de l'EDT suit la grille peinte : une zone rouge importée,
+# repeinte depuis, n'est plus fermée.
+
+def _dispos_type_db(db, teacher_id):
+    """Semaine type peinte de l'enseignant (grille _DSP_*), ou la grille par défaut."""
+    cr = [{'jour': r[0], 'debut': r[1], 'fin': r[2], 'niveau': (int(r[4] or 1) if r[3] else 0)}
+          for r in db.execute('SELECT day_of_week, start_time, end_time, available, priority '
+                              'FROM teacher_availability WHERE teacher_id = ?', (teacher_id,))]
+    return _dsp_grille_depuis_creneaux(cr) if cr else _dsp_grille_defaut()
+
+def _dispos_propres_db(db, teacher_id):
+    return {r[0]: r[1] for r in db.execute(
+        'SELECT week_number, grille FROM teacher_availability_weeks WHERE teacher_id = ?', (teacher_id,))}
+
+def _dispos_hp_peindre(db, teacher_id, hp, avant=None):
+    """Peint en rouge, dans la grille de chaque semaine de `hp` ({semaine: grille
+    importée}), les cases indisponibles dans Hyperplanning. Une case rouge que l'import
+    précédent (`avant`, même format) avait posée et que le nouveau ne marque plus reprend
+    le niveau de la semaine type. Une semaine qui redevient la semaine type perd sa
+    grille propre. Pas de commit.
+    Renvoie le nombre de semaines modifiées."""
+    typ = _dispos_type_db(db, teacher_id)
+    propres = _dispos_propres_db(db, teacher_id)
+    n = 0
+    for w, h in hp.items():
+        actuelle = propres.get(w) or typ
+        p, prec = list(actuelle), (avant or {}).get(w) or ''
+        for k, c in enumerate(h[:len(p)]):
+            if p[k] == '.':
+                continue
+            if c == '0':
+                p[k] = '0'
+            elif k < len(prec) and prec[k] == '0' and p[k] == '0':
+                p[k] = typ[k]
+        g = ''.join(p)
+        if g == actuelle:
+            continue
+        if g == typ:
+            db.execute('DELETE FROM teacher_availability_weeks WHERE teacher_id = ? AND week_number = ?',
+                       (teacher_id, w))
+        else:
+            db.execute('INSERT OR REPLACE INTO teacher_availability_weeks (teacher_id, week_number, grille, '
+                       'updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP)', (teacher_id, w, g))
+        n += 1
+    return n
+
+def _dispos_hp_attendue(typ, h):
+    """Semaine type `typ` avec les indisponibilités importées `h` peintes en rouge :
+    la grille que l'import seul donne à cette semaine."""
+    return ''.join('0' if (k < len(h) and h[k] == '0' and c != '.') else c for k, c in enumerate(typ))
+
+def _dispos_semaines_saisies(db, teacher_id):
+    """Nombre de semaines dont la grille a été peinte à la main : celles qu'il suffit
+    à l'import d'Hyperplanning de peindre en rouge ne comptent pas (un enseignant qui
+    n'a rien saisi reste « sans grille », et reçoit les rappels)."""
+    propres = _dispos_propres_db(db, teacher_id)
+    if not propres:
+        return 0
+    hp = {r[0]: r[1] for r in db.execute(
+        'SELECT week_number, grille FROM teacher_availability_hp WHERE teacher_id = ?', (teacher_id,))}
+    if not hp:
+        return len(propres)
+    typ = _dispos_type_db(db, teacher_id)
+    return sum(1 for w, g in propres.items() if w not in hp or g != _dispos_hp_attendue(typ, hp[w]))
+
+def _dispos_ecarts(db, teacher_id):
+    """Semaines importées d'Hyperplanning où la grille peinte dit autre chose :
+    {semaine: nombre de demi-heures rouges d'un côté et pas de l'autre}."""
+    typ = _dispos_type_db(db, teacher_id)
+    propres = _dispos_propres_db(db, teacher_id)
+    out = {}
+    for w, h in db.execute('SELECT week_number, grille FROM teacher_availability_hp WHERE teacher_id = ?',
+                           (teacher_id,)):
+        p = propres.get(w) or typ
+        n = sum(1 for a, b in zip(h, p) if a != '.' and b != '.' and (a == '0') != (b == '0'))
+        if n:
+            out[w] = n
+    return out
+
+def _dispos_ecart_signaler(teacher_id, avant, apres):
+    """Après l'enregistrement d'une grille : si les semaines en écart avec Hyperplanning
+    ont changé, l'administration est prévenue (une notification par enseignant et par
+    année, mise à jour à chaque fois ; « plus aucune différence » quand tout concorde).
+    Sans auteur : l'administrateur qui a lui-même modifié la grille la reçoit aussi."""
+    if set(avant) == set(apres):
+        return
+    r = get_db().execute('SELECT name FROM teachers WHERE id = ?', (teacher_id,)).fetchone()
+    nom = r['name'] if r else f'enseignant {teacher_id}'
+    annee = get_current_year()
+    debut = get_year_config()['academic_start_week']
+    ws = sorted(apres, key=lambda w: (w < debut, w))
+    qui = session.get('teacher_name') or session.get('user') or '?'
+
+    def poser(pdb):
+        groupe = f'ecart_dispos:{annee}:{teacher_id}'
+        lien = {'page': 'contraintes', 'annee': annee, 'teacher_id': teacher_id, 'ecarts': True}
+        if ws:
+            liste = ', '.join(f'S{w}' for w in ws[:15]) + (' …' if len(ws) > 15 else '')
+            _notif_poser(pdb, 'ecart_dispos', f'Dispos ≠ Hyperplanning — {nom} ({annee})',
+                         f"Grille modifiée par {qui} : elle diffère des indisponibilités importées "
+                         f"d'Hyperplanning sur {len(ws)} semaine(s) : {liste}.\n"
+                         "À reporter dans Hyperplanning, ou à corriger dans la grille "
+                         "(Service › Contraintes › Enseignants, « Semaines avec différence »).",
+                         [('droit', 'role:admin')], lien=lien,
+                         data={'semaines': ws, 'demi_heures': sum(apres.values())}, groupe=groupe, acteur='')
+        elif _notif_groupe(pdb, groupe):
+            _notif_poser(pdb, 'ecart_dispos', f'Dispos = Hyperplanning — {nom} ({annee})',
+                         f"Grille modifiée par {qui} : plus aucune différence avec les indisponibilités "
+                         "importées d'Hyperplanning.", [('droit', 'role:admin')], lien=lien,
+                         data={'semaines': []}, groupe=groupe, acteur='')
+    _notif_sur(poser)
+
+# ----- EDT calculé avant une modification des dispos -----
+# Le calcul de l'EDT (« Optimiser l'EDT ») garde, pour chaque semaine écrite, la grille
+# de chaque enseignant (edt_calcul_dispos). L'EDT d'une semaine à venir est à revoir
+# pour un enseignant quand sa grille a changé depuis (lui, l'administration, un import
+# d'Hyperplanning), ou quand il dit avoir modifié ses indisponibilités dans Hyperplanning
+# après ce calcul et qu'elles ne sont pas encore importées. L'administration est
+# prévenue (Notifications) ; un nouveau calcul de la semaine, ou une grille revenue à
+# ce qu'elle était, règle la question.
+
+def _edt_revoir_vide():
+    return {'grille': [], 'hp': [], 'semaines': [], 'hp_le': '', 'calcule_le': {}}
+
+def _edt_revoir_semaines(r):
+    """Semaines à revoir (grille changée ou Hyperplanning), dans l'ordre de l'année."""
+    return r['semaines']
+
+def _edt_a_revoir(db, teacher_id):
+    """Semaines à venir dont l'EDT a été calculé avant une modification des dispos de
+    l'enseignant : {'grille': [semaines dont la grille a changé depuis le calcul],
+    'hp': [autres semaines calculées avant la modification déclarée dans Hyperplanning,
+    pas encore importée], 'hp_le': cette date, 'calcule_le': {semaine: date du calcul}}."""
+    out = _edt_revoir_vide()
+    auj = datetime.now().strftime('%Y-%m-%d')
+    try:
+        calc = db.execute('''SELECT week_number, grille, calcule_le, fin_semaine FROM edt_calcul_dispos
+                             WHERE teacher_id = ? AND (fin_semaine IS NULL OR fin_semaine >= ?)''',
+                          (teacher_id, auj)).fetchall()
+    except sqlite3.OperationalError:          # base pas encore migrée
+        return out
+    if not calc:
+        return out
+    typ, propres = _dispos_type_db(db, teacher_id), _dispos_propres_db(db, teacher_id)
+    ordre = {r[0]: r[3] or '' for r in calc}
+    for w, g, le, _ in calc:
+        if (propres.get(w) or typ) != g:
+            out['grille'].append(w)
+            out['calcule_le'][w] = le
+    r = db.execute('SELECT hp_saisies_at FROM teacher_constraints WHERE teacher_id = ?', (teacher_id,)).fetchone()
+    hp_le = r[0] if r else None
+    if hp_le:
+        imp = db.execute('SELECT MAX(imported_at) FROM teacher_availability_hp WHERE teacher_id = ?',
+                         (teacher_id,)).fetchone()[0]
+        if not imp or imp < hp_le:
+            out['hp_le'] = hp_le
+            for w, _, le, _ in calc:
+                if le < hp_le and w not in out['calcule_le']:
+                    out['hp'].append(w)
+                    out['calcule_le'][w] = le
+    out['grille'].sort(key=lambda w: ordre[w])
+    out['hp'].sort(key=lambda w: ordre[w])
+    out['semaines'] = sorted(out['grille'] + out['hp'], key=lambda w: ordre[w])
+    out['calcule_le'] = {str(w): v for w, v in out['calcule_le'].items()}
+    return out
+
+def _edt_calcul_noter(db, semaines):
+    """Après le calcul de l'EDT des `semaines` : la grille de chaque enseignant est gardée
+    (référence des modifications à venir)."""
+    semaines = sorted({int(w) for w in semaines})
+    if not semaines:
+        return
+    import solveur_edt
+    annee = get_current_year()
+    debut = get_year_config()['academic_start_week']
+    fins = {}
+    for w in semaines:
+        d = solveur_edt.dates_semaine(w, annee, debut)
+        fins[w] = d[-1].isoformat() if d else None
+    maintenant = _maintenant()
+    lignes = []
+    for (tid,) in db.execute('SELECT id FROM teachers').fetchall():
+        typ, propres = _dispos_type_db(db, tid), _dispos_propres_db(db, tid)
+        lignes += [(w, tid, propres.get(w) or typ, maintenant, fins[w]) for w in semaines]
+    db.executemany('DELETE FROM edt_calcul_dispos WHERE week_number = ?', [(w,) for w in semaines])
+    db.executemany('INSERT INTO edt_calcul_dispos (week_number, teacher_id, grille, calcule_le, fin_semaine) '
+                   'VALUES (?,?,?,?,?)', lignes)
+    db.commit()
+
+def _edt_liste_sem(ws, n=15):
+    return ', '.join(f'S{w}' for w in ws[:n]) + (' …' if len(ws) > n else '')
+
+def _edt_dates_calcul(dates):
+    """« le 04/12/2026 » ou « entre le 01/12/2026 et le 04/12/2026 »."""
+    js = sorted({str(d)[:10] for d in dates if d})
+    if not js:
+        return ''
+    if len(js) == 1:
+        return f'le {_notif_date_fr(js[0])}'
+    return f'entre le {_notif_date_fr(js[0])} et le {_notif_date_fr(js[-1])}'
+
+def _edt_revoir_signaler(teacher_id, avant, origine=None):
+    """Des semaines calculées deviennent à revoir pour l'enseignant (par rapport à
+    `avant`, résultat de _edt_a_revoir) : l'administration est prévenue. Une notification
+    par enseignant et par année, mise à jour (et de nouveau non lue) à chaque fois.
+    Sans auteur : l'administrateur qui a lui-même modifié la grille la reçoit aussi."""
+    db = get_db()
+    apres = _edt_a_revoir(db, teacher_id)
+    if not (set(apres['grille']) | set(apres['hp'])) - (set(avant['grille']) | set(avant['hp'])):
+        return
+    r = db.execute('SELECT name FROM teachers WHERE id = ?', (teacher_id,)).fetchone()
+    nom = r['name'] if r else f'enseignant {teacher_id}'
+    annee = get_current_year()
+    qui = origine or ('par ' + (session.get('teacher_name') or session.get('user') or '?'))
+    cal = apres['calcule_le']
+    lignes = []
+    if apres['grille']:
+        lignes.append(f"Grille de dispos modifiée {qui} après le calcul de l'EDT "
+                      f"({_edt_dates_calcul(cal[str(w)] for w in apres['grille'])}) : "
+                      f"{_edt_liste_sem(apres['grille'])}.")
+    if apres['hp']:
+        lignes.append(f"{nom} indique avoir modifié ses indisponibilités dans Hyperplanning le "
+                      f"{_notif_date_fr(apres['hp_le'])}, après le calcul de l'EDT de "
+                      f"{_edt_liste_sem(apres['hp'])} ; elles ne sont pas encore importées "
+                      "(Service › Contraintes › Enseignants, « Importer les indisponibilités d'Hyperplanning »).")
+    lignes.append("Recalculez ces semaines (Service › Planning, « Optimiser l'EDT ») ou vérifiez "
+                  "que leurs cours restent possibles.")
+    ws = _edt_revoir_semaines(apres)
+
+    def poser(pdb):
+        _notif_poser(pdb, 'edt_dispos', f'EDT à revoir — {nom} ({annee})', '\n'.join(lignes),
+                     [('droit', 'role:admin')],
+                     lien={'page': 'contraintes', 'annee': annee, 'teacher_id': teacher_id, 'semaines': ws},
+                     data={'annee': annee, 'teacher_id': teacher_id, 'semaines': ws},
+                     groupe=f'edt_dispos:{annee}:{teacher_id}', acteur='')
+    _notif_sur(poser)
+
+def _hp_reimport_signaler(teacher_id):
+    """L'enseignant dit avoir modifié ses indisponibilités dans Hyperplanning après le
+    dernier import les concernant (ou sans import) : l'administration est prévenue
+    qu'il faut les réimporter (une notification par enseignant et par année)."""
+    row = _constraint_row(teacher_id)
+    hp_le = row['hp_saisies_at'] if row else None
+    imp = _hp_dernier_import(teacher_id)
+    if not hp_le or (imp and imp >= hp_le):
+        return
+    r = get_db().execute('SELECT name FROM teachers WHERE id = ?', (teacher_id,)).fetchone()
+    nom = r['name'] if r else f'enseignant {teacher_id}'
+    annee = get_current_year()
+    corps = (f"{nom} indique avoir modifié ses indisponibilités dans Hyperplanning le {_notif_date_fr(hp_le)}"
+             + (f", après le dernier import les concernant ({_notif_date_fr(imp)})" if imp
+                else " ; aucun import d'Hyperplanning ne le concerne encore") + ".\n"
+             "Imprimez à nouveau son emploi du temps (ou les « Occupations ») depuis Hyperplanning et importez-le : "
+             "Service › Contraintes › Enseignants, « Importer les indisponibilités d'Hyperplanning ».")
+
+    def poser(pdb):
+        _notif_poser(pdb, 'hp_reimport', f'Hyperplanning à réimporter — {nom} ({annee})', corps,
+                     [('droit', 'role:admin')],
+                     lien={'page': 'contraintes', 'annee': annee, 'teacher_id': teacher_id},
+                     data={'annee': annee, 'teacher_id': teacher_id},
+                     groupe=f'hp_reimport:{annee}:{teacher_id}')
+    _notif_sur(poser)
+
+def _notif_etat_dispos(annee, lst):
+    """État actuel des notifications « EDT à revoir » et « Hyperplanning à réimporter »
+    d'une année : [(item, type, teacher_id)]."""
+    path = db_path_for_year(annee) if (annee and _is_year(annee)) else None
+    if not (path and os.path.isfile(path)):
+        return
+    ydb = _open_connection(path)
+    try:
+        for it, kind, tid in lst:
+            if kind == 'edt_dispos':
+                ws = _edt_revoir_semaines(_edt_a_revoir(ydb, tid))
+                it['etat'] = ({'texte': 'Encore à revoir : ' + _edt_liste_sem(ws, 8), 'ok': False} if ws
+                              else {'texte': 'Plus rien à revoir', 'ok': True})
+            else:
+                r = ydb.execute('SELECT hp_saisies_at FROM teacher_constraints WHERE teacher_id = ?', (tid,)).fetchone()
+                imp = ydb.execute('SELECT MAX(imported_at) FROM teacher_availability_hp WHERE teacher_id = ?',
+                                  (tid,)).fetchone()[0]
+                hp_le = r[0] if r else None
+                if not hp_le:
+                    it['etat'] = {'texte': "Case décochée par l'enseignant", 'ok': True}
+                elif imp and imp >= hp_le:
+                    it['etat'] = {'texte': f'Réimporté le {_notif_date_fr(imp)}', 'ok': True}
+                else:
+                    it['etat'] = {'texte': 'À réimporter', 'ok': False}
+    except sqlite3.Error:
+        pass
+    finally:
+        ydb.close()
 
 @app.route('/api/constraints/me/dispos', methods=['GET'])
 def get_my_dispos():
@@ -4752,9 +5248,14 @@ def save_my_dispos():
     if not tid:
         return error_response('Réservé aux enseignants', 403)
     data = request.get_json(silent=True) or {}
+    avant = _dispos_ecarts(get_db(), tid)
+    revoir = _edt_a_revoir(get_db(), tid)
     err, nb_sem = _dispos_enregistrer(tid, data)
     if err:
         return error_response(err, 400)
+    _dispos_marquer_maj(tid)
+    _dispos_ecart_signaler(tid, avant, _dispos_ecarts(get_db(), tid))
+    _edt_revoir_signaler(tid, revoir)
     etat = _dispos_etat(tid)
     _audit('DISPOS_SAVE', ip=_client_ip(), user=session.get('user'), creneaux=len(etat['creneaux']),
            semaines=len(etat['semaines']))
@@ -4774,9 +5275,17 @@ def list_dispos():
                (SELECT COUNT(*) FROM teacher_availability_hp th WHERE th.teacher_id = t.id
                                                                AND th.grille LIKE '%0%') AS nbh
         FROM teachers t ORDER BY t.name''').fetchall()
+    db = get_db()
+    avec_hp = {r[0] for r in db.execute('SELECT DISTINCT teacher_id FROM teacher_availability_hp')}
+    saisies = {r['id']: (_dispos_semaines_saisies(db, r['id']) if r['id'] in avec_hp else r['nbs']) for r in rows}
     return jsonify([{'teacher_id': r['id'], 'teacher_name': r['name'], 'status': r['status'] or '',
-                     'saisie': r['nb'] > 0 or r['nbs'] > 0, 'semaines_propres': r['nbs'],
-                     'semaines_hp': r['nbh']} for r in rows])
+                     'saisie': r['nb'] > 0 or saisies[r['id']] > 0, 'semaines_propres': saisies[r['id']],
+                     'semaines_hp': r['nbh'],
+                     # semaines où la grille peinte diffère de l'import d'Hyperplanning
+                     'semaines_ecart': len(_dispos_ecarts(db, r['id'])) if r['id'] in avec_hp else 0,
+                     # semaines à venir dont l'EDT a été calculé avant une modification de ses dispos
+                     'edt_revoir': _edt_revoir_semaines(_edt_a_revoir(db, r['id']))}
+                    for r in rows])
 
 @app.route('/api/constraints/<int:teacher_id>/dispos', methods=['GET'])
 def get_teacher_dispos(teacher_id):
@@ -4797,13 +5306,251 @@ def save_teacher_dispos(teacher_id):
         return err
     if not get_db().execute('SELECT 1 FROM teachers WHERE id = ?', (teacher_id,)).fetchone():
         return error_response('Enseignant introuvable', 404)
+    avant = _dispos_ecarts(get_db(), teacher_id)
+    revoir = _edt_a_revoir(get_db(), teacher_id)
     err, _ = _dispos_enregistrer(teacher_id, request.get_json(silent=True) or {})
     if err:
         return error_response(err, 400)
+    _dispos_marquer_maj(teacher_id)
+    _dispos_ecart_signaler(teacher_id, avant, _dispos_ecarts(get_db(), teacher_id))
+    _edt_revoir_signaler(teacher_id, revoir)
     etat = _dispos_etat(teacher_id)
     _audit('DISPOS_SAVE', ip=_client_ip(), user=session.get('user'), teacher=teacher_id,
            creneaux=len(etat['creneaux']), semaines=len(etat['semaines']))
     return jsonify(etat)
+
+# ----- Contraintes des promotions (Service › Contraintes › Promotions) -----
+# Par promotion (année d'études × FTP / ALT) : horaires des cours — le calcul de l'EDT
+# (solveur_edt) ne place rien avant le premier début ni après la dernière fin —, pause
+# repas des étudiants, et préférences de placement de chaque type de séance en grille
+# (format des dispos enseignant : '0' interdit, '1' préféré … '4' dernier recours). Les
+# cours figés (repris d'Hyperplanning, placés à la main) restent où ils sont.
+_PT_TYPES = ('CM', 'TD', 'TP', 'PT')
+_PT_FACES = {'FTP': 0, 'ALT': 1}
+_PT_DEFAUTS = {'debut': '08:00', 'fin': '20:00', 'dej_debut': '12:00', 'dej_fin': '14:00', 'dej_libre': 60}
+
+def _pt_cle(yg, face, tt=None):
+    """Promotion (et type) de l'URL validés, ou réponse d'erreur."""
+    face = str(face or '').upper()
+    if yg not in (1, 2, 3) or face not in _PT_FACES:
+        return None, error_response('Promotion inconnue (année 1 à 3, FTP ou ALT)', 404)
+    if tt is not None and str(tt).upper() not in _PT_TYPES:
+        return None, error_response('Type de séance inconnu (CM, TD, TP ou PT)', 404)
+    return (yg, face) + ((str(tt).upper(),) if tt is not None else ()), None
+
+def _pt_horaires(db, yg, face):
+    r = db.execute('SELECT * FROM promo_timing WHERE year_group = ? AND formation = ?', (yg, face)).fetchone()
+    out = {k: (r[k] if r and r[k] is not None else None) for k in _PT_DEFAUTS}
+    out['updated_by'] = (r['updated_by'] if r else '') or ''
+    out['updated_at'] = (r['updated_at'] if r else '') or ''
+    return out
+
+def _pt_semaines_cours(db, yg, face, tt):
+    """Semaines où la répartition donne des heures de ce type à la promotion (mutualisé compris)."""
+    try:
+        return {r[0] for r in db.execute('''
+            SELECT DISTINCT wh.week_number FROM weekly_hours wh
+            JOIN course_sessions cs ON cs.id = wh.course_session_id
+            JOIN courses c ON c.id = cs.course_id
+            JOIN semesters s ON s.id = c.semester_id
+            WHERE wh.hours > 0 AND s.year_group = ? AND cs.formation_type IN (?, 2)
+              AND UPPER(cs.teaching_type) LIKE ?''', (yg, _PT_FACES[face], tt + '%'))}
+    except sqlite3.Error:
+        return set()
+
+def _pt_etat(yg, face, tt):
+    """Grille d'un type de séance de la promotion, au format de _dispos_etat (même écran)."""
+    db = get_db()
+    cfg = get_year_config()
+    rows = db.execute('''SELECT week_number, grille FROM promo_timing_grilles
+                         WHERE year_group = ? AND formation = ? AND type = ?''', (yg, face, tt)).fetchall()
+    typ = next((r['grille'] for r in rows if r['week_number'] == 0), None)
+    semaines = {r['week_number']: r['grille'] for r in rows if r['week_number']}
+    try:
+        a_debut, a_fin, a_max = year_range_for_yg(cfg, yg)
+    except Exception:
+        a_debut, a_fin, a_max = cfg['academic_start_week'], cfg['academic_end_week'], cfg['academic_max_week']
+    debut_annee = cfg['academic_start_week']
+    ordre = lambda w: (w < debut_annee, w)   # noqa: E731
+    liste = sorted(get_valid_school_weeks(a_debut, a_fin, a_max) | set(semaines), key=ordre)
+    cours = _pt_semaines_cours(db, yg, face, tt)
+    try:
+        fermes = _jours_fermes_etat(db)
+    except Exception:
+        fermes = {'annee': get_current_year(), 'debut': None, 'jours': []}
+    return {'creneaux': [], 'type': typ,
+            'semaines': {str(w): g for w, g in sorted(semaines.items(), key=lambda x: ordre(x[0]))},
+            'hp': {}, 'hp_source': None, 'hp_date': None,
+            'liste': [{'semaine': w, 'cours': w in cours} for w in liste],
+            'annee': fermes['annee'], 'debut': fermes['debut'],
+            'fermes': [{'semaine': j['semaine'], 'jour': j['jour'], 'type': j['type'],
+                        'libelle': j.get('libelle') or ''} for j in fermes['jours']],
+            'horaires': _pt_horaires(db, yg, face)}
+
+def _pt_promos(db):
+    """Promotions de l'année : (année d'études, face) qui ont des séances (mutualisé compris)."""
+    vues = set()
+    for r in db.execute('''SELECT DISTINCT s.year_group, cs.formation_type FROM course_sessions cs
+                           JOIN courses c ON c.id = cs.course_id JOIN semesters s ON s.id = c.semester_id
+                           WHERE (cs.nb_sessions > 0 OR cs.total_hours > 0) AND s.year_group IN (1, 2, 3)'''):
+        for face, ft in _PT_FACES.items():
+            if r['formation_type'] in (ft, 2):
+                vues.add((r['year_group'], face))
+    return sorted(vues) or [(yg, f) for yg in (1, 2, 3) for f in _PT_FACES]
+
+@app.route('/api/promo-timing', methods=['GET'])
+def get_promo_timing():
+    """Promotions de l'année, leurs horaires et le nombre de grilles saisies par type."""
+    db = get_db()
+    grilles = defaultdict(lambda: defaultdict(int))
+    for r in db.execute('SELECT year_group, formation, type, COUNT(*) AS n FROM promo_timing_grilles '
+                        'GROUP BY year_group, formation, type'):
+        grilles[(r['year_group'], r['formation'])][r['type']] = r['n']
+    return jsonify({'defauts': _PT_DEFAUTS, 'types': list(_PT_TYPES),
+                    'promos': [{'year_group': yg, 'formation': f, 'libelle': f'BUT{yg} {f}',
+                                'horaires': _pt_horaires(db, yg, f), 'grilles': dict(grilles[(yg, f)])}
+                               for yg, f in _pt_promos(db)]})
+
+def _pt_lire_horaires(data):
+    """Horaires envoyés → colonnes, ou ValueError. Une valeur vide reprend le défaut."""
+    def heure(cle):
+        v = data.get(cle)
+        if v in (None, ''):
+            return None
+        m = _dispo_minutes(v)
+        if m is None or m % 30 or not (_DSP_DEBUT <= m <= 20 * 60):
+            raise ValueError(f'{cle} : heure entre 08:00 et 20:00, à la demi-heure')
+        return f'{m // 60:02d}:{m % 60:02d}'
+    out = {k: heure(k) for k in ('debut', 'fin', 'dej_debut', 'dej_fin')}
+    libre = data.get('dej_libre')
+    if libre in (None, ''):
+        out['dej_libre'] = None
+    else:
+        try:
+            libre = int(libre)
+        except (TypeError, ValueError):
+            raise ValueError('Temps libre de la pause repas : un nombre de minutes') from None
+        if not 0 <= libre <= 240:
+            raise ValueError('Temps libre de la pause repas : entre 0 et 240 minutes')
+        out['dej_libre'] = libre
+    m = lambda k: _dispo_minutes(out[k] or _PT_DEFAUTS[k])   # noqa: E731
+    if m('debut') >= m('fin'):
+        raise ValueError('Le début des cours doit précéder leur fin')
+    if m('dej_debut') >= m('dej_fin'):
+        raise ValueError('La pause repas doit commencer avant de finir')
+    if (out['dej_libre'] if out['dej_libre'] is not None else _PT_DEFAUTS['dej_libre']) > m('dej_fin') - m('dej_debut'):
+        raise ValueError('Le temps libre de la pause repas dépasse sa fenêtre')
+    return out
+
+@app.route('/api/promo-timing/<int:yg>/<face>', methods=['PUT'])
+def save_promo_timing(yg, face):
+    """Horaires de la promotion : {debut, fin, dej_debut, dej_fin, dej_libre} (vide = défaut)."""
+    if not _admin_power('svc:contraintes'):
+        return error_response('Accès réservé à l\'administrateur', 403)
+    cle, err = _pt_cle(yg, face)
+    if err:
+        return err
+    try:
+        cols = _pt_lire_horaires(request.get_json(silent=True) or {})
+    except ValueError as e:
+        return error_response(str(e), 400)
+    db = get_db()
+    db.execute('''INSERT INTO promo_timing (year_group, formation, debut, fin, dej_debut, dej_fin, dej_libre,
+                                            updated_by, updated_at)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  ON CONFLICT(year_group, formation) DO UPDATE SET
+                    debut = excluded.debut, fin = excluded.fin, dej_debut = excluded.dej_debut,
+                    dej_fin = excluded.dej_fin, dej_libre = excluded.dej_libre,
+                    updated_by = excluded.updated_by, updated_at = excluded.updated_at''',
+               (*cle, cols['debut'], cols['fin'], cols['dej_debut'], cols['dej_fin'], cols['dej_libre'],
+                session.get('teacher_name') or session.get('user') or '', _maintenant()))
+    db.commit()
+    _audit('PROMO_TIMING_SAVE', ip=_client_ip(), user=session.get('user'), promo=f'{cle[0]}{cle[1]}')
+    return jsonify(_pt_horaires(db, *cle))
+
+@app.route('/api/promo-timing/<int:yg>/<face>/grille/<tt>', methods=['GET'])
+def get_promo_timing_grille(yg, face, tt):
+    cle, err = _pt_cle(yg, face, tt)
+    if err:
+        return err
+    return jsonify(_pt_etat(*cle))
+
+@app.route('/api/promo-timing/<int:yg>/<face>/grille/<tt>', methods=['PUT'])
+def save_promo_timing_grille(yg, face, tt):
+    """Grille d'un type de séance : {type: grille | null, semaines: {n°: grille}} (comme les
+    dispos : une semaine identique à la semaine type n'est pas gardée)."""
+    if not _admin_power('svc:contraintes'):
+        return error_response('Accès réservé à l\'administrateur', 403)
+    cle, err = _pt_cle(yg, face, tt)
+    if err:
+        return err
+    data = request.get_json(silent=True) or {}
+    typ = data.get('type')
+    if typ is not None and not _dsp_grille_valide(typ):
+        return error_response('Grille de la semaine type invalide', 400)
+    sem = data.get('semaines') or {}
+    if not isinstance(sem, dict) or len(sem) > 60:
+        return error_response('Liste de semaines invalide', 400)
+    ref = typ or _dsp_grille_defaut()
+    propres = {}
+    for w, g in sem.items():
+        try:
+            wi = int(w)
+        except (TypeError, ValueError):
+            return error_response('Semaine invalide', 400)
+        if not 1 <= wi <= 53 or not _dsp_grille_valide(g):
+            return error_response(f'Grille de la semaine {w} invalide', 400)
+        if g != ref:
+            propres[wi] = g
+    db = get_db()
+    db.execute('DELETE FROM promo_timing_grilles WHERE year_group = ? AND formation = ? AND type = ?', cle)
+    lignes = ([(0, typ)] if typ else []) + sorted(propres.items())
+    db.executemany('INSERT INTO promo_timing_grilles (year_group, formation, type, week_number, grille) '
+                   'VALUES (?, ?, ?, ?, ?)', [(*cle, w, g) for w, g in lignes])
+    db.commit()
+    _audit('PROMO_TIMING_GRILLE', ip=_client_ip(), user=session.get('user'),
+           promo=f'{cle[0]}{cle[1]}', type=cle[2], semaines=len(propres))
+    return jsonify(_pt_etat(*cle))
+
+@app.route('/api/promo-timing/<int:yg>/<face>/copier', methods=['POST'])
+def copy_promo_timing(yg, face):
+    """Recopie horaires et grilles de la promotion vers d'autres : {vers: [[année, face], …]}."""
+    if not _admin_power('svc:contraintes'):
+        return error_response('Accès réservé à l\'administrateur', 403)
+    src, err = _pt_cle(yg, face)
+    if err:
+        return err
+    cibles = []
+    for c in (request.get_json(silent=True) or {}).get('vers') or []:
+        try:
+            k, e = _pt_cle(int(c[0]), c[1])
+        except (TypeError, ValueError, IndexError):
+            k, e = None, True
+        if e:
+            return error_response('Promotion de destination invalide', 400)
+        if k != src and k not in cibles:
+            cibles.append(k)
+    if not cibles:
+        return error_response('Choisissez au moins une autre promotion', 400)
+    db = get_db()
+    h = db.execute('SELECT * FROM promo_timing WHERE year_group = ? AND formation = ?', src).fetchone()
+    grilles = db.execute('SELECT type, week_number, grille FROM promo_timing_grilles '
+                         'WHERE year_group = ? AND formation = ?', src).fetchall()
+    qui, quand = session.get('teacher_name') or session.get('user') or '', _maintenant()
+    for k in cibles:
+        db.execute('DELETE FROM promo_timing WHERE year_group = ? AND formation = ?', k)
+        if h:
+            db.execute('''INSERT INTO promo_timing (year_group, formation, debut, fin, dej_debut, dej_fin,
+                                                    dej_libre, updated_by, updated_at)
+                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+                       (*k, h['debut'], h['fin'], h['dej_debut'], h['dej_fin'], h['dej_libre'], qui, quand))
+        db.execute('DELETE FROM promo_timing_grilles WHERE year_group = ? AND formation = ?', k)
+        db.executemany('INSERT INTO promo_timing_grilles (year_group, formation, type, week_number, grille) '
+                       'VALUES (?, ?, ?, ?, ?)', [(*k, r['type'], r['week_number'], r['grille']) for r in grilles])
+    db.commit()
+    _audit('PROMO_TIMING_COPY', ip=_client_ip(), user=session.get('user'), source=f'{src[0]}{src[1]}',
+           vers=','.join(f'{a}{f}' for a, f in cibles))
+    return jsonify({'copiees': len(cibles)})
 
 # ----- Indisponibilités importées d'Hyperplanning (PDF) -----
 # L'emploi du temps des enseignants imprimé par Hyperplanning, journée complète
@@ -5049,7 +5796,8 @@ def hp_importer():
     if not lu:
         return error_response('Aucun emploi du temps reconnu dans ce fichier : imprimez-le depuis '
                               'Hyperplanning avec la journée complète (8 h → 21 h), jours datés '
-                              '(« lundi 4 janvier 2027 » ou « lundi 01/02 ») ou semaines en colonnes', 400)
+                              '(« lundi 4 janvier 2027 » ou « lundi 01/02 ») ou semaines en colonnes, '
+                              'ou imprimez les « Occupations » (une semaine par page)', 400)
     associations = data.get('associations') if isinstance(data.get('associations'), dict) else {}
     db = get_db()
     rapport, grilles, erreur = _hp_preparer(db, lu, associations)
@@ -5062,16 +5810,25 @@ def hp_importer():
         return error_response('Aucun enseignant de l\'année à mettre à jour', 400)
     source = str(data.get('source') or '')[:200]
     maintenant = datetime.now().strftime('%Y-%m-%d %H:%M')
+    peintes = 0
+    revoir = {tid: _edt_a_revoir(db, tid) for tid in grilles}
     for tid, sems in grilles.items():
+        avant = {r[0]: r[1] for r in db.execute(
+            'SELECT week_number, grille FROM teacher_availability_hp WHERE teacher_id = ?', (tid,))}
         db.executemany('DELETE FROM teacher_availability_hp WHERE teacher_id = ? AND week_number = ?',
                        [(tid, w) for w in sems])
         db.executemany('''INSERT INTO teacher_availability_hp (teacher_id, week_number, grille, source, imported_at)
                           VALUES (?,?,?,?,?)''', [(tid, w, g, source, maintenant) for w, g in sems.items()])
+        # ses indisponibilités peintes en rouge dans la grille de chaque semaine couverte
+        peintes += _dispos_hp_peindre(db, tid, sems, avant)
     db.commit()
+    for tid, av in revoir.items():
+        _edt_revoir_signaler(tid, av, "par l'import d'Hyperplanning")
     _audit('DISPOS_HP_IMPORT', ip=_client_ip(), user=session.get('user'), source=source,
            enseignants=len(grilles), semaines=sum(len(s) for s in grilles.values()))
     rapport['applique'] = True
     rapport['ecrits'] = {str(t): len(s) for t, s in grilles.items()}
+    rapport['semaines_peintes'] = peintes
     return jsonify(rapport)
 
 @app.route('/api/constraints/<int:teacher_id>/dispos/hp', methods=['DELETE'])
@@ -5083,8 +5840,14 @@ def hp_effacer(teacher_id):
     db = get_db()
     if not db.execute('SELECT 1 FROM teachers WHERE id = ?', (teacher_id,)).fetchone():
         return error_response('Enseignant introuvable', 404)
+    avant = {r[0]: r[1] for r in db.execute(
+        'SELECT week_number, grille FROM teacher_availability_hp WHERE teacher_id = ?', (teacher_id,))}
+    revoir = _edt_a_revoir(db, teacher_id)
+    # le rouge posé par l'import quitte la grille (ses cases reprennent le niveau de la semaine type)
+    _dispos_hp_peindre(db, teacher_id, {w: g.replace('0', '1') for w, g in avant.items()}, avant)
     n = db.execute('DELETE FROM teacher_availability_hp WHERE teacher_id = ?', (teacher_id,)).rowcount
     db.commit()
+    _edt_revoir_signaler(teacher_id, revoir, "par le retrait de l'import d'Hyperplanning")
     _audit('DISPOS_HP_DELETE', ip=_client_ip(), user=session.get('user'), teacher=teacher_id, semaines=n)
     return jsonify(_dispos_etat(teacher_id))
 
@@ -5093,7 +5856,7 @@ def hp_effacer(teacher_id):
 # dans un seul fichier) donne chaque cours avec ses heures exactes : matière, type
 # (CM, TD, TP, Projet tutoré…), enseignants, promotion ou groupe (« <BUT 1 GIM - MUT>
 # TD_1 ») et salle. Il ne contient pas les indisponibilités : les hachures se lisent
-# dans le PDF imprimé (Contraintes Enseignant). Import en deux temps :
+# dans le PDF imprimé (Contraintes › Enseignants). Import en deux temps :
 #   1. POST /api/planning/hp/fichier : dépôt du .ics -> {jeton, …} (gardé 6 h au plus) ;
 #   2. POST /api/planning/hp {jeton, associations, libres, apply} : rapprochement des
 #      noms et des cours, rapport ; avec apply, enregistrement.
@@ -6654,14 +7417,15 @@ def _contraintes_deposees(annee, nom):
     try:
         row = ydb.execute('''SELECT 1 FROM teacher_constraints tc JOIN teachers t ON t.id = tc.teacher_id
                              WHERE LOWER(t.name) = LOWER(?)
-                               AND ((tc.content IS NOT NULL AND tc.content <> '') OR tc.file_path IS NOT NULL)
+                               AND ((tc.content IS NOT NULL AND tc.content <> '') OR tc.file_path IS NOT NULL
+                                    OR tc.hp_saisies_at IS NOT NULL OR tc.dispos_validees_at IS NOT NULL)
                              UNION ALL
                              SELECT 1 FROM teacher_availability ta JOIN teachers t ON t.id = ta.teacher_id
-                             WHERE LOWER(t.name) = LOWER(?)
-                             UNION ALL
-                             SELECT 1 FROM teacher_availability_weeks tw JOIN teachers t ON t.id = tw.teacher_id
                              WHERE LOWER(t.name) = LOWER(?)''',
-                          (nom, nom, nom)).fetchone()
+                          (nom, nom)).fetchone()
+        if row is None:     # semaines peintes à la main (pas seulement par l'import d'Hyperplanning)
+            row = next((1 for (tid,) in ydb.execute('SELECT id FROM teachers WHERE LOWER(name) = LOWER(?)', (nom,))
+                        if _dispos_semaines_saisies(ydb, tid)), None)
     finally:
         ydb.close()
     return row is not None
@@ -6669,7 +7433,7 @@ def _contraintes_deposees(annee, nom):
 def _notif_items(pdb, rows):
     """Notifications à afficher, avec l'état actuel de ce qu'elles signalent :
     signalement traité ou non, contraintes déposées depuis le rappel."""
-    items, sig, ctr, fic = [], {}, {}, []
+    items, sig, ctr, fic, dsp = [], {}, {}, [], {}
     moi = _notif_moi()
     for r in rows:
         data = _notif_lire_json(r['data']) or {}
@@ -6680,10 +7444,15 @@ def _notif_items(pdb, rows):
             sig.setdefault(int(data['suivi_id']), []).append(it)
         elif r['kind'] == 'rappel_contraintes' and data.get('annee') and _notif_cle(data.get('pour')) == moi:
             ctr.setdefault(data['annee'], []).append(it)
+        elif r['kind'] in ('edt_dispos', 'hp_reimport') and data.get('annee') and str(data.get('teacher_id', '')).isdigit():
+            dsp.setdefault(data['annee'], []).append((it, r['kind'], int(data['teacher_id'])))
         elif r['kind'] == 'rappel_fiches' and isinstance(data.get('fiches'), list):
             fic.append((it, [(int(f[0]), str(f[1])) for f in data['fiches']
                              if isinstance(f, list) and len(f) == 2 and str(f[0]).isdigit()]))
         items.append(it)
+    # EDT à revoir / Hyperplanning à réimporter : toujours d'actualité ?
+    for annee, lst in dsp.items():
+        _notif_etat_dispos(annee, lst)
     # Rappel des fiches d'évaluation : combien en reste-t-il à déposer ?
     if fic:
         deposees = {(r['student_id'], r['semestre']) for r in pdb.execute(
@@ -6723,7 +7492,7 @@ def _notif_acces():
 
 def _notif_rappels_permis():
     """Rappels que la session peut envoyer : contraintes (administration de l'onglet
-    Contraintes Enseignant), notes (administration des Bulletins ou du Jury)."""
+    Contraintes), notes (administration des Bulletins ou du Jury)."""
     return {'contraintes': _admin_power('svc:contraintes'),
             'notes': _admin_power('promo:notes') or _admin_power('promo:jury'),
             # Fiches d'évaluation des alternants : qui fixe la date limite (admin, resp. ALT)
@@ -6902,14 +7671,16 @@ def _rappel_contraintes_cibles(annee):
     """Enseignants de l'année (au moins une séance) sans contraintes déposées."""
     ydb = _open_connection(db_path_for_year(annee))
     try:
-        rows = ydb.execute('''SELECT t.name FROM teachers t
+        rows = ydb.execute('''SELECT t.id, t.name FROM teachers t
             WHERE EXISTS (SELECT 1 FROM course_sessions cs WHERE cs.teacher_id = t.id
                           AND (cs.nb_sessions > 0 OR cs.total_hours > 0))
               AND NOT EXISTS (SELECT 1 FROM teacher_constraints tc WHERE tc.teacher_id = t.id
-                          AND ((tc.content IS NOT NULL AND tc.content <> '') OR tc.file_path IS NOT NULL))
+                          AND ((tc.content IS NOT NULL AND tc.content <> '') OR tc.file_path IS NOT NULL
+                               OR tc.hp_saisies_at IS NOT NULL OR tc.dispos_validees_at IS NOT NULL))
               AND NOT EXISTS (SELECT 1 FROM teacher_availability ta WHERE ta.teacher_id = t.id)
-              AND NOT EXISTS (SELECT 1 FROM teacher_availability_weeks tw WHERE tw.teacher_id = t.id)
             ORDER BY t.name''').fetchall()
+        # semaines peintes à la main (pas seulement par l'import d'Hyperplanning) : grille déposée
+        rows = [r for r in rows if not _dispos_semaines_saisies(ydb, r[0])]
     finally:
         ydb.close()
     return [{'nom': r['name'], 'detail': [], 'manque': 0} for r in rows]
@@ -7048,7 +7819,7 @@ def envoyer_rappel():
         if type_ == 'contraintes':
             titre = f"Contraintes d'emploi du temps à déposer ({annee})"
             corps = (f"Merci de déposer vos contraintes d'emploi du temps pour {annee} "
-                     "(Service › Contraintes Enseignant) : texte libre et/ou fichier.")
+                     "(Service › Contraintes › Enseignants) : texte libre et/ou fichier.")
             lien = {'page': 'contraintes', 'annee': annee}
         elif type_ == 'fiches':
             titre = f"Fiches d'évaluation à déposer ({annee}) : {c['manque']} fiche(s)"
@@ -19542,10 +20313,14 @@ def get_courses():
         cfg = get_year_config()
         refs = _matiere_referents(db)
         entreprise = _alt_entreprise_keys(db)
+        verrous = {r['course_id']: {'par': r['locked_by'] or '', 'le': r['locked_at'] or ''}
+                   for r in db.execute('SELECT course_id, locked_by, locked_at FROM course_locks')}
         for c in courses:
             sw, ew = resolve_course_weeks(c, cfg)
             c['start_week'], c['end_week'] = sw, ew
             c['group_teachers'] = extra.get(c['id'], {})
+            # Contraintes › Matière verrouillées par un intervenant (None : libres)
+            c['verrou'] = verrous.get(c['id'])
             # Référents au niveau matière : identiques pour toutes les
             # sous-matières d'un même groupe (clé _mat_base_key).
             c['referents'] = refs.get(_mat_base_key(c['code']), {})
@@ -19697,6 +20472,9 @@ def update_course_constraints(course_id):
         if not _admin_power('svc:contraintes-matiere'):
             if not teacher_intervenes_in_course(course_id, session.get('teacher_name')):
                 return error_response("Vous n'intervenez pas dans cette matière", 403)
+        refus = _course_lock_refus(db, course_id)
+        if refus:
+            return refus
 
         value = (request.get_json() or {}).get('constraints')
         value = value.strip() or None if isinstance(value, str) else None
@@ -19711,7 +20489,7 @@ def update_course_constraints(course_id):
     except Exception as e:
         return error_response(f'Error updating course constraints: {str(e)}', 500)
 
-# ----- Vœux de répartition hebdomadaire (Contraintes Matière) -----
+# ----- Vœux de répartition hebdomadaire (Contraintes › Matière) -----
 # L'enseignant indique, pour chaque face × type de séance, combien de séances il
 # souhaite semaine après semaine, dans l'ordre : la grille de la répartition
 # calendaire, SANS numéro de semaine — la place dans le calendrier est décidée par
@@ -19880,6 +20658,9 @@ def save_course_wishes(course_id):
         if not _admin_power('svc:contraintes-matiere'):
             if not teacher_intervenes_in_course(course_id, session.get('teacher_name')):
                 return error_response("Vous n'intervenez pas dans cette matière", 403)
+        refus = _course_lock_refus(db, course_id)
+        if refus:
+            return refus
 
         data = request.get_json() or {}
         try:
@@ -20114,12 +20895,12 @@ def _fmt_h(h):
 
 @app.route('/api/courses/wishes/repartition', methods=['GET'])
 def get_course_wishes_from_repartition():
-    """Contraintes Matière › « Reprendre la Répartition Calendaire » : la répartition
+    """Contraintes › Matière › « Reprendre la Répartition Calendaire » : la répartition
     souhaitée que donne le placement enregistré de la Répartition Calendaire, pour les
     matières demandées (?courses=1,2 ; toutes sans paramètre). Rien n'est écrit :
     l'écran la pose dans la grille de travail, que l'on enregistre ensuite."""
     if not _admin_power('svc:contraintes-matiere'):
-        return error_response('Réservé à l\'administration des Contraintes Matière', 403)
+        return error_response('Réservé à l\'administration des Contraintes › Matière', 403)
     ids = None
     if request.args.get('courses'):
         try:
@@ -21966,7 +22747,16 @@ def generate_timetable():
                         etudiants = {'seances': _edt_etudiants_seances(get_db(), don, faces), 'faces': faces}
                     except Exception as e:     # listes illisibles : le calcul garde l'emboîtement
                         app.logger.warning('Optimiser l\'EDT : listes de groupes : %s', e)
-                return jsonify(solveur_edt.generer(get_db(), data, etudiants=etudiants)), 200
+                res = solveur_edt.generer(get_db(), data, etudiants=etudiants)
+                if not res.get('simulation'):
+                    # grilles de dispos de référence des semaines calculées (EDT à revoir
+                    # si elles changent ensuite) ; une semaine sans séance n'a pas d'EDT
+                    vides = {x.get('semaine') for x in res.get('semaines') or [] if x.get('statut') == 'vide'}
+                    try:
+                        _edt_calcul_noter(get_db(), [w for w in res.get('semaines_ecrites') or [] if w not in vides])
+                    except Exception as e:
+                        app.logger.warning('Optimiser l\'EDT : grilles de référence : %s', e)
+                return jsonify(res), 200
             except ValueError as e:
                 return error_response(str(e), 400)
             except Exception as e:
@@ -22298,6 +23088,11 @@ def reinitialiser_timetable():
         sql += ' AND COALESCE(fige, 0) = 0'
     db = get_db()
     n = db.execute(sql, args).rowcount
+    # EDT vidé : plus rien de calculé à revoir sur ces semaines
+    if semaines is None:
+        db.execute('DELETE FROM edt_calcul_dispos')
+    else:
+        db.executemany('DELETE FROM edt_calcul_dispos WHERE week_number = ?', [(w,) for w in semaines])
     db.commit()
     _audit('EDT_REINIT', ip=_client_ip(), user=session.get('user'),
            semaines='toutes' if semaines is None else ','.join(map(str, semaines)),
@@ -22512,9 +23307,17 @@ class _EdtSemaine:
         except sqlite3.OperationalError:
             pass
         self._interdits = {}
+        self._blocages = {}
 
     def lib(self, e):
         return _lib_groupe(e, self.tp_types.get(e.course_id))
+
+    def blocages(self, a, f):
+        """Pas bloqués d'une promotion (jeudi après-midi libre des FTP…), gardés : les places
+        d'un cours se contrôlent tous les 5 min."""
+        if (a, f) not in self._blocages:
+            self._blocages[(a, f)] = self.S._blocages_unites(self.reg, (a, f), self.ferie_sem)
+        return self._blocages[(a, f)]
 
     @staticmethod
     def hh(m):
@@ -22587,11 +23390,18 @@ class _EdtSemaine:
                 ajoute('enseignant_hp', f"{self.noms_ens.get(tid, 'l’enseignant')} : {b[3]} dans Hyperplanning "
                                         f"({self.hh(b[1])}–{self.hh(b[2])})")
             if not hp and any((d, u) in self.interdits(tid) for u in self.pas_de(t0, t1)):
-                ajoute('indispo', f"{self.noms_ens.get(tid, 'l’enseignant')} est indisponible (Contraintes Enseignant)")
+                ajoute('indispo', f"{self.noms_ens.get(tid, 'l’enseignant')} est indisponible (Contraintes › Enseignants)")
         for a, f in {(p[0], p[1]) for p in pub if p[1] == 'FTP'}:
-            bl = self.S._blocages_unites(reg, (a, f), self.ferie_sem)
+            bl = self.blocages(a, f)
             if any((d, u) in bl for u in self.pas_de(t0, t1)):
                 ajoute('jeudi', f'{a}A FTP : jeudi après-midi libre')
+        # horaires et créneaux interdits de la promotion pour ce type (avertissement : on
+        # peut passer outre à la main)
+        if e and hasattr(self.don, 'pref_promo'):
+            for a, f in sorted({(p[0], p[1]) for p in pub if p[1] in ('FTP', 'ALT')}):
+                if any((d, u) in self.don.pref_promo(a, f, e.type, self.w)[0] for u in self.pas_de(t0, t1)):
+                    ajoute('promo', f'BUT{a} {f} : hors de ses horaires ou créneau « indisponible » '
+                                    f'pour les {e.type} (Contraintes › Promotions)')
         return out
 
     def controle(self, sid, g, d, t0, t1, tid, salle_actuelle=None, exclure=None):
@@ -22654,8 +23464,14 @@ class _EdtSemaine:
         return out
 
 
+# Pas des places du Planning (poser, déplacer un cours à la main) : 5 min, comme dans
+# Hyperplanning. Le calcul (« Optimiser l'EDT ») garde un cours figé hors de sa grille
+# à son heure exacte (solveur_edt.appliquer_figes).
+_EDT_PAS_MAIN = 5
+
+
 def _edt_place_lue(data, reg):
-    """(jour, début en minutes) d'un corps {jour, debut 'HH:MM'}, calé sur le pas du calcul."""
+    """(jour, début en minutes) d'un corps {jour, debut 'HH:MM'}, calé sur les 5 min."""
     try:
         d = int(data.get('jour'))
         t0 = _dispo_minutes(str(data.get('debut') or '')[:5])
@@ -22663,7 +23479,7 @@ def _edt_place_lue(data, reg):
         return None, None
     if t0 is None or not 0 <= d <= 5:
         return None, None
-    return d, reg.debut + round((t0 - reg.debut) / reg.pas) * reg.pas
+    return d, round(t0 / _EDT_PAS_MAIN) * _EDT_PAS_MAIN
 
 
 @app.route('/api/timetable/places', methods=['POST'])
@@ -22671,7 +23487,7 @@ def timetable_places():
     """Places possibles d'un cours dans la semaine (Planning, comme les « places libres »
     d'Hyperplanning). Corps {semaine, slot_id} (cours à déplacer) ou {semaine, session_id,
     groupe, lon (minutes)} (cours à positionner) -> {lon, places: [{jour, debut, conflits}]}
-    pour chaque début possible (pas du calcul, 8 h → 20 h, samedi matin)."""
+    pour chaque début possible (tous les 5 min, 8 h → 20 h, samedi matin)."""
     err = _hp_droit(('svc:planning',))
     if err:
         return err
@@ -22696,13 +23512,14 @@ def timetable_places():
         e = ctx.cat.get((sid, g))
         tid, rid = (e.enseignant if e else None), None
     reg = ctx.reg
+    pas = min(reg.pas, _EDT_PAS_MAIN)
     places = []
     for d in reg.jours:
         fin = reg.samedi_fin if d == 5 else reg.fin
-        for t0 in range(reg.debut, fin - lon + 1, reg.pas):
+        for t0 in range(reg.debut, fin - lon + 1, pas):
             c, _ = ctx.controle(sid, g, d, t0, t0 + lon, tid, rid, exclure=slot_id)
             places.append({'jour': d, 'debut': _hhmm_min(t0), 'conflits': c})
-    return jsonify({'lon': lon, 'pas': reg.pas, 'places': places})
+    return jsonify({'lon': lon, 'pas': pas, 'places': places})
 
 
 def _hhmm_min(m):
@@ -23923,16 +24740,21 @@ def export_repartition_excel():
         db = get_db()
         cursor = db.cursor()
 
-        # Filtres d'affichage (repris de l'onglet Répartition) : semestres, formation, enseignant
+        # Filtres d'affichage (repris de l'onglet Répartition) : semestres, formation,
+        # enseignants cochés (teacher=…&teacher=… ; vide = sans enseignant), matières
+        # cochées (course=CODE|SEMESTRE, répétable). Paramètre absent : pas de filtre.
         sel_sems = [s.strip() for s in (request.args.get('semesters') or '').split(',') if s.strip()]
         sel_sems = set(sel_sems) or None
         form_filter = (request.args.get('formation') or '').lower()   # '', 'ftp', 'alt'
-        teacher_filter = (request.args.get('teacher') or '').strip() or None
+        teacher_filter = {t.strip() for t in request.args.getlist('teacher')} if 'teacher' in request.args else None
+        course_filter = set(request.args.getlist('course')) or None
 
         def session_included(s):
             if sel_sems is not None and s['semester'] not in sel_sems:
                 return False
-            if teacher_filter and (s['teacher'] or '') != teacher_filter:
+            if teacher_filter is not None and (s['teacher'] or '') not in teacher_filter:
+                return False
+            if course_filter is not None and f"{s.get('course_code')}|{s['semester']}" not in course_filter:
                 return False
             if form_filter == 'ftp' and s['formation'] not in ('FTP', 'MUT'):
                 return False
@@ -25983,12 +26805,59 @@ def get_course_orderings():
     except Exception as e:
         return error_response(str(e), 500)
 
-# Contraintes Matière, seul endroit où se posent les ordonnancements : les
+# Contraintes › Matière, seul endroit où se posent les ordonnancements : les
 # intervenants d'une matière (ou l'admin) posent les matières à placer AVANT
 # elle — la matière de l'URL est toujours celle d'après.
 def _can_edit_course_constraints(course_id):
     return (_admin_power('svc:contraintes-matiere')
             or teacher_intervenes_in_course(course_id, session.get('teacher_name')))
+
+def _course_aar_refus(db, course_id):
+    """Aide à la réussite (AaR 1 … 6) : une réserve d'heures que se partagent les autres
+    matières (lignes DS / AaR), sans contraintes propres. Réponse 400 ou None."""
+    r = db.execute('SELECT name FROM courses WHERE id = ?', (course_id,)).fetchone()
+    if r and _hors_repartition(r['name']):
+        return error_response(f"{r['name']} est une réserve d'heures (aide à la réussite) : "
+                              "pas de contraintes de matière", 400)
+    return None
+
+def _course_lock_refus(db, course_id):
+    """Matière verrouillée par un intervenant : ses intervenants la modifient toujours,
+    les autres (l'administration) doivent d'abord lever le verrou. Réponse 423 ou None.
+    Refuse aussi les matières d'aide à la réussite (`_course_aar_refus`)."""
+    aar = _course_aar_refus(db, course_id)
+    if aar:
+        return aar
+    v = db.execute('SELECT locked_by FROM course_locks WHERE course_id = ?', (course_id,)).fetchone()
+    if not v or teacher_intervenes_in_course(course_id, session.get('teacher_name')):
+        return None
+    qui = f" par {v['locked_by']}" if v['locked_by'] else ''
+    return error_response(f"Matière verrouillée{qui} : décochez « Verrouiller » pour la modifier", 423)
+
+@app.route('/api/courses/<int:course_id>/lock', methods=['PUT'])
+def set_course_lock(course_id):
+    """Pose ou lève le verrou de la matière (Contraintes › Matière). Body {locked: bool}.
+    Tout qui peut la modifier (intervenant, administration) peut le cocher ou le décocher."""
+    try:
+        db = get_db()
+        if not db.execute('SELECT 1 FROM courses WHERE id = ?', (course_id,)).fetchone():
+            return error_response('Course not found', 404)
+        if not _can_edit_course_constraints(course_id):
+            return error_response("Vous n'intervenez pas dans cette matière", 403)
+        locked = bool((request.get_json(silent=True) or {}).get('locked'))
+        if locked:
+            # déjà verrouillée : le premier verrou (qui, quand) reste
+            db.execute('INSERT OR IGNORE INTO course_locks (course_id, locked_by, locked_at) VALUES (?, ?, ?)',
+                       (course_id, session.get('teacher_name') or session.get('user') or '', _maintenant()))
+        else:
+            db.execute('DELETE FROM course_locks WHERE course_id = ?', (course_id,))
+        db.commit()
+        _audit('COURSE_LOCK', ip=_client_ip(), user=session.get('user'), course=course_id, locked=int(locked))
+        r = db.execute('SELECT locked_by, locked_at FROM course_locks WHERE course_id = ?', (course_id,)).fetchone()
+        return jsonify({'id': course_id,
+                        'verrou': {'par': r['locked_by'] or '', 'le': r['locked_at'] or ''} if r else None}), 200
+    except Exception as e:
+        return error_response(str(e), 500)
 
 @app.route('/api/courses/<int:course_id>/orderings', methods=['POST'])
 def add_course_ordering_for(course_id):
@@ -25997,6 +26866,11 @@ def add_course_ordering_for(course_id):
             return error_response("Vous n'intervenez pas dans cette matière", 403)
         data = request.get_json() or {}
         db = get_db()
+        refus = _course_lock_refus(db, course_id)
+        if not refus and str(data.get('course_id_pred') or '').isdigit():
+            refus = _course_aar_refus(db, int(data['course_id_pred']))
+        if refus:
+            return refus
         row, err = _ordering_add(db, data.get('course_id_pred'), course_id,
                                  data.get('pred_part'), data.get('succ_part'), data.get('min_gap_weeks', 0))
         if err:
@@ -26014,6 +26888,9 @@ def delete_course_ordering_for(course_id, oid):
         if not _can_edit_course_constraints(course_id):
             return error_response("Vous n'intervenez pas dans cette matière", 403)
         db = get_db()
+        refus = _course_lock_refus(db, course_id)
+        if refus:
+            return refus
         r = db.execute('SELECT course_id_succ FROM course_ordering WHERE id = ?', (oid,)).fetchone()
         if not r or r['course_id_succ'] != course_id:
             return error_response('Contrainte introuvable pour cette matière', 404)

@@ -35,6 +35,9 @@
            et les filtres compactés pour tenir sur une seule ligne (ils ne passent à la
            ligne que sur un écran étroit). La journalière garde la largeur ordinaire. */
         main:has(#page-repartition.active #rep-subtab-annuelle.active) { max-width: none; }
+        /* Service › Contraintes (2026-12-04) : les trois sous-onglets prennent la largeur de la
+           fenêtre, et la grille des disponibilités s'étire sur toute la largeur disponible */
+        main:has(#page-contraintes.active), main:has(#page-contraintes-matiere.active) { max-width: none; }
         #page-repartition > .toolbar { gap: 8px 24px; }
         #rep-filters-annuelle { gap: 3px; flex: 1 1 auto; }
         #rep-filters-annuelle label { font-size: .78rem; white-space: nowrap; }
@@ -44,8 +47,32 @@
         #rep-filters-annuelle .sem-toggle { gap: 2px; }
         #rep-filters-annuelle .sem-btn { padding: 3px 5px; font-size: .76rem; }
         #rep-filters-annuelle .btn-sm { padding: 4px 7px; font-size: .76rem; white-space: nowrap; }
-        #filter-teacher-repartition, #filter-room-repartition { max-width: 125px; }
-        #filter-search-repartition { width: 100px; }
+        #filter-room-repartition { max-width: 125px; }
+        /* Liste déroulante à cases à cocher (filtres Formation / Enseignant / Matière) */
+        .ddc { position: relative; display: inline-block; }
+        .ddc-btn { display: inline-flex; align-items: center; gap: 4px; max-width: 150px; padding: 3px 7px; font: inherit;
+                   font-size: .8rem; background: #fff; border: 1px solid #d1d5db; border-radius: 6px; cursor: pointer; color: #111827; }
+        .ddc-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .ddc-btn::after { content: '▾'; color: #6b7280; font-size: .75rem; }
+        .ddc-btn.ddc-actif { border-color: #4f46e5; background: #eef2ff; color: #3730a3; font-weight: 600; }
+        .ddc-btn:disabled { opacity: .7; cursor: not-allowed; }
+        .ddc-panel { position: absolute; top: calc(100% + 3px); left: 0; z-index: 1000; min-width: 250px; max-width: 380px;
+                     background: #fff; border: 1px solid #d1d5db; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.15);
+                     padding: 6px; font-size: .8rem; }
+        .ddc-panel[hidden] { display: none; }
+        .ddc-tete { display: flex; gap: 6px; align-items: center; padding: 2px 2px 6px; border-bottom: 1px solid #e5e7eb; flex-wrap: wrap; }
+        .ddc-tete button { padding: 2px 8px; font-size: .76rem; border: 1px solid #d1d5db; background: #f9fafb; border-radius: 5px; cursor: pointer; }
+        .ddc-tete button:hover { background: #eef2ff; border-color: #a5b4fc; }
+        .ddc-tete input { flex: 1 1 100%; padding: 3px 6px; font-size: .8rem; border: 1px solid #d1d5db; border-radius: 5px; }
+        .ddc-compte { margin-left: auto; color: #6b7280; font-size: .74rem; }
+        .ddc-liste { max-height: 330px; overflow-y: auto; padding-top: 4px; }
+        .ddc-liste label { display: flex !important; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 4px; cursor: pointer;
+                           font-weight: 400; white-space: nowrap; margin: 0 !important; }
+        .ddc-liste label:hover { background: #f3f4f6; }
+        .ddc-liste label span { overflow: hidden; text-overflow: ellipsis; }
+        .ddc-groupe { font-weight: 700; color: #4b5563; padding: 6px 4px 2px; font-size: .74rem; display: flex; align-items: center; gap: 6px; }
+        .ddc-groupe a { font-weight: 400; color: #4f46e5; cursor: pointer; }
+        .ddc-vide { color: #9ca3af; padding: 6px 4px; }
 
         .page { display: none; }
         .page.active { display: block; }
@@ -165,6 +192,14 @@
         .edtg-opts fieldset { border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 12px; }
         .edtg-opts legend { font-size: .8rem; font-weight: 700; color: #374151; padding: 0 4px; }
         .edtg-opts label { display: flex; gap: 6px; align-items: baseline; font-size: .85rem; margin: 3px 0; cursor: pointer; }
+        .edtg-opts fieldset.large { grid-column: 1 / -1; }
+        /* Semaines et années d'étude à cocher */
+        .edtg-coches { display: flex; flex-wrap: wrap; gap: 3px; margin: 4px 0 2px 22px; }
+        .edtg-opts .edtg-coches label { margin: 0; padding: 2px 7px 2px 4px; gap: 4px; align-items: center; border: 1px solid #e2e8f0;
+                                        border-radius: 5px; background: #fff; font-size: .78rem; }
+        .edtg-opts .edtg-coches label.vide { color: #94a3b8; }
+        .edtg-opts .edtg-coches label.edt { border-color: #a5b4fc; background: #eef2ff; }
+        .edtg-coches-outils { display: flex; gap: 6px; align-items: center; margin: 4px 0 0 22px; }
         .edtg-note { color: #6b7280; font-size: .78rem; }
         .edtg-progress { margin: 10px 0; padding: 8px 12px; border-radius: 6px; background: #eef2ff; color: #3730a3; font-size: .85rem; }
         .edtg-progress.err { background: #fef2f2; color: #991b1b; }
@@ -199,9 +234,13 @@
         .pl-corps { position: relative; }
         .pl-axe { position: relative; background: #f8fafc; border-right: 1px solid #cbd5e1; }
         .pl-h { position: absolute; right: 5px; margin-top: 2px; font-size: .64rem; color: #64748b; }
+        /* Quadrillage façon Hyperplanning : trait plein à l'heure, trait centré plus long à la
+           demi-heure, petits traits centrés tous les 5 min (un cours se pose à 5 min près) */
         .pl-col { position: relative; border-left: 1px solid #e2e8f0;
-                  background-image: linear-gradient(#e2e8f0 1px, transparent 1px), linear-gradient(#f5f7fa 1px, transparent 1px);
-                  background-size: 100% calc(var(--pl-h) * 2), 100% var(--pl-h); }
+                  background-image: linear-gradient(#cbd5e1 1px, transparent 1px), linear-gradient(#aab6c6 1px, transparent 1px),
+                                    linear-gradient(#dde3ea 1px, transparent 1px);
+                  background-size: 100% calc(var(--pl-h) * 2), 44% calc(var(--pl-h) * 2), 14px calc(var(--pl-h) / 6);
+                  background-position: 0 0, 50% var(--pl-h), 50% 0; background-repeat: repeat-y; }
         .pl-col.ferme { background: repeating-linear-gradient(45deg, #fafaf9 0 6px, #f1efe9 6px 12px); }
         .pl-ferme-txt { position: absolute; top: 38%; left: 0; right: 0; text-align: center; font-weight: 600; color: #92400e; }
         .pl-libre, .pl-hors { position: absolute; left: 0; right: 0; bottom: 0; pointer-events: none; }
@@ -354,7 +393,7 @@
         .jf-table .jf-sup { border: none; background: none; cursor: pointer; color: #9ca3af; font-size: 1rem; padding: 0 4px; }
         .jf-table .jf-sup:hover { color: #b91c1c; }
         @media (max-width: 640px) { .jf-table .jf-jour { display: none; } }
-        /* Disponibilités : grille de la semaine type (Contraintes Enseignant) */
+        /* Disponibilités : grille de la semaine type (Contraintes › Enseignants, et Promotions) */
         .dsp-wrap { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
         .dsp-palette { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 8px 0; font-size: .8rem; font-weight: 600; color: #374151; }
         .dsp-brush { border: 2px solid transparent; border-radius: 6px; padding: 3px 10px; font-size: .78rem; font-weight: 600; font-family: inherit; }
@@ -365,24 +404,75 @@
         .dsp-n3, .dsp-grid td.dsp-n3 { background: #fde68a; color: #78350f; }
         .dsp-n4, .dsp-grid td.dsp-n4 { background: #fdba74; color: #7c2d12; }
         .dsp-n0, .dsp-grid td.dsp-n0 { background: #fca5a5; color: #7f1d1d; }
-        table.dsp-grid { width: auto; border-collapse: separate; border-spacing: 2px; box-shadow: none; background: transparent; user-select: none; }
+        table.dsp-grid { width: 100%; min-width: 560px; table-layout: fixed; border-collapse: separate; border-spacing: 2px;
+                         box-shadow: none; background: transparent; user-select: none; }
+        table.dsp-grid tr:first-child > th:first-child { width: 46px; }
+        .dsp-wrap > div:first-child { flex: 1 1 640px; min-width: 0; }
         table.dsp-grid.dsp-edit { touch-action: none; }
         .dsp-grid th { padding: 3px 4px; font-size: .72rem; text-align: center; text-transform: none; border: none; background: transparent; }
         .dsp-edit th[data-j], .dsp-edit td.dsp-h { cursor: pointer; }
         .dsp-grid td.dsp-h { font-size: .7rem; color: #6b7280; padding: 0 6px 0 0; text-align: right; border: none; white-space: nowrap;
                              vertical-align: top; line-height: 1; background: transparent; }
-        .dsp-grid td.dsp-c { width: 86px; height: 15px; padding: 0; border: none; border-radius: 3px; }
+        .dsp-grid td.dsp-c { height: 18px; padding: 0; border: none; border-radius: 3px; position: relative; }
         .dsp-edit td.dsp-c { cursor: crosshair; }
-        .dsp-grid td.dsp-ferme { padding: 0; border: none; border-radius: 3px; height: 15px;
+        .dsp-grid td.dsp-ferme { padding: 0; border: none; border-radius: 3px; height: 18px;
                                  background: repeating-linear-gradient(45deg, #f3f4f6 0 4px, #e5e7eb 4px 8px); }
+        /* Quadrillage façon Hyperplanning : une case par heure (ses deux demi-heures se touchent,
+           chacune garde son niveau), trait centré plus long à la demi-heure, petits traits centrés
+           tous les 5 min ; un espace entre les heures */
+        table.dsp-grid { border-spacing: 2px 0; }
+        table.dsp-grid tr.dsp-hh > td.dsp-c, table.dsp-grid tr.dsp-hh > td.dsp-ferme {
+            border-top: 2px solid transparent; background-clip: padding-box; border-radius: 3px 3px 0 0; }
+        table.dsp-grid tr.dsp-hd > td.dsp-c, table.dsp-grid tr.dsp-hd > td.dsp-ferme { border-radius: 0 0 3px 3px; }
+        .dsp-grid td.dsp-c::after { content: ''; position: absolute; left: 0; right: 0; top: 3px; bottom: 0; pointer-events: none;
+            background: linear-gradient(rgba(15,23,42,.2) 1px, transparent 1px) 50% 0 / 12px 3px repeat-y; }
+        .dsp-grid tr.dsp-hd > td.dsp-c::after { top: 0;
+            background: linear-gradient(rgba(15,23,42,.38) 1px, transparent 1px) 50% 0 / 46% 100% no-repeat,
+                        linear-gradient(rgba(15,23,42,.2) 1px, transparent 1px) 50% 0 / 12px 3px repeat-y; }
         .dsp-grid tr:hover td.dsp-h { background: transparent; }
         /* Case qui diffère entre les semaines choisies (hachures, comme Hyperplanning) */
         .dsp-mixte, .dsp-grid td.dsp-mixte { background: repeating-linear-gradient(45deg, #86efac 0 3px, #fca5a5 3px 6px); color: #374151; }
-        /* Indisponibilités importées d'Hyperplanning : hachures par-dessus le niveau peint */
-        .dsp-hp, .dsp-grid td.dsp-hp { background-image: repeating-linear-gradient(135deg, rgba(30,41,59,.6) 0 2px, transparent 2px 6px); }
-        .dsp-grid td.dsp-hp-part { background-image: repeating-linear-gradient(135deg, rgba(30,41,59,.28) 0 1px, transparent 1px 7px); }
-        span.dsp-hp { background-color: #e5e7eb; color: #1e293b; }
-        .dsp-sem.hp { background-image: repeating-linear-gradient(135deg, rgba(30,41,59,.22) 0 2px, transparent 2px 5px); }
+        /* Indisponibilités importées d'Hyperplanning : l'import les peint en rouge (« Indisponible »),
+           hachures violettes par-dessus (filtre « Hachures Hyperplanning ») ; sous les hachures, rien
+           d'autre que du rouge — une autre couleur est un écart (trait orange sous la semaine) */
+        .dsp-grid td.dsp-hp { background-image: repeating-linear-gradient(135deg, rgba(91,33,182,.7) 0 2px, transparent 2px 6px); }
+        /* certaines des semaines choisies seulement : fines hachures violettes sur le niveau peint */
+        .dsp-grid td.dsp-hp-part { background-image: repeating-linear-gradient(135deg, rgba(91,33,182,.6) 0 1px, transparent 1px 5px); }
+        table.dsp-grid.dsp-sans-hp td.dsp-hp:not(.dsp-fer), table.dsp-grid.dsp-sans-hp td.dsp-hp-part:not(.dsp-fer) { background-image: none; }
+        label.dsp-hp-filtre { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; font-size: .78rem; color: #4c1d95; cursor: pointer; }
+        label.dsp-hp-filtre input { width: auto; margin: 0; }
+        /* semaine dont la grille diffère d'Hyperplanning : un trait orange sous son numéro */
+        .dsp-sem-barre.avec-ecarts .dsp-sem-col::after { content: ''; height: 4px; margin: 2px 3px 0; border-radius: 2px; }
+        .dsp-sem-barre.avec-ecarts .dsp-sem-col.ecart::after { background: #c2410c; }
+        span.dsp-hp { background-color: #ede9fe; color: #4c1d95; border-color: #a78bfa;
+                      background-image: repeating-linear-gradient(135deg, rgba(124,58,237,.3) 0 2px, transparent 2px 6px); }
+        .dsp-sem.hp { background-image: repeating-linear-gradient(135deg, rgba(124,58,237,.35) 0 2px, transparent 2px 5px); }
+        .dsp-sem.hp::before { content: ''; position: absolute; left: 3px; right: 3px; top: 1px; height: 2px; border-radius: 1px; background: #7c3aed; }
+        /* Jour férié ou pont de toutes les semaines choisies : colonne pâlie, hachurée ambre ;
+           férié certaines semaines seulement : signalé dans l'en-tête du jour */
+        .dsp-grid td.dsp-c.dsp-fer { background-image: repeating-linear-gradient(45deg, rgba(180,83,9,.55) 0 2px, transparent 2px 7px); opacity: .55; }
+        .dsp-grid th.dsp-th-fer { background: #fef3c7; border-radius: 4px; }
+        span.dsp-fer-leg { background-color: #fff7ed; color: #92400e; border-color: #fcd34d;
+                           background-image: repeating-linear-gradient(45deg, rgba(180,83,9,.25) 0 2px, transparent 2px 7px); }
+        /* Contraintes › Promotions : hors des horaires de cours, fenêtre de la pause repas */
+        .dsp-grid td.dsp-c.dsp-hors { background-image: repeating-linear-gradient(45deg, rgba(55,65,81,.5) 0 2px, transparent 2px 6px); opacity: .5; }
+        .dsp-grid td.dsp-c.dsp-repas { box-shadow: inset 0 0 0 2px #3b82f6; }
+        span.dsp-hors-leg { background-color: #f3f4f6; color: #374151; border-color: #d1d5db;
+                            background-image: repeating-linear-gradient(45deg, rgba(55,65,81,.25) 0 2px, transparent 2px 6px); }
+        span.dsp-repas-leg { background: #fff; color: #1d4ed8; border-color: #3b82f6; }
+        .pt-ligne { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin: 8px 0; font-size: .88rem; }
+        .pt-ligne select, .pt-ligne input[type=number] { padding: 4px 8px; border: 1px solid #d1d5db; border-radius: 6px; font: inherit; font-size: .85rem; }
+        .pt-ligne input[type=number] { width: 70px; }
+        .pt-sep { width: 1px; height: 22px; background: #e5e7eb; margin: 0 6px; }
+        /* Contraintes enseignant : indisponibilités saisies dans Hyperplanning / grille validée */
+        .ctr-etat { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 10px; padding: 8px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; font-size: .85rem; }
+        .ctr-etat-ligne { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+        .ctr-etat-ligne label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+        .ctr-etat-date input { padding: 2px 6px; border: 1px solid #d1d5db; border-radius: 5px; font: inherit; font-size: .82rem; }
+        .ctr-etat-info { font-size: .8rem; }
+        .ctr-etat-info.ok { color: #166534; }
+        .ctr-etat-info.warn { color: #b45309; font-weight: 600; }
+        .ctr-hp-alerte { margin: 0 0 8px; padding: 6px 10px; border-radius: 6px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: .82rem; }
         .hp-rap td, .hp-rap th { font-size: .8rem; padding: 4px 6px; vertical-align: top; }
         .hp-rap tr.hp-ignore td { color: #9ca3af; }
         .hp-rap select { padding: 3px 6px; border: 1px solid #d1d5db; border-radius: 5px; font-size: .8rem; max-width: 190px; }
@@ -400,6 +490,8 @@
                    background: #fff; color: #94a3b8; border-radius: 4px; cursor: pointer; }
         .dsp-sem.cours { color: #1e293b; font-weight: 700; }
         .dsp-sem.fer { box-shadow: inset 0 -3px 0 #f59e0b; }
+        .dsp-sem.edt::before { content: ''; position: absolute; top: 2px; left: 2px; width: 5px; height: 5px; border-radius: 1px; background: #2563eb; box-shadow: 0 0 0 1px #fff; }
+        .ctr-etat-site { color: #374151; }
         .dsp-sem.propre::after { content: ''; position: absolute; top: 2px; right: 2px; width: 5px; height: 5px; border-radius: 50%; background: #dc2626; }
         .dsp-sem.sel { background: #4338ca; border-color: #4338ca; color: #fff; }
         .dsp-sem.sel.propre::after { background: #fecaca; }
@@ -408,7 +500,7 @@
         .dsp-status.dirty { color: #b45309; font-weight: 600; }
         .dsp-texte { flex: 1; min-width: 220px; max-width: 380px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px;
                      padding: 10px 12px; font-size: .82rem; white-space: pre-wrap; margin-top: 38px; }
-        @media (max-width: 640px) { .dsp-grid td.dsp-c { width: 48px; } }
+        @media (max-width: 640px) { table.dsp-grid { min-width: 340px; } }
         .modal h2 { margin-bottom: 16px; }
         .form-group { margin-bottom: 12px; }
         .form-group label { display: block; font-size: .85rem; font-weight: 600; margin-bottom: 4px; }
@@ -643,7 +735,7 @@
         .pn-table td.pn-cell { background: #f9fafb; border-bottom: 3px solid #475569; }
         .pn-table .pn-empty { color: #9ca3af; }
         .pn-table textarea { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #d1d5db; border-radius: 6px; font: inherit; font-size: .82rem; resize: vertical; }
-        /* Contraintes Matière : vœux de répartition hebdomadaire (semaines relatives).
+        /* Contraintes › Matière : vœux de répartition hebdomadaire (semaines relatives).
            Préfixe .pn-table : la grille est imbriquée dans une cellule du tableau des
            matières, dont les règles s'appliqueraient sinon à ses propres cellules. */
         .mc-wish { margin-top: 10px; border: 1px solid #e5e7eb; border-radius: 6px; background: #fcfcfd; }
@@ -679,7 +771,7 @@
         .pn-table .mc-wish-table tr.mc-hours td.mc-hlabel { text-align: right; font-weight: 400; }
         .mc-wish-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; font-size: .75rem; color: #6b7280; }
         .mc-wish-tools .btn { padding: 2px 8px; font-size: .75rem; }
-        /* Contraintes Matière : matières à placer avant */
+        /* Contraintes › Matière : matières à placer avant */
         .mc-ord-list { list-style: none; margin: 0 0 6px; padding: 0; }
         .mc-ord-list li { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid #f3f4f6; font-size: .8rem; }
         .mc-ord-list li > span:first-child { flex: 1; }
@@ -692,6 +784,15 @@
         .mc-ord-after { margin-top: 6px; font-size: .75rem; color: #6b7280; }
         .mc-ord-form label { display: inline-flex; align-items: center; gap: 4px; font-weight: 400; }
         .mc-ord-form input[type=number] { width: 52px; padding: 3px 6px; border: 1px solid #d1d5db; border-radius: 6px; font-size: .8rem; }
+        /* Contraintes › Matière : verrou posé par un intervenant */
+        .mc-row-actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 6px; }
+        .mc-lock { display: inline-flex; align-items: center; gap: 4px; font-size: .8rem; font-weight: 600; color: #374151; cursor: pointer; }
+        .mc-lock-tag { display: inline-block; margin-top: 4px; padding: 1px 7px; border-radius: 10px; background: #fef3c7; color: #92400e; font-size: .7rem; font-weight: 700; }
+        .mc-lock-info { margin-bottom: 6px; padding: 5px 10px; border-radius: 6px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: .78rem; }
+        .pn-table tr.mc-locked > td:first-child { box-shadow: inset 3px 0 0 #f59e0b; }
+        .pn-table textarea[readonly] { background: #f9fafb; color: #4b5563; }
+        .pn-table .mc-wish-table.mc-ro td.mc-cell { cursor: default; }
+        .pn-table .mc-wish-table.mc-ro td.mc-cell:hover { outline: none; }
         /* Matière ouverte depuis le repère 🔗 de la répartition */
         @keyframes mcFlash { from { background-color: #e0e7ff; } to { background-color: transparent; } }
         .pn-table tr.mc-flash > td { animation: mcFlash 1.8s ease-out; }
@@ -1130,8 +1231,13 @@
     <button type="button" id="svc-tab-planning" class="subtab admin-only" onclick="showPage('planning')"
             title="L'emploi du temps de l'appli semaine par semaine, en grille horaire par promotion ; import de l'EDT d'Hyperplanning">Planning</button>
     <button type="button" id="svc-tab-matieres" class="subtab" onclick="showPage('matieres')">Matières</button>
-    <button type="button" id="svc-tab-contraintes" class="subtab" onclick="showPage('contraintes')">Contraintes Enseignant</button>
-    <button type="button" id="svc-tab-contraintes-matiere" class="subtab" onclick="showPage('contraintes-matiere')">Contraintes Matière</button>
+    <button type="button" id="svc-tab-contraintes" class="subtab" onclick="ctrOuvrir()"
+            title="Contraintes d'emploi du temps : des enseignants (dispos, texte), des matières, des promotions (horaires, pause repas, préférences par type)">Contraintes</button>
+    <!-- Contraintes › Matière : sous-onglet de Contraintes. Le bouton reste ici (droits
+         d'accès propres, svc:contraintes-matiere) mais caché ; il ne s'affiche, sous le
+         nom « Contraintes », que pour un profil qui n'a pas les deux autres sous-onglets. -->
+    <span id="svc-ctr-mat-seul" style="display:none"><button type="button" id="svc-tab-contraintes-matiere" class="subtab"
+            onclick="showPage('contraintes-matiere')" title="Contraintes des matières">Contraintes</button></span>
     <button type="button" id="svc-tab-comparaison" class="subtab admin-only" onclick="showPage('comparaison')">Comparaison</button>
     <span class="subbar-sep" id="service-bar-sep"></span>
     <button type="button" id="nav-enseignants" class="subtab" onclick="showPage('enseignants')"
@@ -1356,14 +1462,34 @@
 
 <!-- ===== CONTRAINTES EMPLOI DU TEMPS ===== -->
 <div class="page" id="page-contraintes">
-    <div class="toolbar">
-        <h1 id="contraintes-title">Contraintes d'emploi du temps</h1>
+    <div class="subtabs ctr-subtabs" id="ctr-subtabs">
+        <button type="button" id="ctr-subtab-ens" class="subtab active" onclick="ctrOnglet('ens')"
+                title="Dispos et contraintes écrites des enseignants">Enseignants</button>
+        <button type="button" id="ctr-subtab-matiere" class="subtab" onclick="ctrOnglet('matiere')"
+                title="Contraintes propres à chaque matière, répartition souhaitée des séances, matières à placer avant">Matière</button>
+        <button type="button" id="ctr-subtab-promo" class="subtab" onclick="ctrOnglet('promo')"
+                title="Horaires de cours, pause repas et préférences de placement des CM, TD, TP et PT de chaque promotion">Promotions</button>
     </div>
-    <div id="contraintes-content"><div class="spinner">Chargement…</div></div>
+    <div id="ctr-pane-ens">
+        <h2 id="contraintes-title" style="margin:0 0 12px;font-size:1.1rem;color:#374151">Contraintes d'emploi du temps</h2>
+        <div id="contraintes-content"><div class="spinner">Chargement…</div></div>
+    </div>
+    <div id="ctr-pane-promo" style="display:none">
+        <div id="ctr-promo-content"><div class="spinner">Chargement…</div></div>
+    </div>
 </div>
 
 <!-- ===== CONTRAINTES PAR MATIÈRE ===== -->
 <div class="page" id="page-contraintes-matiere">
+    <!-- mêmes sous-onglets que la page Contraintes (Enseignants · Matière · Promotions) -->
+    <div class="subtabs ctr-subtabs" id="ctr-subtabs-mat">
+        <button type="button" id="ctr-subtab-mat-ens" class="subtab" onclick="ctrOnglet('ens')"
+                title="Dispos et contraintes écrites des enseignants">Enseignants</button>
+        <button type="button" id="ctr-subtab-mat-matiere" class="subtab active" onclick="ctrOnglet('matiere')"
+                title="Contraintes propres à chaque matière, répartition souhaitée des séances, matières à placer avant">Matière</button>
+        <button type="button" id="ctr-subtab-mat-promo" class="subtab" onclick="ctrOnglet('promo')"
+                title="Horaires de cours, pause repas et préférences de placement des CM, TD, TP et PT de chaque promotion">Promotions</button>
+    </div>
     <div class="toolbar">
         <h1 id="contraintes-matiere-title">Contraintes par matière</h1>
         <div class="filters">
@@ -1376,10 +1502,23 @@
                 <button type="button" class="sem-btn active" data-sem="S5" onclick="toggleMcSemester('S5',this)">S5</button>
                 <button type="button" class="sem-btn active" data-sem="S6" onclick="toggleMcSemester('S6',this)">S6</button>
             </div>
-            <input type="text" id="mc-search" placeholder="Rechercher une matière…"
-                   oninput="renderCourseConstraints()" style="margin-left:12px;padding:6px 10px;border:1px solid #d1d5db;border-radius:6px">
+            <label style="margin-left:12px">Enseignant :</label>
+            <select id="mc-teacher" onchange="renderCourseConstraints()" style="max-width:170px"
+                    title="Matières où intervient cet enseignant (groupes de TD / TP / PT compris)">
+                <option value="">Tous</option>
+            </select>
+            <label style="margin-left:8px">Matière :</label>
+            <select id="mc-course" onchange="renderCourseConstraints()" style="max-width:230px"
+                    title="Une matière et toutes ses sous-matières">
+                <option value="">Toutes</option>
+            </select>
+            <input type="text" id="mc-search" placeholder="Recherche libre…"
+                   title="Cherche dans le code et le nom de la matière, ses enseignants et ce qu'ils ont écrit (contraintes, auteur de la répartition souhaitée) ; plusieurs mots : tous doivent y être"
+                   oninput="renderCourseConstraints()" style="margin-left:8px;padding:6px 10px;border:1px solid #d1d5db;border-radius:6px">
             <label style="font-weight:400;display:inline-flex;align-items:center;gap:4px;margin-left:8px">
                 <input type="checkbox" id="mc-wish-only" onchange="renderCourseConstraints()"> Avec répartition souhaitée</label>
+            <label style="font-weight:400;display:inline-flex;align-items:center;gap:4px;margin-left:8px">
+                <input type="checkbox" id="mc-lock-only" onchange="renderCourseConstraints()"> Verrouillées</label>
             <label style="font-weight:400;display:inline-flex;align-items:center;gap:4px;margin-left:8px"
                    title="Matières qui ont une matière à placer avant elles, ou qui doivent elles-mêmes passer avant une autre">
                 <input type="checkbox" id="mc-ord-only" onchange="renderCourseConstraints()"> Avec ordonnancement</label>
@@ -1965,21 +2104,17 @@
                 <button type="button" class="sem-btn active" data-type="TP" onclick="toggleCourseType('TP',this)">TP</button>
                 <button type="button" class="sem-btn active" data-type="PT" onclick="toggleCourseType('PT',this)">PT</button>
             </div>
-            <select id="filter-formation-repartition" class="rf-sep" title="Formation" onchange="filterRepartition()">
-                <option value="">FTP + ALT</option>
-                <option value="ftp">FTP</option>
-                <option value="alt">ALT</option>
-            </select>
-            <label class="rf-sep">Enseignant :</label>
-            <select id="filter-teacher-repartition" onchange="filterRepartition()">
-                <option value="">Tous</option>
-            </select>
+            <!-- Formation, Enseignant, Matière : listes déroulantes à cases à cocher (ddc*),
+                 remplies d'après les lignes des semestres choisis -->
+            <div class="ddc rf-sep" id="ddc-rep-form"
+                 title="Formations affichées. Les lignes MUT (mutualisées FTP + ALT) restent affichées tant qu'une formation est cochée."></div>
+            <div class="ddc rf-sep" id="ddc-rep-ens" title="Enseignants affichés (groupes de TD / TP / PT compris)"></div>
             <label class="rf-sep">Salle :</label>
             <select id="filter-room-repartition" onchange="filterRepartition()">
                 <option value="">Toutes</option>
             </select>
-            <input type="text" id="filter-search-repartition" class="rf-sep" placeholder="Matière…"
-                   title="Rechercher une matière (code ou nom)" oninput="filterRepartition()">
+            <div class="ddc rf-sep" id="ddc-rep-mat"
+                 title="Matières affichées : celles des semestres choisis, des formations et des enseignants cochés"></div>
             <label class="rates-toggle rf-cb rf-sep"><input type="checkbox" id="cb-show-rates" checked onchange="filterRepartition()"> Taux horaires</label>
             <button class="btn btn-primary btn-sm rep-tool-restricted rf-sep" onclick="runRepartitionChecks()">
                 Contrôle
@@ -2023,7 +2158,7 @@
             <div id="repartition-table"><div class="spinner">Chargement…</div></div>
             <div id="checks-panel"></div>
         </div>
-        <!-- Répartition souhaitée d'une matière (grille saisie par l'enseignant dans Contraintes Matière) :
+        <!-- Répartition souhaitée d'une matière (grille saisie par l'enseignant dans Contraintes › Matière) :
              panneau flottant, non bloquant, à côté du tableau pendant qu'on place les séances -->
         <div id="rep-voeu-panel" class="rep-voeu-panel" role="dialog" aria-labelledby="rep-voeu-titre" style="display:none">
             <div class="rep-voeu-head" id="rep-voeu-head" title="Glisser pour déplacer">
@@ -2062,14 +2197,10 @@
     <div class="filters pl-filtres">
         <label>Type :</label>
         <span id="pl-f-types" class="pl-promos"></span>
-        <label>Groupe :</label>
-        <select id="pl-f-groupe" onchange="plFiltrer()" title="Les cours de ce groupe, avec ceux de toute la promotion (CM…)"></select>
-        <label>Enseignant :</label>
-        <select id="pl-f-ens" onchange="plFiltrer()" title="Une seule grille : tous les cours de l'enseignant, toutes promotions"></select>
-        <label>Salle :</label>
-        <select id="pl-f-salle" onchange="plFiltrer()" title="Une seule grille : tous les cours de la salle, toutes promotions"></select>
-        <label>Matière :</label>
-        <select id="pl-f-mat" onchange="plFiltrer()" title="Une matière (toutes ses sous-matières) ou une seule sous-matière"></select>
+        <div class="ddc" id="ddc-pl-groupe" title="Les cours des groupes cochés, avec ceux de toute la promotion (CM…)"></div>
+        <div class="ddc" id="ddc-pl-ens" title="Enseignants affichés. « Tout décocher » puis en cocher quelques-uns : une seule grille avec tous leurs cours, toutes promotions"></div>
+        <div class="ddc" id="ddc-pl-salle" title="Salles affichées. « Tout décocher » puis en cocher quelques-unes : une seule grille avec tous leurs cours, toutes promotions"></div>
+        <div class="ddc" id="ddc-pl-mat" title="Matières et sous-matières affichées (« tout » / « aucun » par matière)"></div>
         <button type="button" class="btn btn-secondary btn-sm" id="pl-f-raz" onclick="plFiltresRaz()" style="display:none">Tout afficher</button>
     </div>
     <!-- Ce que l'import d'Hyperplanning a laissé dans l'année (cours repris, créneaux bloqués) -->
@@ -2410,7 +2541,7 @@
             reprises aux imports suivants.</p>
         <p style="color:#6b7280;font-size:.84rem;margin:0 0 8px">
             Pour chaque enseignant du fichier, un nouvel import remplace les semaines qu'il couvre ; les indisponibilités
-            (hachures) restent celles de Contraintes Enseignant. <strong>Rien n'est écrit avant votre confirmation.</strong></p>
+            (hachures) restent celles de Contraintes › Enseignants. <strong>Rien n'est écrit avant votre confirmation.</strong></p>
         <div class="form-group">
             <label>Fichier iCal *</label>
             <input type="file" id="ical-import-file" accept=".ics,text/calendar" onchange="icalLireFichier(this)">
@@ -2482,22 +2613,34 @@
         </p>
         <div class="edtg-fermes" id="edtgen-fermes">Jours fériés et ponts : chargement…</div>
         <div class="edtg-opts">
-            <fieldset>
+            <fieldset id="edtgen-weeks-fs">
                 <legend>Semaines</legend>
-                <label><input type="radio" name="edtgen-weeks" value="one" checked>
+                <label><input type="radio" name="edtgen-weeks" value="one" checked onchange="_edtgModeSemaines()">
                     <span>La semaine affichée (<b id="edtgen-week-label">—</b>)</span></label>
-                <label><input type="radio" name="edtgen-weeks" value="all">
-                    <span>Toutes les semaines de l'année <span class="edtg-note">(une dizaine de minutes)</span></span></label>
+                <label><input type="radio" name="edtgen-weeks" value="list" onchange="_edtgModeSemaines()">
+                    <span>Celles que je coche, à partir de la semaine affichée <span class="edtg-note" id="edtgen-weeks-n"></span></span></label>
+                <div id="edtgen-weeks-zone" hidden>
+                    <div class="edtg-coches-outils">
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="edtgSemainesCocher('toutes')">Tout cocher</button>
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="edtgSemainesCocher('cours')"
+                                title="Les semaines où la répartition prévoit des cours">Semaines avec cours prévus</button>
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="edtgSemainesCocher('aucune')">Tout décocher</button>
+                        <span class="edtg-note">grisé : aucun cours prévu · encadré bleu : EDT déjà enregistré · environ 20 s par semaine</span>
+                    </div>
+                    <div class="edtg-coches" id="edtgen-weeks-list"></div>
+                </div>
             </fieldset>
             <fieldset>
                 <legend>Années d'étude</legend>
                 <label><input type="radio" name="edtgen-years" value="all" checked>
                     <span>Toutes <span class="edtg-note">(recommandé : enseignants et salles sont partagés)</span></span></label>
-                <label><input type="radio" name="edtgen-years" value="one">
-                    <span>Seulement la <select id="edtgen-year-sel" onchange="document.querySelector('input[name=edtgen-years][value=one]').checked = true"
-                            style="padding:2px 6px;border:1px solid #d1d5db;border-radius:6px">
-                        <option value="1">1ère année</option><option value="2">2ème année</option><option value="3">3ème année</option>
-                    </select> <span class="edtg-note">(les autres gardent leur EDT)</span></span></label>
+                <label><input type="radio" name="edtgen-years" value="list">
+                    <span>Celles que je coche <span class="edtg-note">(les autres gardent leur EDT)</span></span></label>
+                <div class="edtg-coches" id="edtgen-years-list">
+                    <label><input type="checkbox" value="1" onchange="document.querySelector('input[name=edtgen-years][value=list]').checked = true"> 1ère année</label>
+                    <label><input type="checkbox" value="2" onchange="document.querySelector('input[name=edtgen-years][value=list]').checked = true"> 2ème année</label>
+                    <label><input type="checkbox" value="3" onchange="document.querySelector('input[name=edtgen-years][value=list]').checked = true"> 3ème année</label>
+                </div>
             </fieldset>
             <fieldset>
                 <legend>Calcul</legend>
@@ -2529,6 +2672,36 @@
 </div>
 
 <!-- ===== MODAL RÉPARTITION SOUHAITÉE ← RÉPARTITION CALENDAIRE (GET /api/courses/wishes/repartition) ===== -->
+<!-- ===== MODAL CONTRAINTES ÉCRITES D'UN ENSEIGNANT (administration) ===== -->
+<div class="modal-backdrop" id="modal-ctr-texte">
+    <div class="modal" style="max-width:640px">
+        <h2 id="ctr-texte-titre">Contraintes écrites</h2>
+        <p class="edtg-note" style="margin:-8px 0 10px">Texte libre de l'enseignant (indisponibilités, préférences…), qu'il voit
+            et peut modifier dans son onglet. Vide : contraintes écrites retirées.</p>
+        <input type="hidden" id="ctr-texte-tid">
+        <textarea id="ctr-texte-val" rows="10" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #d1d5db;border-radius:6px;font:inherit;resize:vertical"
+            placeholder="Ex : indisponible le lundi matin ; pas de cours après 17h le mercredi ; …"></textarea>
+        <div class="form-actions">
+            <button type="button" class="btn btn-secondary" onclick="closeModal('modal-ctr-texte')">Annuler</button>
+            <button type="button" class="btn btn-primary" onclick="ctrAdminEnregistrer()">Enregistrer</button>
+        </div>
+    </div>
+</div>
+
+<!-- ===== MODAL COPIE DES CONTRAINTES TIMING D'UNE PROMOTION ===== -->
+<div class="modal-backdrop" id="modal-pt-copier">
+    <div class="modal" style="max-width:480px">
+        <h2>Copier les réglages de <span id="pt-copie-source"></span></h2>
+        <p class="edtg-note" style="margin:-8px 0 10px">Horaires, pause repas et grilles des CM, TD, TP et PT (semaines
+            particulières comprises) remplacent ceux des promotions cochées.</p>
+        <div id="pt-copie-liste"></div>
+        <div class="form-actions">
+            <button type="button" class="btn btn-secondary" onclick="closeModal('modal-pt-copier')">Annuler</button>
+            <button type="button" class="btn btn-primary" onclick="ptCopier()">Copier</button>
+        </div>
+    </div>
+</div>
+
 <div class="modal-backdrop" id="modal-mc-rep">
     <div class="modal" style="max-width:640px">
         <h2>Reprendre la Répartition Calendaire</h2>
@@ -2602,7 +2775,7 @@
             Propose, pour les semestres affichés, un placement des séances semaine par semaine qui respecte toujours le
             calendrier de chaque face (vacances et stage FTP, entreprise ALT) et le nombre de séances par semaine, puis, du
             plus important au moins important : placer toutes les séances, les <b>ordonnancements</b> et la <b>répartition
-            souhaitée</b> (Contraintes Matière : l'ordre des types, puis sa grille semaine par semaine, à partir de la
+            souhaitée</b> (Contraintes › Matière : l'ordre des types, puis sa grille semaine par semaine, à partir de la
             semaine de début la plus favorable), la charge des promotions (FTP 30 h, ALT 40 h par semaine) et des
             enseignants (20 h), et des matières sans interruption. Une séance reste dans les semaines de sa matière (son
             semestre). La proposition va dans le brouillon : rien n'est enregistré, Ctrl+Z l'annule.
@@ -4207,6 +4380,9 @@ const NOTIF_TYPES = {
     rappel_notes:       ['🔔', 'Rappel · notes à saisir', '#fee2e2', '#b91c1c'],
     depot_alternance:   ['📄', "Dépôt · fiche d'évaluation", '#e0f2fe', '#0369a1'],
     rappel_fiches:      ['📝', "Rappel · fiches d'évaluation", '#fef3c7', '#92400e'],
+    ecart_dispos:       ['≠', 'Dispos ≠ Hyperplanning', '#ffedd5', '#c2410c'],
+    edt_dispos:         ['⟳', 'EDT à revoir', '#dbeafe', '#1d4ed8'],
+    hp_reimport:        ['⇩', 'Hyperplanning à réimporter', '#f3e8ff', '#7e22ce'],
 };
 
 function _notifOuvert() { return !!state.role && !tabHidden('nav:notifications'); }
@@ -4472,6 +4648,11 @@ async function notifOuvrir(id) {
     } else if (l.page === 'contraintes') {
         const sel = document.getElementById('service-year-select');
         if (l.annee && sel && [...sel.options].some(o => o.value === l.annee)) { sel.value = l.annee; _serviceYear = l.annee; }
+        if (l.teacher_id) {             // grille d'un enseignant (écart avec Hyperplanning, EDT à revoir) : sous-onglet Enseignants
+            _dspOuvrir = { tid: String(l.teacher_id), semaines: Array.isArray(l.semaines) ? l.semaines.map(Number) : null };
+            _ctrTab = 'ens';
+            _ctrDernier = 'ens';
+        }
         showPage('contraintes');
     } else if (l.page) {
         showPage(l.page);
@@ -4670,6 +4851,10 @@ function _syncNavGroups() {
     // Séparateur du Service : seulement si Enseignants ou Salles suivent
     const sep = document.getElementById('service-bar-sep');
     if (sep) sep.style.display = _pageShown('enseignants') || _pageShown('salles') ? '' : 'none';
+    // Contraintes › Matière n'a pas de bouton propre (sous-onglet de Contraintes), sauf
+    // pour un profil qui n'a qu'elle
+    const seul = document.getElementById('svc-ctr-mat-seul');
+    if (seul) seul.style.display = !_pageShown('contraintes') && _pageShown('contraintes-matiere') ? '' : 'none';
 }
 // Ouvre la dernière page visitée du regroupement, sinon sa première page ouverte
 function showNavGroup(id) {
@@ -4690,6 +4875,8 @@ function _syncNavBars(name) {
             && (id === 'service' || g.pages.filter(_pageShown).length > 1) ? '' : 'none';
         g.pages.forEach(p => { const b = _pageBtn(p); if (b) b.classList.toggle('active', p === name); });
     });
+    // Contraintes › Matière : le bouton « Contraintes » reste allumé
+    if (name === 'contraintes-matiere') document.getElementById('svc-tab-contraintes').classList.add('active');
     // Service : le choix de l'année ne vaut que pour ses vues ; Enseignants et Salles
     // montrent l'année active
     const svcVue = _servicePages.includes(name);
@@ -4724,15 +4911,20 @@ const _DIRTY_ZONES = [
     // (isDirty), et l'abandonner la ramène à la version enregistrée (discard).
     { mark: 'rep-pane-annuelle', label: 'des modifications de la répartition calendaire',
       isDirty: () => _repDraft.cells.size > 0, save: () => saveRepDraft(), discard: () => discardRepDraft() },
-    // Contraintes Matière : texte et répartition souhaitée gardés dans des copies
+    // Contraintes › Matière : texte et répartition souhaitée gardés dans des copies
     // de travail (survivent au filtrage), enregistrés matière par matière
     { mark: 'page-contraintes-matiere', label: 'des contraintes de matière (texte ou répartition souhaitée)',
       isDirty: () => mcDirtyIds().length > 0, save: () => saveAllCourseConstraints(), discard: () => mcDiscardAll() },
-    // Grilles de disponibilités (Contraintes Enseignant) : la sienne, ou celle d'un enseignant (admin)
+    // Grilles de disponibilités (Contraintes › Enseignants) : la sienne, ou celle d'un enseignant (admin)
     { mark: 'dsp-me', label: 'des disponibilités', isDirty: () => !!(_dspGrilles['dsp-me'] || {}).modif,
       save: () => dspEnregistrer('dsp-me'), discard: () => dspAbandonner('dsp-me') },
     { mark: 'dsp-adm', label: 'des disponibilités de l\'enseignant affiché', isDirty: () => !!(_dspGrilles['dsp-adm'] || {}).modif,
       save: () => dspEnregistrer('dsp-adm'), discard: () => dspAbandonner('dsp-adm') },
+    // Contraintes › Promotions : grille de préférences du type affiché, horaires
+    { mark: 'dsp-promo', label: 'des préférences de placement de la promotion', isDirty: () => !!(_dspGrilles['dsp-promo'] || {}).modif,
+      save: () => dspEnregistrer('dsp-promo'), discard: () => dspAbandonner('dsp-promo') },
+    { mark: 'ctr-promo-content', label: 'des modifications des horaires de la promotion', isDirty: () => _ptHorairesModifies(),
+      save: () => ptEnregistrerHoraires(), discard: () => _ptAbandonnerHoraires() },
 ];
 let _dirtyZones = {};
 
@@ -4847,8 +5039,8 @@ async function loadPage(name, forceReload) {
             renderRooms();
         }
         else if (name === 'journal') { await loadJournal(); }
-        else if (name === 'contraintes') { await loadConstraints(); }
-        else if (name === 'contraintes-matiere') { await loadCourseConstraints(); }
+        else if (name === 'contraintes') { _ctrAfficherOnglet(); await _ctrChargerOnglet(); }
+        else if (name === 'contraintes-matiere') { _ctrDernier = 'matiere'; _ctrSyncSousOnglets('matiere'); await loadCourseConstraints(); }
         else if (name === 'programme') {
             if (tabHidden('prog:' + _progTab))
                 _progTab = _firstVisibleTab('prog:', ['coeff', 'matieres', 'contenu', 'actions'],
@@ -5661,16 +5853,112 @@ function renderConstraintsTeacher(d) {
             ${fileBlock}
             ${d.updated_at ? `<div style="margin-top:12px;color:#9ca3af;font-size:.8rem">Dernière mise à jour : ${esc(d.updated_at)}</div>` : ''}
         </div>
-        <div class="card" style="max-width:840px;border-left-color:#16a34a;margin-top:16px">
+        <div class="card" style="border-left-color:#16a34a;margin-top:16px">
             <h3 style="margin:0 0 6px;color:#374151">Mes disponibilités</h3>
-            <p style="color:#6b7280;margin:0 0 4px">Choisissez les semaines dans la barre (toutes au départ : c'est votre semaine
+            <p style="color:#6b7280;margin:0 0 4px;max-width:900px">Choisissez les semaines dans la barre (toutes au départ : c'est votre semaine
                type ; ou une, plusieurs, une plage, les paires…), puis peignez : choisissez un pinceau et cliquez ou glissez sur les
                demi-heures (un clic sur un jour ou une heure peint toute la colonne ou la ligne). La peinture vaut pour les semaines
-               choisies. Cette grille sert directement au calcul automatique de l'emploi du temps. Les créneaux hachurés sont vos
-               indisponibilités relevées dans Hyperplanning (importées par l'administration) : elles s'ajoutent à votre grille.</p>
+               choisies. Cette grille sert directement au calcul automatique de l'emploi du temps. Les créneaux hachurés en violet
+               sont vos indisponibilités relevées dans Hyperplanning (importées par l'administration), peintes en rouge dans votre grille ;
+               vous pouvez les repeindre si elles ne valent plus (l'administration est prévenue de la différence avec Hyperplanning).</p>
+            <div id="ctr-etat" class="ctr-etat">${_ctrEtatHtml(d)}</div>
             <div id="dsp-me"></div>
         </div>`;
+    _ctrMoi = d;
     dspCharger('dsp-me', '/constraints/me/dispos', true);
+}
+
+// ----- Indisponibilités : saisies dans Hyperplanning, grille du site validée -----
+// Deux cases datées de l'enseignant. La première (date de sa dernière modification dans
+// Hyperplanning) se compare au dernier import de ses hachures : plus récente, il faut les
+// réimporter (l'administration est prévenue). La seconde se compare au dernier
+// enregistrement de sa grille, daté automatiquement (modifiée depuis la validation ?).
+// Une modification (site ou Hyperplanning) postérieure au calcul de l'EDT de semaines à
+// venir : EDT à revoir, l'administration est prévenue. Dates « AAAA-MM-JJ HH:MM ».
+function _edtSemLib(ws, n = 10) { return (ws || []).slice(0, n).map(w => 'S' + w).join(', ') + ((ws || []).length > n ? '…' : ''); }
+function _ctrEdtSem(d) { return (d && d.edt_revoir && d.edt_revoir.semaines) || []; }
+let _ctrMoi = null;
+function _ctrJour(s) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; }
+function _ctrQuand(s) {
+    const m = / (\d{2}):(\d{2})/.exec(s || '');
+    return _ctrJour(s) + (m && `${m[1]}:${m[2]}` !== '23:59' ? ` à ${m[1]}h${m[2]}` : '');
+}
+function _ctrAujourdhui() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function _ctrMaintenant() { const d = new Date(); return `${_ctrAujourdhui()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
+// [classe, message] des deux cases (null : case décochée)
+function _ctrHpEtat(d) {
+    if (!d || !d.hp_saisies) return null;
+    if (!d.hp_import) return ['warn', 'aucun import Hyperplanning ne vous concerne encore : l\'administration est prévenue, elle doit les importer'];
+    if (d.hp_import >= d.hp_saisies) return ['ok', `prise en compte par l'import du ${_ctrQuand(d.hp_import)}`];
+    return ['warn', `après le dernier import (${_ctrQuand(d.hp_import)}) : l'administration est prévenue, elle doit les réimporter`];
+}
+function _ctrDspEtat(d) {
+    if (!d || !d.dispos_validees) return null;
+    if (d.dispos_maj && d.dispos_maj > d.dispos_validees)
+        return ['warn', `grille modifiée le ${_ctrQuand(d.dispos_maj)}, après la validation`];
+    return ['ok', 'grille inchangée depuis'];
+}
+function _ctrEtatHtml(d) {
+    const ligne = (cle, chk, dt, lib, etat) => {
+        const val = (d[cle] || '').slice(0, 10);
+        return `<div class="ctr-etat-ligne">
+            <label><input type="checkbox" id="${chk}"${val ? ' checked' : ''} onchange="ctrEtat('${cle}')"> <span>${lib}</span></label>
+            <label class="ctr-etat-date">le <input type="date" id="${dt}" value="${val || _ctrAujourdhui()}" max="${_ctrAujourdhui()}"
+                ${val ? '' : 'disabled '}onchange="ctrEtat('${cle}')"></label>
+            ${etat ? `<span class="ctr-etat-info ${etat[0]}">${etat[0] === 'ok' ? '✓' : '⚠'} ${esc(etat[1])}</span>` : ''}
+        </div>`;
+    };
+    const edt = _ctrEdtSem(d);
+    return ligne('hp_saisies', 'ctr-hp-chk', 'ctr-hp-date',
+                 'Mes indisponibilités sont saisies dans <b>Hyperplanning</b>, dernière modification', _ctrHpEtat(d))
+         + `<div class="ctr-etat-ligne ctr-etat-site" title="Notée automatiquement à chaque enregistrement de la grille (par vous ou par l'administration)">
+                <span>Ma grille ci-dessous (<b>site</b>), dernière modification : ${d.dispos_maj ? `<b>le ${esc(_ctrQuand(d.dispos_maj))}</b>`
+                : 'aucune'}</span> <span class="edtg-note">(notée à chaque enregistrement)</span></div>`
+         + ligne('dispos_validees', 'ctr-dsp-chk', 'ctr-dsp-date',
+                 'Ma grille de disponibilités ci-dessous est <b>validée</b>', _ctrDspEtat(d))
+         + (edt.length ? `<div class="ctr-etat-info warn" title="Semaines marquées d'un carré bleu dans la barre des semaines">⚠ L'emploi du temps de ${
+                esc(_edtSemLib(edt))} a été calculé avant votre dernière modification (site ou Hyperplanning) : l'administration est prévenue.</div>` : '');
+}
+function _ctrEtatRendre() {
+    const el = document.getElementById('ctr-etat');
+    if (el && _ctrMoi) el.innerHTML = _ctrEtatHtml(_ctrMoi);
+}
+async function ctrEtat(cle) {
+    const [c, t] = cle === 'hp_saisies' ? ['ctr-hp-chk', 'ctr-hp-date'] : ['ctr-dsp-chk', 'ctr-dsp-date'];
+    const chk = document.getElementById(c), dt = document.getElementById(t);
+    if (chk.checked && !dt.value) dt.value = _ctrAujourdhui();
+    try {
+        const r = await fetch('/api/constraints/me/etat' + svcQ(), {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ [cle]: chk.checked ? dt.value : null })
+        });
+        if (!r.ok) {
+            let msg = "Échec de l'enregistrement";
+            try { msg = JSON.parse(await r.text()).error || msg; } catch (_) {}
+            throw new Error(msg);
+        }
+        _ctrMoi = await r.json();
+        _ctrEtatRendre();
+        const gm = _dspGrilles['dsp-me'];
+        if (gm && gm.type) { gm.edtRevoir = _ctrMoi.edt_revoir || null; dspRendre('dsp-me'); }
+        toast(chk.checked ? 'Enregistré' : 'Case décochée');
+    } catch (e) {
+        _ctrEtatRendre();
+        toast('Erreur : ' + e.message, 'error');
+    }
+}
+// Grille enregistrée : la date de modification avance (comparée à la validation)
+function _ctrApresGrille(id) {
+    const maintenant = _ctrMaintenant();
+    const edt = (_dspGrilles[id] || {}).edtRevoir || null;
+    if (id === 'dsp-me' && _ctrMoi) { _ctrMoi.dispos_maj = maintenant; _ctrMoi.edt_revoir = edt; _ctrEtatRendre(); }
+    if (id === 'dsp-adm' && _dspAdmTid) {
+        const e = _ctrListe.find(x => String(x.teacher_id) === String(_dspAdmTid));
+        if (e) { e.dispos_maj = maintenant; e.edt_revoir = edt; _ctrMajLigne(e); _dspAdminTexte(_dspAdmTid); }
+    }
 }
 
 async function saveMyConstraints() {
@@ -5744,32 +6032,106 @@ function renderConstraintsAdmin(list, below = false) {
             « HP n sem. » : semaines avec des indisponibilités importées d'Hyperplanning, hachurées dans la grille). Sans grille,
             l'enseignant est supposé disponible toutes les semaines pour le calcul de l'emploi du temps. Ses contraintes écrites
             s'affichent à côté pour les reporter, semaine par semaine si besoin.</p>
+        <div id="ctr-adm-hp"></div>
+        <div id="ctr-adm-edt"></div>
         <div class="dsp-wrap"><div id="dsp-adm"></div><div id="dsp-adm-texte" class="dsp-texte" style="display:none"></div></div>
-    </div>`;
-    const finir = () => dspAdminInit(list);
-    if (!list.length) {
-        html += '<div class="empty">Aucune contrainte renseignée pour le moment.</div>';
-        if (below) el.insertAdjacentHTML('beforeend', html); else el.innerHTML = html;
-        finir();
+    </div>
+    <div id="ctr-adm-table"></div>`;
+    _ctrListe = list.slice();
+    if (below) el.insertAdjacentHTML('beforeend', html); else el.innerHTML = html;
+    _ctrTableRendre();
+    dspAdminInit(list);
+}
+
+// Vue admin : contraintes de chaque enseignant (texte modifiable par l'administration,
+// fichier, état de ses indisponibilités : Hyperplanning à réimporter, grille validée)
+let _ctrListe = [];
+function _ctrEtatCell(e) {
+    const hp = _ctrHpEtat(e), dsp = _ctrDspEtat(e);
+    const l = [];
+    l.push(hp ? `<div class="ctr-etat-info ${hp[0]}">Hyperplanning : saisies le ${esc(_ctrJour(e.hp_saisies))} · ${
+        hp[0] === 'ok' ? '✓ importées' : '⚠ à ' + (e.hp_import ? 'réimporter' : 'importer')}${
+        e.hp_import ? ` <span class="edtg-note">(import du ${esc(_ctrQuand(e.hp_import))})</span>` : ''}</div>`
+        : '<div class="edtg-note">Hyperplanning : —</div>');
+    l.push(dsp ? `<div class="ctr-etat-info ${dsp[0]}">Grille du site : validée le ${esc(_ctrJour(e.dispos_validees))}${
+        dsp[0] === 'ok' ? ' ✓' : ` · ⚠ modifiée le ${esc(_ctrQuand(e.dispos_maj))}`}</div>`
+        : `<div class="edtg-note">Grille du site : non validée${e.dispos_maj ? ` · modifiée le ${esc(_ctrQuand(e.dispos_maj))}` : ''}</div>`);
+    const edt = _ctrEdtSem(e);
+    if (edt.length) l.push(`<div class="ctr-etat-info warn" title="L'EDT de ces semaines a été calculé avant une modification de ses dispos (site ou Hyperplanning)">⚠ EDT à revoir : ${esc(_edtSemLib(edt, 8))}</div>`);
+    return l.join('');
+}
+function _ctrTableRendre() {
+    const box = document.getElementById('ctr-adm-table');
+    if (!box) return;
+    // Alerte : indisponibilités posées dans Hyperplanning après le dernier import
+    const aImporter = _ctrListe.filter(e => (_ctrHpEtat(e) || [])[0] === 'warn');
+    const hpBox = document.getElementById('ctr-adm-hp');
+    if (hpBox) hpBox.innerHTML = aImporter.length ? `<div class="ctr-hp-alerte">⚠ <b>${aImporter.length}</b> enseignant${
+        aImporter.length > 1 ? 's ont' : ' a'} saisi ${aImporter.length > 1 ? 'leurs' : 'ses'} indisponibilités dans Hyperplanning après le
+        dernier import ${aImporter.length > 1 ? 'les' : 'le'} concernant : ${aImporter.map(e => esc(e.teacher_name)).join(', ')}.
+        Imprimez à nouveau leur emploi du temps depuis Hyperplanning et importez-le.</div>` : '';
+    const edit = adminPower('svc:contraintes');
+    if (!_ctrListe.length) {
+        box.innerHTML = `<div class="empty">Aucune contrainte renseignée pour le moment.${edit
+            ? ' Pour écrire celles d\'un enseignant, choisissez-le dans la liste de la grille ci-dessus (✏ à côté de ses contraintes écrites).' : ''}</div>`;
         return;
     }
-    html += `<table class="pn-table"><thead><tr>
-            <th style="width:18%">Enseignant</th>
+    box.innerHTML = `<table class="pn-table"><thead><tr>
+            <th style="width:16%">Enseignant</th>
             <th>Contraintes (texte)</th>
-            <th style="width:18%">Fichier</th>
-            <th style="width:140px">Mis à jour</th>
+            <th style="width:15%">Fichier</th>
+            <th style="width:24%">Indisponibilités</th>
+            <th style="width:120px">Mis à jour</th>
         </tr></thead><tbody>` +
-        list.map(c => `<tr>
+        _ctrListe.map(c => `<tr>
             <td class="pn-mat"><strong>${esc(c.teacher_name || '')}</strong></td>
-            <td class="ens-cell${c.content ? '' : ' pn-empty'}">${c.content ? esc(c.content) : '—'}</td>
+            <td class="ens-cell${c.content ? '' : ' pn-empty'}">${c.content ? esc(c.content) : '—'}${edit
+                ? `<div style="text-align:right;margin-top:4px"><button type="button" class="btn btn-secondary btn-sm"
+                    onclick="ctrAdminEditer(${c.teacher_id})" title="Modifier les contraintes écrites de cet enseignant">✏ Modifier</button></div>` : ''}</td>
             <td>${c.has_file
                 ? `<a class="btn btn-secondary btn-sm" href="/api/constraints/${c.teacher_id}/file${svcQ()}">📎 ${esc(c.file_original || 'fichier')}</a>`
                 : '<span style="color:#9ca3af">—</span>'}</td>
+            <td id="ctr-etat-${c.teacher_id}">${_ctrEtatCell(c)}</td>
             <td style="white-space:nowrap;color:#6b7280;font-size:.8rem">${esc(c.updated_at || '')}</td>
         </tr>`).join('') +
         `</tbody></table>`;
-    if (below) el.insertAdjacentHTML('beforeend', html); else el.innerHTML = html;
-    finir();
+}
+function _ctrMajLigne(e) {
+    const td = document.getElementById('ctr-etat-' + e.teacher_id);
+    if (td) td.innerHTML = _ctrEtatCell(e);
+}
+
+// L'administration écrit ou corrige les contraintes écrites d'un enseignant
+function ctrAdminEditer(tid) {
+    tid = String(tid);
+    const e = _ctrListe.find(x => String(x.teacher_id) === tid);
+    const x = _dspEns.find(y => String(y.teacher_id) === tid);
+    const nom = (e && e.teacher_name) || (x && x.teacher_name) || '';
+    document.getElementById('ctr-texte-tid').value = tid;
+    document.getElementById('ctr-texte-titre').textContent = 'Contraintes écrites de ' + nom;
+    document.getElementById('ctr-texte-val').value = e ? e.content || '' : (_dspTextes[tid] || '');
+    openModal('modal-ctr-texte');
+    setTimeout(() => document.getElementById('ctr-texte-val').focus(), 50);
+}
+async function ctrAdminEnregistrer() {
+    const tid = document.getElementById('ctr-texte-tid').value;
+    const content = document.getElementById('ctr-texte-val').value;
+    try {
+        const d = await api('/constraints/' + tid + svcQ(), { method: 'PUT', body: JSON.stringify({ content }) });
+        const i = _ctrListe.findIndex(x => String(x.teacher_id) === String(tid));
+        if (i >= 0) Object.assign(_ctrListe[i], d);
+        else if (d.content) {
+            _ctrListe.push(d);
+            _ctrListe.sort((a, b) => (a.teacher_name || '').localeCompare(b.teacher_name || ''));
+        }
+        _dspTextes[String(tid)] = d.content || '';
+        closeModal('modal-ctr-texte');
+        _ctrTableRendre();
+        if (String(_dspAdmTid) === String(tid)) _dspAdminTexte(tid);
+        toast('Contraintes enregistrées');
+    } catch (e) {
+        toast('Erreur : ' + e.message, 'error');
+    }
 }
 
 // ===== DISPONIBILITÉS (semaine type et semaines particulières) =====
@@ -5839,7 +6201,13 @@ function _dspAppliquer(id, etat, garderSel) {
         semaines: new Map(Object.entries(etat.semaines || {}).map(([w, s]) => [+w, _dspCases(s)])),
         // indisponibilités importées d'Hyperplanning : n° de semaine -> grille ('0' = indisponible)
         hp: new Map(Object.entries(etat.hp || {}).filter(([, s]) => s.includes('0')).map(([w, s]) => [+w, s])),
+        // toutes les semaines que l'import couvre (même sans indisponibilité) : écarts avec la grille
+        hpCouv: new Map(Object.entries(etat.hp || {}).map(([w, s]) => [+w, s])),
         hpSource: etat.hp_source || '', hpDate: etat.hp_date || '',
+        // semaines à venir dont l'EDT a été calculé avant une modification des dispos
+        edtRevoir: etat.edt_revoir || null,
+        // grille d'une promotion (Contraintes › Promotions) : ses horaires, affichés
+        promo: !!etat.horaires, horaires: etat.horaires || null,
         liste, url: prec.url, edit: prec.edit, modif: false, pinceau: prec.pinceau ?? 0,
         etat: { annee: etat.annee, debut: etat.debut, fermes: etat.fermes || [] },
         ancre: null, sel: new Set(liste.map(s => s.semaine)),
@@ -5866,6 +6234,13 @@ async function dspCharger(id, url, edit) {
         const etat = await api(url + svcQ());
         _dspGrilles[id] = Object.assign(_dspGrilles[id] || {}, { url, edit });
         _dspAppliquer(id, etat, false);
+        if (id === 'dsp-adm' && _dspOuvrir) {          // depuis une notification : ses semaines (EDT à revoir), sinon celles en écart
+            const g = _dspGrilles[id];
+            const ws = _dspOuvrir.semaines ? _dspOuvrir.semaines.filter(w => g.liste.some(s => s.semaine === w))
+                                           : _dspSemainesEcart(g);
+            if (ws.length) { _dspGrilles[id].sel = new Set(ws); _dspGrilles[id].ancre = null; }
+            _dspOuvrir = null;
+        }
         dspRendre(id);
         _dspBrancherZone(zone, id);
     } catch (e) {
@@ -5876,6 +6251,25 @@ async function dspCharger(id, url, edit) {
 // Semaines choisies, dans l'ordre de l'année ; toutes choisies = la semaine type
 function _dspSelListe(g) { return g.liste.map(s => s.semaine).filter(w => g.sel.has(w)); }
 function _dspToutes(g) { return g.sel.size === g.liste.length; }
+// Niveau MONTRÉ d'une case : une indisponibilité d'Hyperplanning est une zone rouge. Si la
+// case est indisponible dans Hyperplanning (et restée rouge) pour au moins une des semaines
+// choisies, elle s'affiche en rouge — hachures pleines : toutes ces semaines, fines :
+// certaines ; sinon le niveau des semaines choisies, ou 'mixte'
+function _dspCaseVue(g, k) {
+    if (g.hp && g.hp.size && _dspSelListe(g).some(w => {
+        const h = g.hp.get(w);
+        return h && h[k] === '0' && _dspGrilleDe(g, w)[k] === 0;
+    })) return 0;
+    return _dspCase(g, k);
+}
+// Niveau des semaines choisies où Hyperplanning ne rend PAS la case rouge (null : aucune)
+function _dspCaseHorsHp(g, k) {
+    const ws = _dspSelListe(g).filter(w => { const h = g.hp && g.hp.get(w); return !(h && h[k] === '0' && _dspGrilleDe(g, w)[k] === 0); });
+    if (!ws.length) return null;
+    const v0 = _dspGrilleDe(g, ws[0])[k];
+    return ws.every(w => _dspGrilleDe(g, w)[k] === v0) ? v0 : 'mixte';
+}
+function _dspLib(n) { return n === 'mixte' ? 'diffère selon la semaine' : ((_DSP_NIVEAUX.find(([x]) => x === n) || [])[1] || ''); }
 function _dspGrilleDe(g, w) { return g.semaines.get(w) || g.type; }
 
 // Niveau affiché d'une case pour les semaines choisies : un niveau, ou 'mixte'
@@ -5897,11 +6291,87 @@ function _dspHp(g, k) {
     return !n ? '' : (n === liste.length ? 'tout' : 'part');
 }
 
+// Écarts avec Hyperplanning : l'import peint ses indisponibilités en rouge ; une case
+// rouge d'un côté et pas de l'autre est un écart (grille modifiée depuis l'import)
+function _dspEcartSem(g, w) {
+    const h = g.hpCouv && g.hpCouv.get(w);
+    if (!h) return 0;
+    const p = _dspGrilleDe(g, w);
+    let n = 0;
+    for (let k = 0; k < h.length; k++) if (h[k] !== '.' && p[k] !== null && (h[k] === '0') !== (p[k] === 0)) n++;
+    return n;
+}
+function _dspSemainesEcart(g) {
+    return g.hpCouv && g.hpCouv.size ? g.liste.map(s => s.semaine).filter(w => _dspEcartSem(g, w)) : [];
+}
+// Case k : nombre de semaines choisies où elle diffère d'Hyperplanning
+function _dspEcartCase(g, k) {
+    if (!g.hpCouv || !g.hpCouv.size) return 0;
+    let n = 0;
+    _dspSelListe(g).forEach(w => {
+        const h = g.hpCouv.get(w);
+        if (!h || h[k] === '.') return;
+        const v = _dspGrilleDe(g, w)[k];
+        if (v !== null && (h[k] === '0') !== (v === 0)) n++;
+    });
+    return n;
+}
+// Filtre « Hachures Hyperplanning » (gardé par le navigateur) : les cases restent rouges
+let _dspHachuresHp = localStorage.getItem('dspHachuresHp') !== '0';
+function dspHachuresHp(on) {
+    _dspHachuresHp = !!on;
+    localStorage.setItem('dspHachuresHp', on ? '1' : '0');
+    document.querySelectorAll('table.dsp-grid').forEach(t => t.classList.toggle('dsp-sans-hp', !on));
+    document.querySelectorAll('label.dsp-hp-filtre input').forEach(i => { i.checked = !!on; });
+}
+// Choisit les semaines où la grille diffère d'Hyperplanning
+function _dspEdtSem(g) { return (g && g.edtRevoir && g.edtRevoir.semaines) || []; }
+function dspSelEdt(id) {
+    const g = _dspGrilles[id];
+    const ws = _dspEdtSem(g).filter(w => g.liste.some(s => s.semaine === w));
+    if (!ws.length) return;
+    g.sel = new Set(ws);
+    g.ancre = null;
+    dspRendre(id);
+}
+function dspSelEcarts(id) {
+    const g = _dspGrilles[id];
+    if (!g) return;
+    const ws = _dspSemainesEcart(g);
+    if (!ws.length) { toast('Aucune semaine ne diffère d\'Hyperplanning'); return; }
+    g.sel = new Set(ws);
+    g.ancre = null;
+    dspRendre(id);
+}
+// Après un coup de pinceau : marques de la barre des semaines et bouton des écarts à jour
+function _dspMajEcarts(id) {
+    const g = _dspGrilles[id], zone = document.getElementById(id);
+    if (!g || !zone || !g.hpCouv || !g.hpCouv.size) return;
+    const ws = new Set(_dspSemainesEcart(g));
+    zone.querySelectorAll('button.dsp-sem[data-w]').forEach(b => b.parentElement.classList.toggle('ecart', ws.has(+b.dataset.w)));
+    const bt = zone.querySelector('.dsp-ecarts-btn');
+    if (bt) { bt.textContent = `Semaines avec différence (${ws.size})`; bt.disabled = !ws.size; }
+}
+
+// Grille que l'import seul donne à la semaine w : semaine type, rouge d'Hyperplanning
+// par-dessus (null : semaine sans indisponibilité importée)
+function _dspAttendue(g, w) {
+    const h = g.hp && g.hp.get(w);
+    return h ? g.type.map((c, k) => (c !== null && h[k] === '0' ? 0 : c)) : null;
+}
+// Semaine à grille propre, peinte à la main (pas seulement par l'import d'Hyperplanning)
+function _dspPropre(g, w) {
+    const c = g.semaines.get(w);
+    if (!c) return false;
+    const a = _dspAttendue(g, w);
+    return !a || c.some((v, k) => v !== a[k]);
+}
+
 // Peint la case k au niveau n pour les semaines choisies
 function _dspPoser(g, k, n) {
     if (g.type[k] === null) return;                    // le fermé reste fermé
     if (_dspToutes(g)) {                               // semaine type : toutes les semaines
-        g.type[k] = n;
+        g.type[k] = n;                                 // (rouge importé d'Hyperplanning compris)
         g.typeDefini = true;
         g.semaines.forEach(c => { c[k] = n; });
     } else {
@@ -5925,12 +6395,13 @@ function _dspLibSel(g) {
 
 function _dspStatut(g) {
     if (g.modif) return '<span class="dsp-status dirty">Modifications non enregistrées</span>';
-    const propres = g.liste.map(s => s.semaine).filter(w => g.semaines.has(w));
+    const propres = g.liste.map(s => s.semaine).filter(w => _dspPropre(g, w));
     const hp = g.hp && g.hp.size ? ` · Hyperplanning : indisponibilités importées sur ${g.hp.size} semaine(s)${
         g.hpDate ? ` (import du ${esc(g.hpDate)})` : ''}` : '';
     if (!g.typeDefini && !propres.length)
-        return `<span class="dsp-status">Aucune grille enregistrée : disponible toutes les semaines par défaut${hp}</span>`;
-    return `<span class="dsp-status">${g.typeDefini ? 'Semaine type enregistrée' : 'Pas de semaine type (disponible par défaut)'}${
+        return `<span class="dsp-status">Aucune grille enregistrée : ${g.promo
+            ? 'tous les créneaux « préféré » (dans les horaires de la promotion)' : 'disponible toutes les semaines par défaut'}${hp}</span>`;
+    return `<span class="dsp-status">${g.typeDefini ? 'Semaine type enregistrée' : `Pas de semaine type (${g.promo ? '« préféré »' : 'disponible'} par défaut)`}${
         propres.length ? ` · ${propres.length} semaine(s) particulière(s) : S${propres.slice(0, 10).join(', S')}${propres.length > 10 ? '…' : ''}` : ''}${hp}</span>`;
 }
 
@@ -5944,12 +6415,16 @@ function _dspBarreSemaines(id, g) {
         moisPrec = mois;
         const fer = g.etat.fermes.filter(f => f.semaine === w && f.jour <= 5);
         const hp = g.hp && g.hp.has(w);
+        const ecart = _dspEcartSem(g, w);
+        const edt = _dspEdtSem(g).includes(w);
         const titre = `S${w}${d ? ` · du ${_plJJMM(d[0])} au ${_plJJMM(d[5])}` : ''}${
             g.semaines.has(w) ? ' · grille propre' : ' · semaine type'}${cours ? ' · cours prévus' : ' · pas de cours prévu'}${
             hp ? ' · indisponibilités Hyperplanning' : ''}${
+            ecart ? ` · diffère d'Hyperplanning (${ecart} demi-heure${ecart > 1 ? 's' : ''})` : ''}${
+            edt ? ` · EDT calculé le ${_ctrQuand(g.edtRevoir.calcule_le[w] || '')}, avant la modification des dispos : à revoir` : ''}${
             fer.length ? ' · ' + fer.map(f => (f.type === 'pont' ? 'pont' : 'férié') + ' ' + _DSP_JOURS[f.jour].toLowerCase()).join(', ') : ''}`;
-        return `<div class="dsp-sem-col"><span class="dsp-mois">${esc(lib)}</span><button type="button" data-w="${w}"
-            class="dsp-sem${g.sel.has(w) ? ' sel' : ''}${cours ? ' cours' : ''}${g.semaines.has(w) ? ' propre' : ''}${fer.length ? ' fer' : ''}${hp ? ' hp' : ''}"
+        return `<div class="dsp-sem-col${ecart ? ' ecart' : ''}"><span class="dsp-mois">${esc(lib)}</span><button type="button" data-w="${w}"
+            class="dsp-sem${g.sel.has(w) ? ' sel' : ''}${cours ? ' cours' : ''}${_dspPropre(g, w) ? ' propre' : ''}${fer.length ? ' fer' : ''}${hp ? ' hp' : ''}${edt ? ' edt' : ''}"
             title="${esc(titre)}">${w}</button></div>`;
     }).join('');
     return `<div class="dsp-sem-bloc">
@@ -5957,47 +6432,81 @@ function _dspBarreSemaines(id, g) {
             <button type="button" class="btn btn-secondary btn-sm" data-sel="toutes">Toutes</button>
             <button type="button" class="btn btn-secondary btn-sm" data-sel="paires">Paires</button>
             <button type="button" class="btn btn-secondary btn-sm" data-sel="impaires">Impaires</button></div>
-        <div class="dsp-sem-barre">${cols}</div>
+        <div class="dsp-sem-barre${g.hpCouv && g.hpCouv.size ? ' avec-ecarts' : ''}">${cols}</div>
         <div class="edtg-note" style="margin-top:3px">Clic : une semaine · Ctrl+clic : en ajouter ou en retirer une ·
             Maj+clic ou glisser : une plage. En gras, les semaines où des cours sont prévus ; point rouge : grille
-            propre à la semaine ; souligné : jour férié ou pont${g.hp && g.hp.size ? ' ; hachuré : indisponibilités importées d\'Hyperplanning' : ''}.</div>
+            propre à la semaine (peinte à la main) ; souligné : jour férié ou pont${g.hp && g.hp.size ? ' ; hachuré violet : indisponibilités importées d\'Hyperplanning' : ''}${
+            g.hpCouv && g.hpCouv.size ? ' ; trait orange sous la semaine : grille différente d\'Hyperplanning' : ''}${
+            _dspEdtSem(g).length ? ' ; carré bleu : EDT calculé avant la modification des dispos, à revoir' : ''}.</div>
     </div>`;
 }
 
 function dspRendre(id) {
     const g = _dspGrilles[id], zone = document.getElementById(id);
     if (!g || !zone || !g.type) return;
-    const legende = _DSP_NIVEAUX.map(([n, lib]) => g.edit
+    let legende = _DSP_NIVEAUX.map(([n, lib]) => g.edit
         ? `<button type="button" class="dsp-brush dsp-n${n}${g.pinceau === n ? ' active' : ''}" onclick="dspPinceau('${id}', ${n})">${lib}</button>`
         : `<span class="dsp-brush dsp-n${n}">${lib}</span>`).join('')
         + '<span class="dsp-brush dsp-mixte" title="La case diffère entre les semaines choisies">Diffère selon la semaine</span>'
-        + (g.hp && g.hp.size ? `<span class="dsp-brush dsp-hp" title="Zones hachurées de l'emploi du temps Hyperplanning, importées${
-            g.hpSource ? ' de « ' + esc(g.hpSource) + ' »' : ''} : elles s'ajoutent à la grille peinte pour le calcul de l'emploi du temps (le pinceau ne les modifie pas)">Indisponible dans Hyperplanning</span>` : '');
-    // Une seule semaine choisie : les dates, et les jours fériés ou ponts signalés
+        + (g.hp && g.hp.size ? `<span class="dsp-brush dsp-hp" title="Indisponibilités de l'emploi du temps Hyperplanning, importées${
+            g.hpSource ? ' de « ' + esc(g.hpSource) + ' »' : ''} : zones rouges (« Indisponible »), dès qu'une des semaines choisies est concernée — hachures pleines : toutes ces semaines, fines : certaines seulement (l'infobulle donne le niveau des autres). Le pinceau peut les repeindre : la grille diffère alors d'Hyperplanning (l'administration en est prévenue), et c'est elle que suit le calcul de l'emploi du temps">Indisponible dans Hyperplanning</span>
+            <label class="dsp-hp-filtre" title="Afficher ou masquer les hachures des indisponibilités d'Hyperplanning (les cases restent rouges)">
+                <input type="checkbox" ${_dspHachuresHp ? 'checked' : ''} onchange="dspHachuresHp(this.checked)"> Hachures Hyperplanning</label>` : '');
+    const nEcarts = _dspSemainesEcart(g).length;
+    if (g.hpCouv && g.hpCouv.size)
+        legende += `<button type="button" class="btn btn-secondary btn-sm dsp-ecarts-btn" onclick="dspSelEcarts('${id}')" ${nEcarts ? '' : 'disabled'}
+                title="Choisir les semaines marquées d'un trait orange : la grille y diffère des indisponibilités importées d'Hyperplanning (case rouge d'un côté et pas de l'autre ; l'administration en est prévenue)">Semaines avec différence (${nEcarts})</button>`;
+    const nEdt = _dspEdtSem(g).length;
+    if (nEdt)
+        legende += `<button type="button" class="btn btn-secondary btn-sm" onclick="dspSelEdt('${id}')"
+                title="Choisir les semaines marquées d'un carré bleu : leur EDT a été calculé avant la dernière modification des dispos (site ou Hyperplanning) ; l'administration en est prévenue">⟳ EDT à revoir (${nEdt})</button>`;
+    // Jours fériés et ponts des semaines choisies : par jour, le nombre de semaines touchées
     const ws = _dspSelListe(g);
     const une = !_dspToutes(g) && ws.length === 1 ? ws[0] : null;
     const dates = une ? _dspDates(g, une) : null;
-    const fermes = une ? g.etat.fermes.filter(f => f.semaine === une) : [];
+    const wsFer = ws.length ? ws : g.liste.map(s => s.semaine);
+    const fermesSel = (g.etat.fermes || []).filter(f => wsFer.includes(f.semaine));
+    const ferJour = _DSP_JOURS.map((_, i) => fermesSel.filter(f => f.jour === i));
+    // 'tout' : férié toutes les semaines choisies (une seule, en pratique), 'part' : certaines
+    const ferEtat = ferJour.map(l => !l.length ? '' : (new Set(l.map(f => f.semaine)).size === wsFer.length ? 'tout' : 'part'));
+    if (fermesSel.length) legende += `<span class="dsp-brush dsp-fer-leg" title="Jours fériés et ponts du Calendrier, pour les semaines choisies : pas de cours ces jours-là">Férié / pont</span>`;
+    // Grille d'une promotion : ses horaires (rien hors du début et de la fin des cours) et sa pause repas
+    const H = g.horaires ? _ptEffectifs(g.horaires) : null;
+    if (H) legende += `<span class="dsp-brush dsp-hors-leg" title="Avant le début ou après la fin des cours de la promotion : le calcul n'y place rien">Hors horaires</span>`
+        + (H.dej ? `<span class="dsp-brush dsp-repas-leg" title="Fenêtre de la pause repas : ${H.libre} min au moins y restent libres">Pause repas</span>` : '');
     const entete = `<tr><th></th>${_DSP_JOURS.map((j, i) => {
-        const f = fermes.find(x => x.jour === i);
-        return `<th data-j="${i}"${g.edit ? ' title="Peindre toute la journée"' : ''}>${j}${dates ? '<br>' + _plJJMM(dates[i]) : ''}${
-            f ? `<br><span class="dsp-ferie">${f.type === 'pont' ? 'Pont' : 'Férié'}</span>` : ''}</th>`;
+        const l = ferJour[i];
+        const lib = !l.length ? '' : une
+            ? (l[0].type === 'pont' ? 'Pont' : 'Férié')
+            : `Férié ${l.length} sem.`;
+        const tip = l.map(f => `S${f.semaine} : ${f.type === 'pont' ? 'pont' : 'férié'}${f.libelle ? ' (' + f.libelle + ')' : ''}`).join('\n');
+        return `<th data-j="${i}" class="${l.length ? 'dsp-th-fer' : ''}" title="${esc((g.edit ? 'Peindre toute la journée' : '') + (tip ? (g.edit ? '\n' : '') + tip : ''))}">${j}${
+            dates ? '<br>' + _plJJMM(dates[i]) : ''}${lib ? `<br><span class="dsp-ferie">${lib}</span>` : ''}</th>`;
     }).join('')}</tr>`;
     let lignes = '';
     for (let u = 0; u < _DSP_U; u++) {
         const m = _DSP_DEBUT + u * _DSP_PAS;
-        lignes += `<tr><td class="dsp-h" data-u="${u}">${m % 60 ? '' : _dspHeure(m)}</td>${_DSP_JOURS.map((jour, j) => {
+        // dsp-hh : 1re demi-heure de l'heure, dsp-hd : 2de (quadrillage : une case par heure)
+        lignes += `<tr class="${m % 60 ? 'dsp-hd' : 'dsp-hh'}"><td class="dsp-h" data-u="${u}">${m % 60 ? '' : _dspHeure(m)}</td>${_DSP_JOURS.map((jour, j) => {
             if (!_dspOuvert(j, u)) return '<td class="dsp-ferme" title="Samedi après-midi : pas de cours"></td>';
-            const v = _dspCase(g, j * _DSP_U + u);
             const hp = _dspHp(g, j * _DSP_U + u);
-            const t = `${jour} ${_dspHeure(m)}–${_dspHeure(m + _DSP_PAS)}${
+            const v = _dspCaseVue(g, j * _DSP_U + u), autres = v === 0 && hp ? _dspCaseHorsHp(g, j * _DSP_U + u) : null;
+            const ecart = _dspEcartCase(g, j * _DSP_U + u);
+            const fer = ferEtat[j] === 'tout';
+            const hors = H && (m < H.debut || m + _DSP_PAS > H.fin);
+            const repas = H && H.dej && m >= H.dej[0] && m + _DSP_PAS <= H.dej[1];
+            const t = `${jour} ${_dspHeure(m)}–${_dspHeure(m + _DSP_PAS)}${fer ? ' · férié ou pont : pas de cours' : ''}${
+                hors ? ' · hors des horaires de la promotion' : ''}${repas ? ' · pause repas' : ''}${
                 hp === 'tout' ? ' · indisponible dans Hyperplanning' : hp === 'part' ? ' · indisponible dans Hyperplanning certaines de ces semaines' : ''}${
+                autres !== null ? ` (les autres semaines : ${_dspLib(autres)})` : ''}${
+                ecart ? ` · diffère d'Hyperplanning (${ecart} semaine${ecart > 1 ? 's' : ''})` : ''}${
                 v === 'mixte' ? ' : diffère selon la semaine' : ''}`;
-            return `<td class="dsp-c ${v === 'mixte' ? 'dsp-mixte' : 'dsp-n' + v}${hp === 'tout' ? ' dsp-hp' : hp === 'part' ? ' dsp-hp-part' : ''}"
+            return `<td class="dsp-c ${v === 'mixte' ? 'dsp-mixte' : 'dsp-n' + v}${hp === 'tout' ? ' dsp-hp' : hp === 'part' ? ' dsp-hp-part' : ''}${
+                fer ? ' dsp-fer' : ''}${hors ? ' dsp-hors' : ''}${repas ? ' dsp-repas' : ''}"
                 data-j="${j}" data-u="${u}" title="${t}"></td>`;
         }).join('')}</tr>`;
     }
-    const propresSel = ws.filter(w => g.semaines.has(w));
+    const propresSel = ws.filter(w => _dspPropre(g, w));
     const actions = g.edit ? `
         <button type="button" class="btn btn-secondary btn-sm" onclick="dspTout('${id}', 1)">Tout « préféré »</button>
         <button type="button" class="btn btn-secondary btn-sm" onclick="dspTout('${id}', 0)">Tout « indisponible »</button>
@@ -6012,7 +6521,7 @@ function dspRendre(id) {
     zone.innerHTML = `${_dspBarreSemaines(id, g)}
         <div class="dsp-palette">${g.edit ? 'Pinceau :' : ''} ${legende}</div>
         <div class="dsp-sel-titre">${_dspLibSel(g)}</div>
-        <table class="dsp-grid${g.edit ? ' dsp-edit' : ''}">${entete}${lignes}</table>
+        <table class="dsp-grid${g.edit ? ' dsp-edit' : ''}${_dspHachuresHp ? '' : ' dsp-sans-hp'}">${entete}${lignes}</table>
         <div class="dsp-actions">${actions} ${_dspStatut(g)}</div>`;
     if (g.edit) _dspBrancher(zone.querySelector('table.dsp-grid'), id);
 }
@@ -6028,11 +6537,13 @@ function _dspPeindre(id, td) {
     const g = _dspGrilles[id], k = (+td.dataset.j) * _DSP_U + (+td.dataset.u);
     if (_dspCase(g, k) === g.pinceau) return;
     _dspPoser(g, k, g.pinceau);
-    // les hachures d'Hyperplanning restent : le pinceau ne les touche pas
-    const hp = [...td.classList].filter(c => c.startsWith('dsp-hp')).join(' ');
-    td.className = 'dsp-c dsp-n' + g.pinceau + (hp ? ' ' + hp : '');
+    // les hachures d'Hyperplanning et des jours fériés restent : le pinceau ne les touche pas
+    const hp = [...td.classList].filter(c => c.startsWith('dsp-hp') || ['dsp-fer', 'dsp-hors', 'dsp-repas'].includes(c)).join(' ');
+    const v = _dspCaseVue(g, k);
+    td.className = 'dsp-c ' + (v === 'mixte' ? 'dsp-mixte' : 'dsp-n' + v) + (hp ? ' ' + hp : '');
     td.title = td.title.replace(/ : diffère selon la semaine$/, '');
     if (!g.modif) _dspModif(id);
+    _dspMajEcarts(id);
 }
 
 // Peinture au pinceau : clic ou glisser (pointeurs → souris, stylet et doigt)
@@ -6130,9 +6641,10 @@ function dspTout(id, n) {
 }
 
 // Semaines choisies : elles abandonnent leur grille propre et suivent la semaine type
+// (le rouge importé d'Hyperplanning reste)
 function dspRevenirType(id) {
     const g = _dspGrilles[id];
-    _dspSelListe(g).forEach(w => g.semaines.delete(w));
+    _dspSelListe(g).forEach(w => { const a = _dspAttendue(g, w); if (a) g.semaines.set(w, a); else g.semaines.delete(w); });
     g.modif = true;
     dspRendre(id);
 }
@@ -6147,7 +6659,9 @@ async function dspEnregistrer(id) {
         const etat = await api(g.url + svcQ(), { method: 'PUT', body: JSON.stringify(corps) });
         _dspAppliquer(id, etat, true);
         dspRendre(id);
-        toast('Disponibilités enregistrées');
+        _ctrApresGrille(id);
+        if (id === 'dsp-promo') { _ptApresGrille(etat); _ptApercu(); }
+        toast(id === 'dsp-promo' ? `Préférences des ${_pt.type} enregistrées` : 'Disponibilités enregistrées');
         if (id === 'dsp-adm') _dspAdminCoche(!!etat.type || Object.keys(etat.semaines || {}).length > 0,
                                               Object.keys(etat.semaines || {}).length);
         return true;
@@ -6158,12 +6672,17 @@ async function dspEnregistrer(id) {
 }
 
 async function dspEffacer(id) {
-    if (!confirm('Supprimer la semaine type et toutes les semaines particulières ? Sans grille, l\'enseignant est supposé disponible toutes les semaines.')) return;
     const g = _dspGrilles[id];
+    if (!confirm(g && g.promo
+        ? `Supprimer la semaine type et toutes les semaines particulières des ${_pt.type} ? Sans grille, tous les créneaux sont « préféré » (dans les horaires de la promotion).`
+        : 'Supprimer la semaine type et toutes les semaines particulières ? Sans grille, l\'enseignant est supposé disponible toutes les semaines'
+          + (g && g.hp && g.hp.size ? ', hors indisponibilités importées d\'Hyperplanning (elles restent en rouge).' : '.'))) return;
     try {
         const etat = await api(g.url + svcQ(), { method: 'PUT', body: JSON.stringify({ type: null, semaines: {} }) });
         _dspAppliquer(id, etat, true);
         dspRendre(id);
+        _ctrApresGrille(id);
+        if (id === 'dsp-promo') { _ptApresGrille(etat); _ptApercu(); }
         toast('Grilles supprimées');
         if (id === 'dsp-adm') _dspAdminCoche(false, 0);
     } catch (e) {
@@ -6179,18 +6698,20 @@ function dspAbandonner(id) { const g = _dspGrilles[id]; if (g) g.modif = false; 
 async function dspRetirerHp(id) {
     const g = _dspGrilles[id];
     if (!g || !_dspAdmTid) return;
-    if (!confirm('Retirer les indisponibilités importées d\'Hyperplanning pour cet enseignant ? Sa propre grille reste telle quelle.')) return;
+    if (!confirm('Retirer les indisponibilités importées d\'Hyperplanning pour cet enseignant ? Le rouge que l\'import avait peint quitte sa grille (ses cases reprennent le niveau de la semaine type).')) return;
     try {
-        await api(`/constraints/${_dspAdmTid}/dispos/hp` + svcQ(), { method: 'DELETE' });
-        g.hp = new Map();
-        g.hpSource = g.hpDate = '';
+        const etat = await api(`/constraints/${_dspAdmTid}/dispos/hp` + svcQ(), { method: 'DELETE' });
+        _dspAppliquer(id, etat, true);       // le rouge posé par l'import a quitté la grille
         dspRendre(id);
         const sel = document.getElementById('dsp-adm-sel');
         const opt = sel && sel.options[sel.selectedIndex];
-        if (opt && opt.value) {
-            opt.dataset.hp = '0';
-            opt.textContent = opt.textContent.replace(/ · HP \d+ sem\.$/, '');
+        const x = opt && opt.value && _dspEns.find(y => String(y.teacher_id) === opt.value);
+        if (x) {
+            Object.assign(x, { semaines_hp: 0, semaines_ecart: 0, edt_revoir: _dspEdtSem(_dspGrilles[id]) });
+            opt.textContent = _dspAdminLibelle(x);
+            _dspAdminCompte();
         }
+        _ctrRecharger();
         toast('Indisponibilités Hyperplanning retirées');
     } catch (e) {
         toast('Erreur : ' + e.message, 'error');
@@ -6260,8 +6781,8 @@ async function hpLireFichier(input) {
         if (!Object.keys(_hpImport.lu).length)
             throw new Error('Aucun emploi du temps reconnu dans ce fichier : imprimez-le depuis Hyperplanning avec la journée '
                             + 'complète (8h00 → 21h00), jours datés (une semaine par page ou plusieurs côte à côte, '
-                            + '« lundi 4 janvier 2027 » ou « lundi 01/02 ») ou semaines '
-                            + 'en colonnes (« 24 août - 29 août »).');
+                            + '« lundi 4 janvier 2027 » ou « lundi 01/02 »), semaines '
+                            + 'en colonnes (« 24 août - 29 août »), ou les « Occupations » (une semaine par page).');
         progres('Rapprochement des enseignants…', 1);
         await hpRapport();
     } catch (e) {
@@ -6340,7 +6861,7 @@ async function hpAppliquer() {
             method: 'POST', body: JSON.stringify({
                 lu: imp.lu, associations: imp.associations, source: imp.fichier, apply: true }) });
         const n = Object.keys(rap.ecrits || {}).length;
-        toast(`Indisponibilités Hyperplanning importées pour ${n} enseignant(s)`);
+        toast(`Indisponibilités Hyperplanning importées pour ${n} enseignant(s), peintes en rouge dans leurs grilles`);
         hpFermerImport();
         await dspAdminInit(null, true);
         if (_dspAdmTid) {
@@ -6348,17 +6869,61 @@ async function hpAppliquer() {
             if (g && g.modif) toast('Grille affichée modifiée et non enregistrée : rechargez-la pour voir l\'import', 'error');
             else dspCharger('dsp-adm', `/constraints/${_dspAdmTid}/dispos`, adminPower('svc:contraintes'));
         }
+        await _ctrRecharger();
     } catch (e) {
         toast('Erreur : ' + e.message, 'error');
         bouton.disabled = false;
     }
 }
+// Liste des contraintes rechargée (dates d'import changées) : tableau et panneau
+async function _ctrRecharger() {
+    if (!document.getElementById('ctr-adm-table')) return;
+    try {
+        _ctrListe = await api('/constraints' + svcQ()) || [];
+        _ctrTableRendre();
+        if (_dspAdmTid) _dspAdminTexte(_dspAdmTid);
+    } catch (_) { /* le tableau reste tel quel */ }
+}
 
 // Vue admin : liste des enseignants (✓ = grille enregistrée) et grille de celui choisi
 function _dspAdminLibelle(e) {
     return `${e.saisie ? '✓ ' : ''}${e.teacher_name}${e.status ? ' (' + e.status + ')' : ''}${
-        e.semaines_propres ? ` · ${e.semaines_propres} sem.` : ''}${e.semaines_hp ? ` · HP ${e.semaines_hp} sem.` : ''}`;
+        e.semaines_propres ? ` · ${e.semaines_propres} sem.` : ''}${e.semaines_hp ? ` · HP ${e.semaines_hp} sem.` : ''}${
+        e.semaines_ecart ? ` · ≠ HP ${e.semaines_ecart} sem.` : ''}${
+        (e.edt_revoir || []).length ? ` · ⟳ EDT à revoir ${e.edt_revoir.length} sem.` : ''}`;
 }
+// Compteur de la liste et alerte « EDT à revoir » (d'après _dspEns, la liste du serveur)
+let _dspEns = [];
+function _dspAdminCompte() {
+    const ens = _dspEns;
+    const nbHp = ens.filter(e => e.semaines_hp).length;
+    const nbEcart = ens.filter(e => e.semaines_ecart).length;
+    const aRevoir = ens.filter(e => (e.edt_revoir || []).length);
+    const cpt = document.getElementById('dsp-adm-compte');
+    if (cpt) cpt.textContent = `${ens.filter(e => e.saisie).length} / ${ens.length} enseignant(s) avec une grille${
+        nbHp ? ` · ${nbHp} avec des indisponibilités Hyperplanning` : ''}${
+        nbEcart ? ` · ${nbEcart} dont la grille diffère d'Hyperplanning (≠ HP)` : ''}${
+        aRevoir.length ? ` · ${aRevoir.length} dont l'EDT est à revoir (⟳)` : ''}`;
+    const box = document.getElementById('ctr-adm-edt');
+    if (box) box.innerHTML = aRevoir.length ? `<div class="ctr-hp-alerte" style="background:#eff6ff;border-color:#bfdbfe;color:#1e40af">⟳ <b>EDT à revoir</b> :
+        l'emploi du temps a été calculé avant une modification des dispos (site ou Hyperplanning) de ${aRevoir.map(e =>
+        `<a href="#" onclick="dspAdminVoir(${+e.teacher_id}, [${e.edt_revoir.join(',')}]);return false">${esc(e.teacher_name)}</a> (${esc(_edtSemLib(e.edt_revoir, 6))})`).join(', ')}.
+        Recalculez ces semaines (Service › Planning, « Optimiser l'EDT ») ou vérifiez que leurs cours restent possibles.</div>` : '';
+}
+// Afficher la grille d'un enseignant, ses semaines choisies (lien de l'alerte)
+function dspAdminVoir(tid, semaines) {
+    const sel = document.getElementById('dsp-adm-sel');
+    if (!sel) return;
+    guardUnsaved(() => {
+        _dspOuvrir = { tid: String(tid), semaines };
+        sel.value = String(tid);
+        _dspAdminAfficher();
+        document.getElementById('dsp-adm').scrollIntoView({ block: 'start', behavior: 'smooth' });
+    });
+}
+// Ouverture depuis une notification « Dispos ≠ Hyperplanning » : {tid} à afficher, ses
+// semaines en écart choisies une fois la grille chargée
+let _dspOuvrir = null;
 // garder : liste rechargée après un import (l'enseignant affiché reste choisi)
 async function dspAdminInit(list, garder = false) {
     if (list) _dspTextes = Object.fromEntries(list.map(c => [String(c.teacher_id), c.content || '']));
@@ -6366,15 +6931,15 @@ async function dspAdminInit(list, garder = false) {
     if (!sel) return;
     try {
         const ens = await api('/constraints/dispos' + svcQ());
+        _dspEns = ens;
         sel.innerHTML = '<option value="">— Choisir un enseignant —</option>' + ens.map(e =>
-            `<option value="${e.teacher_id}" data-nom="${esc(e.teacher_name)}" data-statut="${esc(e.status || '')}"
-                data-hp="${e.semaines_hp || 0}">${esc(_dspAdminLibelle(e))}</option>`).join('');
-        const nbHp = ens.filter(e => e.semaines_hp).length;
-        document.getElementById('dsp-adm-compte').textContent =
-            `${ens.filter(e => e.saisie).length} / ${ens.length} enseignant(s) avec une grille${
-                nbHp ? ` · ${nbHp} avec des indisponibilités Hyperplanning` : ''}`;
-        if (garder && _dspAdmTid && [...sel.options].some(o => o.value === _dspAdmTid)) sel.value = _dspAdmTid;
-        else _dspAdmTid = '';
+            `<option value="${e.teacher_id}">${esc(_dspAdminLibelle(e))}</option>`).join('');
+        _dspAdminCompte();
+        // ouverture depuis une notification : l'enseignant, et ses semaines en écart
+        const viser = _dspOuvrir && [...sel.options].some(o => o.value === _dspOuvrir.tid) ? _dspOuvrir.tid : null;
+        if (viser) { sel.value = viser; _dspAdminAfficher(); }
+        else if (garder && _dspAdmTid && [...sel.options].some(o => o.value === _dspAdmTid)) sel.value = _dspAdmTid;
+        else { _dspAdmTid = ''; _dspOuvrir = null; }
     } catch (e) {
         sel.innerHTML = '<option value="">Erreur de chargement</option>';
     }
@@ -6395,10 +6960,22 @@ function _dspAdminAfficher() {
         txt.style.display = 'none';
         return;
     }
-    const t = _dspTextes[tid];
     txt.style.display = '';
-    txt.innerHTML = t ? `<b>Ses contraintes écrites</b>\n${esc(t)}` : '<span class="edtg-note">Pas de contraintes écrites.</span>';
+    _dspAdminTexte(tid);
     dspCharger('dsp-adm', `/constraints/${tid}/dispos`, adminPower('svc:contraintes'));
+}
+// Panneau à côté de la grille : contraintes écrites (modifiables par l'administration)
+// et état des indisponibilités de l'enseignant
+function _dspAdminTexte(tid) {
+    const txt = document.getElementById('dsp-adm-texte');
+    if (!txt) return;
+    const t = _dspTextes[tid];
+    const e = _ctrListe.find(x => String(x.teacher_id) === String(tid));
+    const edit = adminPower('svc:contraintes')
+        ? `<button type="button" class="btn btn-secondary btn-sm" style="float:right;margin:-4px -4px 0 6px"
+            onclick="ctrAdminEditer(${+tid})" title="${t ? 'Modifier' : 'Écrire'} ses contraintes écrites">✏</button>` : '';
+    txt.innerHTML = edit + (t ? `<b>Ses contraintes écrites</b>\n${esc(t)}` : '<span class="edtg-note">Pas de contraintes écrites.</span>')
+        + (e ? `<div style="white-space:normal;margin-top:8px">${_ctrEtatCell(e)}</div>` : '');
 }
 
 // Met à jour la coche ✓ (et le nombre de semaines particulières) de l'enseignant affiché, et le compteur
@@ -6406,11 +6983,273 @@ function _dspAdminCoche(saisie, nbSem) {
     const sel = document.getElementById('dsp-adm-sel');
     const opt = sel && sel.options[sel.selectedIndex];
     if (!opt || !opt.value) return;
-    opt.textContent = _dspAdminLibelle({ saisie, teacher_name: opt.dataset.nom || '', status: opt.dataset.statut || '',
-                                         semaines_propres: nbSem, semaines_hp: +(opt.dataset.hp || 0) });
-    const n = [...sel.options].filter(o => o.value && o.textContent.startsWith('✓ ')).length;
-    document.getElementById('dsp-adm-compte').textContent =
-        `${n} / ${sel.options.length - 1} enseignant(s) avec une grille`;
+    const e = _dspEns.find(x => String(x.teacher_id) === opt.value);
+    if (!e) return;
+    const g = _dspGrilles['dsp-adm'];
+    Object.assign(e, { saisie, semaines_propres: nbSem,
+                       semaines_ecart: g && g.hpCouv && g.hpCouv.size ? _dspSemainesEcart(g).length : 0,
+                       edt_revoir: (g && g.edtRevoir && g.edtRevoir.semaines) || [] });
+    opt.textContent = _dspAdminLibelle(e);
+    _dspAdminCompte();
+}
+
+// ===== CONTRAINTES TIMING : sous-onglets Enseignants / Promotions =====
+// Onglet Service › Contraintes : sous-onglets Enseignants · Matière · Promotions.
+// Enseignants et Promotions sont deux volets de la page « contraintes » (droit
+// svc:contraintes) ; Matière est la page « contraintes-matiere » (droit propre
+// svc:contraintes-matiere), qui porte la même barre de sous-onglets.
+let _ctrTab = 'ens';          // volet de la page contraintes : 'ens' | 'promo'
+let _ctrDernier = 'ens';      // dernier sous-onglet visité, rouvert par le bouton Contraintes
+function _ctrPermis(t) {
+    return t === 'matiere' ? _pageShown('contraintes-matiere') && !tabHidden('svc:contraintes-matiere')
+                           : _pageShown('contraintes') && !tabHidden('svc:contraintes');
+}
+function ctrOuvrir() {
+    const t = [_ctrDernier, 'ens', 'matiere', 'promo'].find(_ctrPermis) || 'ens';
+    if (t === 'matiere') showPage('contraintes-matiere');
+    else { _ctrTab = t; showPage('contraintes'); }
+}
+function ctrOnglet(t) {
+    const page = (document.querySelector('.page.active') || {}).id;
+    if (t === 'matiere') {
+        if (page !== 'page-contraintes-matiere') showPage('contraintes-matiere');
+        return;
+    }
+    if (page !== 'page-contraintes') {
+        initDirtyWatch();
+        guardUnsaved(() => { _ctrTab = t; _showPage('contraintes'); });
+        return;
+    }
+    if (t === _ctrTab) return;
+    initDirtyWatch();
+    guardUnsaved(() => { _ctrTab = t; _ctrDernier = t; _ctrAfficherOnglet(); _ctrChargerOnglet(); });
+}
+// Sous-onglets affichés selon les droits, et celui de la page courante en surbrillance
+function _ctrSyncSousOnglets(actif) {
+    ['ctr-subtab-', 'ctr-subtab-mat-'].forEach(pre => {
+        ['ens', 'matiere', 'promo'].forEach(k => {
+            const b = document.getElementById(pre + k);
+            if (!b) return;
+            b.style.display = _ctrPermis(k) ? '' : 'none';
+            b.classList.toggle('active', k === actif);
+        });
+    });
+    // une barre à un seul sous-onglet n'a pas lieu d'être
+    document.querySelectorAll('.ctr-subtabs').forEach(bar => {
+        bar.style.display = ['ens', 'matiere', 'promo'].filter(_ctrPermis).length > 1 ? '' : 'none';
+    });
+}
+function _ctrAfficherOnglet() {
+    if (!_ctrPermis(_ctrTab)) _ctrTab = 'ens';
+    _ctrDernier = _ctrTab;
+    ['ens', 'promo'].forEach(k => {
+        document.getElementById('ctr-pane-' + k).style.display = k === _ctrTab ? '' : 'none';
+    });
+    _ctrSyncSousOnglets(_ctrTab);
+}
+async function _ctrChargerOnglet() {
+    if (_ctrTab === 'promo') await loadPromoTiming();
+    else await loadConstraints();
+}
+
+// ----- Promotions : horaires, pause repas, préférences de placement par type -----
+// Par promotion (année d'études × FTP / ALT) : premier début et dernière fin des cours
+// (le calcul de l'EDT n'en sort pas), pause repas des étudiants (fenêtre et temps libre
+// minimal), et pour chaque type de séance une grille au format des dispos enseignant :
+// préféré … dernier recours, indisponible = interdit. Lus par « Optimiser l'EDT ».
+const _PT_HEURES = Array.from({ length: 25 }, (_, i) => _dspHeure(8 * 60 + i * 30));   // 08:00 → 20:00
+const _PT_TYPES = ['CM', 'TD', 'TP', 'PT'];
+const _pt = { promos: [], defauts: {}, promo: '', type: 'CM', horaires: null };
+
+async function loadPromoTiming() {
+    const el = document.getElementById('ctr-promo-content');
+    try {
+        const d = await api('/promo-timing' + svcQ());
+        _pt.promos = d.promos || [];
+        _pt.defauts = d.defauts || {};
+        if (!_pt.promos.some(p => _ptCle(p) === _pt.promo)) _pt.promo = _pt.promos.length ? _ptCle(_pt.promos[0]) : '';
+        _ptRendre();
+    } catch (e) {
+        el.innerHTML = `<div class="empty">Erreur : ${esc(e.message)}</div>`;
+    }
+}
+function _ptCle(p) { return `${p.year_group}-${p.formation}`; }
+// Horaires effectifs (vides = défaut du calcul), en minutes ; dej null : pas de pause imposée
+function _ptEffectifs(h) {
+    const D = Object.assign({ debut: '08:00', fin: '20:00', dej_debut: '12:00', dej_fin: '14:00', dej_libre: 60 }, _pt.defauts);
+    const v = k => (h[k] !== null && h[k] !== undefined && h[k] !== '') ? h[k] : D[k];
+    const libre = +v('dej_libre');
+    return { debut: _dspMin(v('debut')), fin: _dspMin(v('fin')), libre,
+             dej: libre > 0 ? [_dspMin(v('dej_debut')), _dspMin(v('dej_fin'))] : null };
+}
+function _ptPromo() { return _pt.promos.find(p => _ptCle(p) === _pt.promo) || null; }
+function _ptUrl(p) { return `/promo-timing/${p.year_group}/${p.formation}`; }
+
+function _ptRendre() {
+    const el = document.getElementById('ctr-promo-content');
+    const p = _ptPromo();
+    if (!p) { el.innerHTML = '<div class="empty">Aucune promotion cette année.</div>'; return; }
+    const edit = adminPower('svc:contraintes');
+    _pt.horaires = Object.assign({}, p.horaires);
+    const D = _pt.defauts;
+    const sel = (id, cle) => `<select id="${id}"${edit ? ` onchange="_ptApercu()"` : ' disabled'}>
+        <option value="">${esc(D[cle] || '')} (défaut)</option>${_PT_HEURES.map(h =>
+            `<option value="${h}"${p.horaires[cle] === h ? ' selected' : ''}>${h}</option>`).join('')}</select>`;
+    const maj = p.horaires.updated_at ? `<span class="edtg-note">Modifiés${p.horaires.updated_by ? ' par ' + esc(p.horaires.updated_by) : ''} le ${esc(_ctrQuand(p.horaires.updated_at))}</span>` : '';
+    el.innerHTML = `
+        <div class="card" style="border-left-color:#4f46e5;margin-bottom:16px">
+            <p class="edtg-note" style="margin:0 0 10px">Pour chaque promotion : les <b>horaires</b> de cours (« Optimiser l'EDT » ne
+                place rien avant le début ni après la fin), la <b>pause repas</b> des étudiants (fenêtre et temps libre à y garder,
+                0 = pas de pause imposée), et pour chaque type de séance une <b>grille de préférences</b> : préféré, possible, si
+                besoin, dernier recours ou indisponible (interdit). Les cours figés (repris d'Hyperplanning, posés à la main) restent
+                où ils sont ; le Planning signale ceux qui sortent de ces horaires.</p>
+            <div class="pt-ligne">
+                <label>Promotion : <select id="pt-promo" onchange="ptChoisirPromo(this.value)">${_pt.promos.map(x =>
+                    `<option value="${_ptCle(x)}"${_ptCle(x) === _pt.promo ? ' selected' : ''}>${esc(x.libelle)}${
+                        Object.keys(x.grilles || {}).length || x.horaires.updated_at ? ' ✓' : ''}</option>`).join('')}</select></label>
+                ${edit && _pt.promos.length > 1 ? `<button type="button" class="btn btn-secondary btn-sm" onclick="ptOuvrirCopie()"
+                    title="Recopier horaires, pause repas et grilles de cette promotion vers d'autres">Copier vers d'autres promotions…</button>` : ''}
+            </div>
+            <div class="pt-ligne">
+                <b>Cours</b> de ${sel('pt-debut', 'debut')} à ${sel('pt-fin', 'fin')}
+                <span class="pt-sep"></span>
+                <b>Pause repas</b> entre ${sel('pt-dej-debut', 'dej_debut')} et ${sel('pt-dej-fin', 'dej_fin')}, dont au moins
+                <input type="number" id="pt-dej-libre" min="0" max="240" step="15" placeholder="${esc(String(D.dej_libre ?? 60))}"
+                    value="${p.horaires.dej_libre ?? ''}"${edit ? ' oninput="_ptApercu()"' : ' disabled'}> min libres
+            </div>
+            <div class="pt-ligne">
+                ${edit ? `<button type="button" class="btn btn-primary btn-sm" onclick="ptEnregistrerHoraires()">Enregistrer les horaires</button>
+                    <span id="pt-horaires-etat" class="dsp-status"></span>` : ''}
+                ${maj}
+            </div>
+        </div>
+        <div class="card" style="border-left-color:#16a34a">
+            <div class="pt-ligne" style="margin-bottom:6px">
+                <h3 style="margin:0;color:#374151">Préférences de placement</h3>
+                <div class="sem-toggle" id="pt-types">${_PT_TYPES.map(t => `<button type="button" class="sem-btn${t === _pt.type ? ' active' : ''}"
+                    onclick="ptChoisirType('${t}')" title="${(p.grilles || {})[t] ? 'Grille enregistrée' : 'Aucune grille : tous les créneaux « préféré »'}">${t}${
+                    (p.grilles || {})[t] ? ' ✓' : ''}</button>`).join('')}</div>
+            </div>
+            <p class="edtg-note" style="margin:0 0 4px">Grille des <b id="pt-type-lib">${_pt.type}</b> de ${esc(p.libelle)} :
+                choisissez les semaines (toutes = semaine type), puis peignez. Hachuré gris : hors des horaires ;
+                cadre bleu : pause repas ; ambre : jour férié ou pont.</p>
+            <div id="dsp-promo"></div>
+        </div>`;
+    dspCharger('dsp-promo', `${_ptUrl(p)}/grille/${_pt.type}`, edit);
+}
+
+// Horaires saisis dans le formulaire (vides = défaut), comparés à ceux enregistrés
+function _ptFormulaire() {
+    const v = id => (document.getElementById(id) || {}).value ?? '';
+    const libre = v('pt-dej-libre').trim();
+    return { debut: v('pt-debut') || null, fin: v('pt-fin') || null, dej_debut: v('pt-dej-debut') || null,
+             dej_fin: v('pt-dej-fin') || null, dej_libre: libre === '' ? null : +libre };
+}
+function _ptHorairesModifies() {
+    const p = _ptPromo();
+    if (!p || !document.getElementById('pt-debut')) return false;
+    const f = _ptFormulaire();
+    return Object.keys(f).some(k => (f[k] ?? null) !== (p.horaires[k] ?? null));
+}
+// Horaires du formulaire appliqués à la grille affichée (hors horaires, pause repas)
+function _ptApercu() {
+    const g = _dspGrilles['dsp-promo'];
+    if (g) { g.horaires = _ptFormulaire(); dspRendre('dsp-promo'); }
+    const st = document.getElementById('pt-horaires-etat');
+    if (st) { const m = _ptHorairesModifies(); st.textContent = m ? 'Horaires modifiés, non enregistrés' : ''; st.classList.toggle('dirty', m); }
+}
+async function ptEnregistrerHoraires() {
+    const p = _ptPromo();
+    if (!p) return false;
+    try {
+        const h = await api(_ptUrl(p) + svcQ(), { method: 'PUT', body: JSON.stringify(_ptFormulaire()) });
+        p.horaires = h;
+        _ptApercu();
+        toast(`Horaires de ${p.libelle} enregistrés`);
+        return true;
+    } catch (e) {
+        toast('Erreur : ' + e.message, 'error');
+        return false;
+    }
+}
+function _ptAbandonnerHoraires() {
+    const p = _ptPromo();
+    if (!p) return;
+    const h = p.horaires;
+    [['pt-debut', 'debut'], ['pt-fin', 'fin'], ['pt-dej-debut', 'dej_debut'], ['pt-dej-fin', 'dej_fin']].forEach(([id, k]) => {
+        const s = document.getElementById(id); if (s) s.value = h[k] || '';
+    });
+    const l = document.getElementById('pt-dej-libre');
+    if (l) l.value = h.dej_libre ?? '';
+}
+
+function ptChoisirPromo(v) {
+    const sel = document.getElementById('pt-promo');
+    guardUnsaved(() => { _pt.promo = v; delete _dspGrilles['dsp-promo']; _ptRendre(); },
+                 () => { if (sel) sel.value = _pt.promo; });
+}
+function ptChoisirType(t) {
+    if (t === _pt.type) return;
+    const p = _ptPromo();
+    if (!p) return;
+    // seule la grille compte ici : les horaires modifiés restent dans le formulaire
+    const g = _dspGrilles['dsp-promo'];
+    const aller = () => {
+        _pt.type = t;
+        delete _dspGrilles['dsp-promo'];
+        document.querySelectorAll('#pt-types .sem-btn').forEach(b => b.classList.toggle('active', b.textContent.trim().startsWith(t)));
+        const lib = document.getElementById('pt-type-lib');
+        if (lib) lib.textContent = t;
+        dspCharger('dsp-promo', `${_ptUrl(p)}/grille/${t}`, adminPower('svc:contraintes'));
+    };
+    if (g && g.modif) {
+        _unsavedPending = { zone: _DIRTY_ZONES.find(z => z.mark === 'dsp-promo'), action: aller };
+        document.getElementById('unsaved-msg').textContent = `Vous avez des préférences des ${_pt.type} qui n'ont pas été enregistrées.`;
+        ['cancel', 'discard', 'save'].forEach(k => {
+            document.getElementById('unsaved-' + k).textContent = { cancel: 'Rester ici', discard: 'Changer sans enregistrer', save: 'Enregistrer et changer' }[k];
+        });
+        openModal('modal-unsaved');
+    } else aller();
+}
+// Grille enregistrée : la coche ✓ du type et de la promotion
+function _ptApresGrille(etat) {
+    const p = _ptPromo();
+    if (!p) return;
+    p.grilles = p.grilles || {};
+    const n = (etat.type ? 1 : 0) + Object.keys(etat.semaines || {}).length;
+    if (n) p.grilles[_pt.type] = n; else delete p.grilles[_pt.type];
+    document.querySelectorAll('#pt-types .sem-btn').forEach(b => {
+        const t = b.textContent.trim().split(' ')[0];
+        b.textContent = t + (p.grilles[t] ? ' ✓' : '');
+    });
+}
+
+// Copier horaires et grilles vers d'autres promotions
+function ptOuvrirCopie() {
+    const p = _ptPromo();
+    if (!p) return;
+    document.getElementById('pt-copie-source').textContent = p.libelle;
+    document.getElementById('pt-copie-liste').innerHTML = _pt.promos.filter(x => _ptCle(x) !== _pt.promo).map(x =>
+        `<label style="display:flex;align-items:center;gap:6px;margin:4px 0"><input type="checkbox" value="${_ptCle(x)}"> ${esc(x.libelle)}${
+            Object.keys(x.grilles || {}).length || x.horaires.updated_at ? ' <span class="edtg-note">(réglages remplacés)</span>' : ''}</label>`).join('');
+    openModal('modal-pt-copier');
+}
+async function ptCopier() {
+    const p = _ptPromo();
+    const vers = [...document.querySelectorAll('#pt-copie-liste input:checked')].map(i => { const [a, f] = i.value.split('-'); return [+a, f]; });
+    if (!vers.length) { toast('Choisissez au moins une promotion', 'error'); return; }
+    if (_ptHorairesModifies() || (_dspGrilles['dsp-promo'] || {}).modif) {
+        toast('Enregistrez d\'abord les modifications de cette promotion : seul ce qui est enregistré est copié', 'error');
+        return;
+    }
+    try {
+        const r = await api(_ptUrl(p) + '/copier' + svcQ(), { method: 'POST', body: JSON.stringify({ vers }) });
+        closeModal('modal-pt-copier');
+        toast(`Réglages de ${p.libelle} copiés vers ${r.copiees} promotion(s)`);
+        await loadPromoTiming();
+    } catch (e) {
+        toast('Erreur : ' + e.message, 'error');
+    }
 }
 
 // ===== CONTRAINTES PAR MATIÈRE =====
@@ -6456,7 +7295,7 @@ async function loadCourseConstraints() {
     }
 }
 
-// Répartition annuelle → Contraintes Matière : la matière du repère cliqué, volet
+// Répartition annuelle → Contraintes › Matière : la matière du repère cliqué, volet
 // « Matières à placer avant » (🔗) ou « Répartition souhaitée » (vœu) ouvert. Le
 // brouillon de la répartition passe par la garde habituelle (enregistrer,
 // abandonner ou rester).
@@ -6469,6 +7308,10 @@ function mcOuvrirMatiere(cid, volet) {
 // Amène à la matière dans la page déjà affichée (`volet` : 'ord' ou 'voeu')
 function mcFocus(cid, volet = 'ord') {
     const c = (state.courses || []).find(x => x.id === cid);
+    if (c && _mcHorsContraintes(c)) {
+        toast(`${c.name} est une réserve d'heures (aide à la réussite) : pas de contraintes de matière`, 'error');
+        return;
+    }
     if (!c || !canEditCourse(c, 'svc:contraintes-matiere')) {
         toast("Vous n'intervenez pas dans cette matière", 'error');
         return;
@@ -6482,9 +7325,8 @@ function mcFocus(cid, volet = 'ord') {
     renderCourseConstraints();
     if (!document.getElementById('mc-ord-' + cid)) {
         // masquée par la recherche ou un filtre : on les lève
-        ['mc-wish-only', 'mc-ord-only'].forEach(id => { const e = document.getElementById(id); if (e) e.checked = false; });
-        const s = document.getElementById('mc-search');
-        if (s) s.value = '';
+        ['mc-wish-only', 'mc-ord-only', 'mc-lock-only'].forEach(id => { const e = document.getElementById(id); if (e) e.checked = false; });
+        ['mc-search', 'mc-teacher', 'mc-course'].forEach(id => { const e = document.getElementById(id); if (e) e.value = ''; });
         renderCourseConstraints();
     }
     const box = document.getElementById('mc-ord-' + cid);
@@ -6496,20 +7338,117 @@ function mcFocus(cid, volet = 'ord') {
     tr.classList.add('mc-flash');
 }
 
+// Enseignants d'une matière : ceux de ses séances et ceux de certains groupes seulement
+function _mcEnseignants(c) {
+    const s = new Set();
+    (c.teacher_names || '').split(',').forEach(n => { n = n.trim(); if (n) s.add(n); });
+    Object.values(c.group_teachers || {}).forEach(l => (l || []).forEach(n => { if (n) s.add(n); }));
+    return [...s];
+}
+// Texte de la recherche libre : la matière, ses enseignants et ce qu'ils ont écrit
+function _mcTexteRecherche(c) {
+    const e = _mcWishes[c.id] || {};
+    return _sansAccent([c.code, matBaseKey(c.code), c.name, ..._mcEnseignants(c),
+        _mcText.has(c.id) ? _mcText.get(c.id) : (c.constraints || ''),
+        ((e.wish || {}).updated_by) || '', ...(e.sessions || []).map(s => s.teacher || ''),
+        c.verrou ? 'verrouillee ' + (c.verrou.par || '') : ''].join(' '));
+}
+
+// Remplit les listes Enseignant et Matière d'après les matières des semestres cochés,
+// chacune tenant compte du choix de l'autre (sans se filtrer elle-même)
+function _mcRemplirFiltres(base) {
+    const tSel = document.getElementById('mc-teacher'), cSel = document.getElementById('mc-course');
+    if (!tSel || !cSel) return;
+    const okT = (c, t) => !t || _mcEnseignants(c).includes(t);
+    const okC = (c, k) => !k || matBaseKey(c.code) === k;
+    const curT = base.some(c => okT(c, tSel.value)) ? tSel.value : '';
+    const curC = base.some(c => okC(c, cSel.value)) ? cSel.value : '';
+    populateOptionFilter('mc-teacher', 'Tous', base.filter(c => okC(c, curC)).flatMap(_mcEnseignants));
+    // Matières : une entrée par matière (ses sous-matières regroupées), par semestre
+    const parSem = {};
+    base.filter(c => okT(c, curT)).forEach(c => {
+        const k = matBaseKey(c.code);
+        const m = (parSem[c.semester_code] = parSem[c.semester_code] || new Map());
+        if (!m.has(k)) m.set(k, []);
+        m.get(k).push(c);
+    });
+    const opts = _SEM_ORDER.filter(s => parSem[s]).map(s => `<optgroup label="${esc(s)}">${
+        [...parSem[s].entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([k, cs]) => {
+            const noms = cs.sort((a, b) => (a.code || '').localeCompare(b.code || '')).map(c => c.name || c.code).join(' · ');
+            return `<option value="${esc(k)}">${esc(k)} — ${esc(noms)}</option>`;
+        }).join('')}</optgroup>`).join('');
+    cSel.innerHTML = '<option value="">Toutes</option>' + opts;
+    cSel.value = [...cSel.options].some(o => o.value === curC) ? curC : '';
+}
+
+// Aide à la réussite (AaR 1 … 6) : réserve d'heures que se partagent les autres matières
+// (lignes DS / AaR de la Répartition), sans contraintes propres — hors de Contraintes ›
+// Matière, comme de la Répartition (même règle que _hors_repartition côté serveur)
+function _mcHorsContraintes(c) {
+    const n = (c.name || '').trim().toLowerCase();
+    return n.startsWith('aar') || n.startsWith('aide à la réussite');
+}
+// Matières de l'onglet : modifiables par la session, hors aide à la réussite
+function _mcMatieres() {
+    return (state.courses || []).filter(c => !_mcHorsContraintes(c) && canEditCourse(c, 'svc:contraintes-matiere'));
+}
 // Matières affichées : modifiables par la session, semestres cochés, recherche et filtres
 function _mcListeAffichee() {
-    let list = (state.courses || []).filter(c => canEditCourse(c, 'svc:contraintes-matiere'));
-    const q = ((document.getElementById('mc-search') || {}).value || '').trim().toLowerCase();
-    const wishOnly = (document.getElementById('mc-wish-only') || {}).checked;
-    const ordOnly = (document.getElementById('mc-ord-only') || {}).checked;
+    let list = _mcMatieres();
+    const v = id => document.getElementById(id) || {};
+    const mots = _sansAccent(v('mc-search').value || '').trim().split(/\s+/).filter(Boolean);
     list = list.filter(c => _mcSemesters.has(c.semester_code));
-    if (q) list = list.filter(c => ((c.code || '') + ' ' + (c.name || '')).toLowerCase().includes(q));
-    if (wishOnly) list = list.filter(c => (_mcWishes[c.id] || {}).wish || _mcIsDirty(c.id));
-    if (ordOnly) {
+    _mcRemplirFiltres(list);
+    const t = v('mc-teacher').value || '', k = v('mc-course').value || '';
+    if (t) list = list.filter(c => _mcEnseignants(c).includes(t));
+    if (k) list = list.filter(c => matBaseKey(c.code) === k);
+    if (mots.length) list = list.filter(c => { const txt = _mcTexteRecherche(c); return mots.every(m => txt.includes(m)); });
+    if (v('mc-wish-only').checked) list = list.filter(c => (_mcWishes[c.id] || {}).wish || _mcIsDirty(c.id));
+    if (v('mc-lock-only').checked) list = list.filter(c => c.verrou);
+    if (v('mc-ord-only').checked) {
         const lies = new Set((_mcOrders || []).flatMap(o => [o.pred_id, o.succ_id]));
         list = list.filter(c => lies.has(c.id));
     }
     return list;
+}
+
+// ----- Verrou d'une matière -----
+// Coché par un intervenant : texte, répartition souhaitée et matières à placer avant
+// restent modifiables par ses intervenants ; l'administration doit d'abord le décocher
+// (contrôlé aussi côté serveur).
+function _mcIntervient(c) {
+    const me = (state.teacherName || '').trim().toLowerCase();
+    return !!me && (c.teacher_names || '').split(',').some(n => n.trim().toLowerCase() === me);
+}
+function _mcBloque(cid) {
+    const c = (state.courses || []).find(x => x.id === cid);
+    return !!(c && c.verrou) && !_mcIntervient(c);
+}
+async function mcVerrou(cid, locked, box) {
+    const c = (state.courses || []).find(x => x.id === cid);
+    if (!c) return;
+    // L'administration lève le verrou posé par un intervenant : confirmation
+    if (!locked && c.verrou && !_mcIntervient(c) && !confirm(`${c.code} a été verrouillée${
+            c.verrou.par ? ' par ' + c.verrou.par : ''} : la déverrouiller pour la modifier ?`)) {
+        if (box) box.checked = true;
+        return;
+    }
+    // Verrouiller avec des modifications en cours que l'on ne pourrait plus enregistrer
+    if (locked && !_mcIntervient(c) && (_mcIsDirty(cid) || _mcTextDirty(cid))
+            && !confirm('Les modifications non enregistrées de cette matière seront perdues. Verrouiller quand même ?')) {
+        if (box) box.checked = false;
+        return;
+    }
+    try {
+        const r = await _mcPut('/api/courses/' + cid + '/lock', { locked });
+        c.verrou = r.verrou;
+        if (_mcBloque(cid)) { _mcDraft.delete(cid); _mcText.delete(cid); }
+        renderCourseConstraints();
+        toast(locked ? `${c.code} verrouillée` : `${c.code} déverrouillée`);
+    } catch (e) {
+        if (box) box.checked = !locked;
+        toast(e.message, 'error');
+    }
 }
 
 function renderCourseConstraints() {
@@ -6517,7 +7456,7 @@ function renderCourseConstraints() {
     const repBtn = document.getElementById('mc-rep-btn');
     if (repBtn) repBtn.style.display = adminPower('svc:contraintes-matiere') ? '' : 'none';
     mcMajEnregistrerTout();
-    if (!(state.courses || []).some(c => canEditCourse(c, 'svc:contraintes-matiere'))) {
+    if (!_mcMatieres().length) {
         el.innerHTML = '<div class="empty">Aucune matière modifiable pour votre compte.</div>';
         return;
     }
@@ -6545,7 +7484,8 @@ function renderCourseConstraints() {
         (ou leur CM, TD…) qui doivent être terminées avant le début de celle-ci ou d'une de ses parties,
         avec si besoin un écart minimal en semaines : chaque contrainte est enregistrée dès l'ajout. C'est
         le seul endroit où se posent ces ordonnancements : la répartition annuelle les vérifie et l'optimiseur
-        les respecte.</p>`;
+        les respecte. Une fois une matière arrêtée, cochez <strong>🔒 Verrouiller</strong> : ses intervenants peuvent
+        toujours la modifier, l'administration doit d'abord décocher la case.</p>`;
     _SEM_ORDER.forEach(sem => {
         const rows = bySem[sem];
         if (!rows || !rows.length) return;
@@ -6561,10 +7501,17 @@ function renderCourseConstraints() {
             const [stCls, stTxt] = _mcWishState(c.id);
             const openOrd = _mcOpen.has('o' + c.id) ? _mcOpen.get('o' + c.id) : openDefault;
             const [osCls, osTxt] = _mcOrdState(c.id);
-            html += `<tr>
-                <td class="pn-mat"><strong>${esc(c.code || '')}</strong><br>${esc(c.name || '')}${teachers}</td>
+            const bloque = _mcBloque(c.id);
+            const v = c.verrou;
+            const vQui = v ? `${v.par ? ' par ' + esc(v.par) : ''}${v.le ? ' le ' + esc(_mcDate(v.le) || v.le) : ''}` : '';
+            html += `<tr class="${v ? 'mc-locked' : ''}">
+                <td class="pn-mat"><strong>${esc(c.code || '')}</strong><br>${esc(c.name || '')}${teachers}${
+                    v ? `<br><span class="mc-lock-tag" title="Verrouillée${vQui}">🔒 verrouillée</span>` : ''}</td>
                 <td>
-                    <textarea id="mc-ta-${c.id}" rows="3" oninput="_mcText.set(${c.id}, this.value); mcMajEnregistrerTout()"
+                    ${v ? `<div class="mc-lock-info">🔒 Verrouillée${vQui}${bloque
+                        ? ' : décochez « Verrouiller » (en bas) pour la modifier.'
+                        : ' : l\'administration doit la déverrouiller avant toute modification ; vous pouvez toujours la modifier.'}</div>` : ''}
+                    <textarea id="mc-ta-${c.id}" rows="3" oninput="_mcText.set(${c.id}, this.value); mcMajEnregistrerTout()"${bloque ? ' readonly' : ''}
                         placeholder="Ex : TP en salle B12 uniquement ; à placer avant la semaine 45…">${esc(text)}</textarea>
                     <details class="mc-wish"${openOrd ? ' open' : ''} ontoggle="_mcOpen.set('o${c.id}', this.open)">
                         <summary>Matières à placer avant
@@ -6576,8 +7523,10 @@ function renderCourseConstraints() {
                             <span class="mc-wish-state ${stCls}" id="mc-ws-${c.id}">${esc(stTxt)}</span></summary>
                         <div class="mc-wish-body" id="mc-wish-${c.id}">${mcWishGridHtml(c.id)}</div>
                     </details>
-                    <div style="margin-top:6px;text-align:right">
-                        <button class="btn btn-primary btn-sm" onclick="saveCourseConstraints(${c.id})">Enregistrer</button>
+                    <div class="mc-row-actions">
+                        <label class="mc-lock" title="Verrouillée, la matière ne se modifie plus, hors de ses intervenants, qu'après avoir décoché cette case : l'administration doit la décocher avant toute modification">
+                            <input type="checkbox"${v ? ' checked' : ''} onchange="mcVerrou(${c.id}, this.checked, this)"> 🔒 Verrouiller</label>
+                        <button class="btn btn-primary btn-sm" onclick="saveCourseConstraints(${c.id})"${bloque ? ' disabled title="Matière verrouillée"' : ''}>Enregistrer</button>
                     </div>
                 </td>
             </tr>`;
@@ -6684,10 +7633,11 @@ function mcWishGridHtml(cid) {
         return `<div class="mc-wish-none">Aucune séance n'est encore définie pour cette matière.</div>`;
     const wk = _mcWorking(cid), n = wk.n, sess = e.sessions;
     const badge = { CM: 'badge-cm', TD: 'badge-td', TP: 'badge-tp', PT: 'badge-pt', DS: 'badge-ds' };
+    const bloque = _mcBloque(cid);
     // Colonnes sans numéro : une colonne = une semaine disponible de la face, la semaine
     // de début revient à l'administration / au responsable FTP (et à l'optimiseur)
-    let h = `<div class="mc-wish-scroll"><table class="mc-wish-table"
-                onclick="mcWishClick(event, ${cid}, 1)" oncontextmenu="mcWishClick(event, ${cid}, -1)">
+    let h = `<div class="mc-wish-scroll"><table class="mc-wish-table${bloque ? ' mc-ro' : ''}"${bloque ? '' : `
+                onclick="mcWishClick(event, ${cid}, 1)" oncontextmenu="mcWishClick(event, ${cid}, -1)"`}>
         <thead><tr><th>Form.</th><th>Type</th>
             <th title="Séances à répartir (par groupe)">Séances</th>
             <th title="Séances restant à répartir">Reste</th>
@@ -6765,6 +7715,8 @@ function mcWishGridHtml(cid) {
         h += `<div class="mc-wish-info">↺ Reprise de la Répartition Calendaire${deb ? ` (1<sup>re</sup> semaine : ${esc(deb)})` : ''}, non enregistrée${
             rep.notes.length ? ' :<br>⚠ ' + rep.notes.map(esc).join('<br>⚠ ') : '.'}</div>`;
     }
+    // Verrouillée (administration) : consultation seule
+    if (bloque) return h + (dispo ? `<div class="mc-wish-tools"><span class="mc-wish-dispo">Semaines disponibles en ${esc(semLbl)} : ${dispo}</span></div>` : '');
     h += `<div class="mc-wish-tools">
         <span>Clic : + 1 séance · clic droit (ou Maj + clic) : − 1</span>
         ${dispo ? `<span class="mc-wish-dispo" title="Semaines du semestre, moins les vacances et le stage (FTP) ou l'entreprise (ALT) ; le mutualisé n'a que les semaines communes">Semaines disponibles en ${esc(semLbl)} : ${dispo}</span>` : ''}
@@ -6794,6 +7746,7 @@ function _mcRefreshWish(cid) {
 // Modifie la copie de travail d'une matière (créée au premier changement) ; une
 // grille reprise de la Répartition Calendaire garde son avertissement (rep)
 function _mcEdit(cid, fn) {
+    if (_mcBloque(cid)) { toast('Matière verrouillée : décochez « Verrouiller » pour la modifier', 'error'); return; }
     const cur = _mcWorking(cid);
     const next = { n: cur.n, rows: {}, rep: cur.rep };
     Object.entries(cur.rows).forEach(([k, v]) => { next.rows[k] = v.slice(); });
@@ -6882,6 +7835,7 @@ async function mcWishDepuisRep(ids) {
 }
 
 async function mcWishDepuisRepUne(cid) {
+    if (_mcBloque(cid)) { toast('Matière verrouillée : décochez « Verrouiller » pour la modifier', 'error'); return; }
     const b = await mcWishDepuisRep([cid]);
     if (!b) return;
     if (!b.remplies.length) {
@@ -6896,15 +7850,18 @@ function openMcRep() {
     const list = _mcListeAffichee();
     const avec = list.filter(c => (_mcWishes[c.id] || {}).wish).length;
     const enCours = list.filter(c => _mcIsDirty(c.id)).length;
+    const verr = list.filter(c => _mcBloque(c.id)).length;
     document.getElementById('mcrep-perimetre').innerHTML = `<b>${list.length}</b> matière${list.length > 1 ? 's' : ''}
         affichée${list.length > 1 ? 's' : ''} (semestres cochés, recherche, filtres), dont <b>${avec}</b> avec une répartition
-        souhaitée enregistrée${enCours ? ` et <b>${enCours}</b> modifiée${enCours > 1 ? 's' : ''}, non enregistrée${enCours > 1 ? 's' : ''}` : ''}.`;
+        souhaitée enregistrée${enCours ? ` et <b>${enCours}</b> modifiée${enCours > 1 ? 's' : ''}, non enregistrée${enCours > 1 ? 's' : ''}` : ''}.${
+        verr ? `<br>🔒 <b>${verr}</b> verrouillée${verr > 1 ? 's' : ''} par leurs intervenants : laissée${verr > 1 ? 's' : ''} telle${verr > 1 ? 's' : ''} quelle${verr > 1 ? 's' : ''}.` : ''}`;
     openModal('modal-mc-rep');
 }
 
 async function mcRepRemplir() {
     const toutes = document.querySelector('input[name="mcrep-quoi"]:checked').value === 'toutes';
     const ids = _mcListeAffichee()
+        .filter(c => !_mcBloque(c.id))
         .filter(c => toutes || (!(_mcWishes[c.id] || {}).wish && !_mcIsDirty(c.id)))
         .filter(c => ((_mcWishes[c.id] || {}).sessions || []).length).map(c => c.id);
     if (!ids.length) { toast('Aucune matière à remplir', 'error'); return; }
@@ -6960,6 +7917,7 @@ function _mcOrdState(cid) {
 function mcOrdHtml(cid) {
     const before = (_mcOrders || []).filter(o => o.succ_id === cid);
     const after = (_mcOrders || []).filter(o => o.pred_id === cid);
+    const bloque = _mcBloque(cid);
     let h = '';
     if (before.length) {
         h += '<ul class="mc-ord-list">' + before.map(o => `<li>
@@ -6968,12 +7926,12 @@ function mcOrdHtml(cid) {
                 → terminé avant ${o.succ_part ? `le ${_ordPartTag(o.succ_part).trim()} de cette matière` : 'cette matière'}${
                 o.min_gap_weeks ? ` · écart ≥ ${o.min_gap_weeks} sem.` : ''}</span>
             <span class="mc-ord-by">${o.created_by ? 'par ' + esc(o.created_by) : ''}</span>
-            <button type="button" class="mc-ord-del" title="Supprimer cette contrainte"
-                onclick="mcOrdDelete(${cid}, ${o.id})">✕</button></li>`).join('') + '</ul>';
+            ${bloque ? '' : `<button type="button" class="mc-ord-del" title="Supprimer cette contrainte"
+                onclick="mcOrdDelete(${cid}, ${o.id})">✕</button>`}</li>`).join('') + '</ul>';
     } else {
         h += '<div class="mc-wish-none">Aucune matière imposée avant celle-ci.</div>';
     }
-    h += `<div id="mc-ord-form-${cid}"><button type="button" class="btn btn-secondary btn-sm"
+    if (!bloque) h += `<div id="mc-ord-form-${cid}"><button type="button" class="btn btn-secondary btn-sm"
         onclick="mcOrdForm(${cid})">+ Ajouter une matière à placer avant</button></div>`;
     if (after.length)
         h += `<div class="mc-ord-after">Cette matière doit elle-même être terminée avant : ${after.map(o =>
@@ -7000,7 +7958,7 @@ function mcOrdForm(cid) {
     if (!box) return;
     const me = (state.courses || []).find(c => c.id === cid) || {};
     const bySem = {};
-    (state.courses || []).filter(c => c.id !== cid)
+    (state.courses || []).filter(c => c.id !== cid && !_mcHorsContraintes(c))
         .forEach(c => { (bySem[c.semester_code] = bySem[c.semester_code] || []).push(c); });
     // Le semestre de la matière d'abord, puis les autres dans l'ordre
     const sems = [me.semester_code, ..._SEM_ORDER.filter(s => s !== me.semester_code)].filter(s => bySem[s]);
@@ -19485,7 +20443,7 @@ const ftpHeatBg = h => heatBg(h, 25, 15, 35);
 const altHeatBg = h => heatBg(h, 35, 20, 40);
 
 // ===== ORDONNANCEMENT =====
-// Les contraintes « X terminé avant Y » se posent dans Service › Contraintes Matière
+// Les contraintes « X terminé avant Y » se posent dans Service › Contraintes › Matière
 // (volet « Matières à placer avant ») ; la répartition les vérifie (repères 🔗, Contrôle).
 
 // Partie visée d'une matière dans une contrainte d'ordonnancement ('' = toute la matière)
@@ -21372,8 +22330,8 @@ async function toggleRepJourStatus(kind) {
 
 // ----- Optimiser l'EDT (Service › Planning ; solveur PuLP du serveur, solveur_edt.py) -----
 // Place les cours de la répartition enregistrée : la semaine affichée dans le Planning
-// ou toutes, toutes les années d'étude ou une seule (les autres gardent leurs
-// créneaux, qui bloquent enseignants et salles). Les cours figés gardent leur place.
+// ou celles cochées à partir d'elle, toutes les années d'étude ou celles cochées (les
+// autres gardent leurs créneaux, qui bloquent enseignants et salles). Les cours figés gardent leur place.
 // Le serveur rend la main au bout d'environ 100 s avec les semaines qui restent : on
 // relance jusqu'au bout. En aperçu rien n'est écrit ; sinon l'EDT de ces semaines est
 // remplacé (table timetable_slots — Hyperplanning n'est pas touché).
@@ -21397,7 +22355,8 @@ async function openEdtGen() {
     if (!_edtGen.run) {                       // calcul en cours : ses choix restent affichés
         _edtgSemaineChoisie = _pl.semaine || null;
         document.getElementById('edtgen-week-label').textContent = _edtgSemaineChoisie ? 'S' + _edtgSemaineChoisie : '—';
-        document.getElementById('edtgen-year-sel').value = String(depart.yg);
+        _edtgListeSemaines();
+        document.querySelectorAll('#edtgen-years-list input').forEach(c => { c.checked = +c.value === depart.yg; });
     }
     const w = _edtgSemaineChoisie;
     openModal('modal-edt-gen');
@@ -21531,15 +22490,58 @@ function _edtgProgress(html, err) {
         html ? `<div class="edtg-progress${err ? ' err' : ''}">${html}</div>` : '';
 }
 
+// Semaines à cocher : de la semaine affichée à la fin de l'année (ordre du Planning),
+// la semaine affichée cochée au départ
+function _edtgListeSemaines() {
+    const box = document.getElementById('edtgen-weeks-list');
+    const w = _edtgSemaineChoisie, toutes = _pl.semaines || [];
+    const i = toutes.findIndex(s => s.semaine === w);
+    const liste = i >= 0 ? toutes.slice(i) : [];
+    box.innerHTML = liste.length ? liste.map(s => {
+        const titre = `S${s.semaine}${s.repartition ? ' · cours prévus par la répartition' : ' · aucun cours prévu'}${
+            s.creneaux > 0 ? ` · EDT enregistré (${s.creneaux} créneaux, remplacé si l'aperçu est décoché)` : ''}`;
+        return `<label class="${s.repartition ? '' : 'vide'}${s.creneaux > 0 ? ' edt' : ''}" title="${esc(titre)}">
+            <input type="checkbox" value="${s.semaine}"${s.semaine === w ? ' checked' : ''} onchange="_edtgCompteSemaines()">S${s.semaine}</label>`;
+    }).join('') : '<span class="edtg-note">Aucune semaine affichée dans le Planning.</span>';
+    document.querySelector('input[name="edtgen-weeks"][value="one"]').checked = true;
+    _edtgModeSemaines();
+}
+function _edtgSemainesCochees() {
+    return [...document.querySelectorAll('#edtgen-weeks-list input:checked')].map(c => +c.value);
+}
+function _edtgCompteSemaines() {
+    const n = _edtgSemainesCochees().length;
+    document.getElementById('edtgen-weeks-n').textContent = `(${n} cochée${n > 1 ? 's' : ''})`;
+}
+function _edtgModeSemaines() {
+    const liste = document.querySelector('input[name="edtgen-weeks"]:checked').value === 'list';
+    document.getElementById('edtgen-weeks-zone').hidden = !liste;
+    document.getElementById('edtgen-weeks-fs').classList.toggle('large', liste);
+    _edtgCompteSemaines();
+}
+function edtgSemainesCocher(quoi) {
+    const avecCours = new Set((_pl.semaines || []).filter(s => s.repartition).map(s => s.semaine));
+    document.querySelectorAll('#edtgen-weeks-list input').forEach(c => {
+        c.checked = quoi === 'toutes' || (quoi === 'cours' && avecCours.has(+c.value));
+    });
+    _edtgCompteSemaines();
+}
+
 async function runEdtGen() {
     if (_edtGen.run) return;
     const w = _edtgSemaineChoisie;
-    const yg = parseInt(document.getElementById('edtgen-year-sel').value) || 1;
-    const toutes = document.querySelector('input[name="edtgen-weeks"]:checked').value === 'all';
-    const uneAnnee = document.querySelector('input[name="edtgen-years"]:checked').value === 'one';
+    const parListe = document.querySelector('input[name="edtgen-weeks"]:checked').value === 'list';
     const apercu = document.getElementById('edtgen-preview').checked;
     const temps = parseInt(document.getElementById('edtgen-time').value) || 20;
-    if (!toutes && !w) { toast('Choisissez une semaine', 'error'); return; }
+    const semaines = parListe ? _edtgSemainesCochees() : (w ? [w] : []);
+    if (!semaines.length) { toast(parListe ? 'Cochez au moins une semaine' : 'Choisissez une semaine', 'error'); return; }
+    // années d'étude cochées (toutes cochées = toutes)
+    let annees = null;
+    if (document.querySelector('input[name="edtgen-years"]:checked').value === 'list') {
+        annees = [...document.querySelectorAll('#edtgen-years-list input:checked')].map(c => +c.value);
+        if (!annees.length) { toast('Cochez au moins une année d\'étude', 'error'); return; }
+        if (annees.length === 3) annees = null;
+    }
     // Poids affichés (enregistrés ou non) ; pas encore chargés : le serveur prend ceux enregistrés
     let poids = null;
     if (_edtgPoids) {
@@ -21549,14 +22551,14 @@ async function runEdtGen() {
     // listes / repli : semestres calculés avec les listes de groupes (Promotions › Groupes) ou en groupes emboîtés
     const agg = { semaines: [], conflicts: [], avert: [], charges: [], creneaux: [], ecrits: 0, duree: 0, solveur: '',
                   listes: new Set(), repli: new Set() };
-    _edtGen = { run: true, stop: false, agg, apercu, semaine: toutes ? null : w };
+    _edtGen = { run: true, stop: false, agg, apercu, semaine: semaines.length === 1 ? semaines[0] : null };
     const btnRun = document.getElementById('edtgen-run'), btnStop = document.getElementById('edtgen-stop');
     btnRun.disabled = true;
-    btnStop.style.display = toutes ? '' : 'none';
+    btnStop.style.display = semaines.length > 1 ? '' : 'none';
     btnStop.disabled = false;
     document.getElementById('edtgen-result').innerHTML = '';
     document.getElementById('edtgen-grid').innerHTML = '';
-    let pending = toutes ? [] : [w];
+    let pending = semaines.slice();
     let premier = true;
     const t0 = Date.now();
     try {
@@ -21567,7 +22569,7 @@ async function runEdtGen() {
                 + `${pending.length ? `, ${pending.length} à faire` : ''}… `
                 + `<span class="edtg-note">(${Math.round((Date.now() - t0) / 1000)} s ; jusqu'à ${temps} s par semaine)</span>`);
             const body = { moteur: 'pulp', semaines: pending, simulation: apercu, temps_max: temps };
-            if (uneAnnee) body.annees = [yg];
+            if (annees) body.annees = annees;
             if (poids) body.poids = poids;
             const res = await api('/generate-timetable' + svcQ(), { method: 'POST', body: JSON.stringify(body) });
             premier = false;
@@ -21769,7 +22771,8 @@ function edtGenGrilleHtml(slots, w, apercu) {
 // (groupes de TP en parallèle) se partagent la largeur du jour.
 const _PL_ANNEES = { 1: '1ère année', 2: '2ème année', 3: '3ème année' };
 const _PL_PROMOS = [[1, 'FTP'], [1, 'ALT'], [2, 'FTP'], [2, 'ALT'], [3, 'FTP'], [3, 'ALT']];
-const _PL_DEBUT = 8 * 60, _PL_FIN = 20 * 60, _PL_H = 21;   // hauteur d'une demi-heure (px)
+const _PL_DEBUT = 8 * 60, _PL_FIN = 20 * 60, _PL_H = 24;   // hauteur d'une demi-heure (px) : 4 px pour 5 min
+const _PL_PAS = 5;                                            // pas des places, du glisser-déposer (min)
 
 function _plMin(t) { const [h, m] = String(t || '0:0').split(':'); return parseInt(h) * 60 + parseInt(m || 0); }
 function _plJJMM(d) { return String(d.getUTCDate()).padStart(2, '0') + '/' + String(d.getUTCMonth() + 1).padStart(2, '0'); }
@@ -21979,7 +22982,7 @@ function plEdtHtml(slots, o) {
 let _pl = { semaines: [], semaine: null, slots: [], hors: [], aPlacer: [], conflits: {}, fermes: null, annee: '', promos: null, hp: null,
             // filtres de l'affichage : types montrés (INC : à définir, AUT : autres cours d'Hyperplanning),
             // groupe, enseignant, salle, matière (« m:R1.03 ») ou sous-matière (« c:R1.03a »)
-            f: { types: new Set(['CM', 'TD', 'TP', 'PT', 'INC', 'AUT']), groupe: '', ens: '', salle: '', mat: '' } };
+            f: { types: new Set(['CM', 'TD', 'TP', 'PT', 'INC', 'AUT']) } };   // groupe, enseignant, salle, matière : listes à cocher ddc-pl-*
 const _PL_TYPES = ['CM', 'TD', 'TP', 'PT'];
 const _PL_TYPES_TOUS = [..._PL_TYPES, 'INC', 'AUT'];
 
@@ -21992,34 +22995,43 @@ function _plRacine(code) { return String(code || '').replace(/[a-z]$/, ''); }
 // Cours gardé par les filtres ? Le filtre de groupe garde aussi les cours de toute la promotion (CM…)
 function _plGarde(s) { return _plGardeSauf(s, null); }
 
+// Filtres à cocher du Planning (ddc-pl-groupe, -ens, -salle, -mat ; cf. ddcInit). Actif dès
+// qu'une valeur est décochée ; « seuls » (après « Tout décocher ») avec des valeurs cochées :
+// pour l'enseignant et la salle, une seule grille toutes promotions
+const _PL_SANS = '∅';      // cours sans enseignant / sans salle
+function _plActif(id) { const e = _ddc[id] && _ddc[id].etat; return !!e && (e.mode === 'seuls' || e.set.size > 0); }
+function _plSeul(id) { const e = _ddc[id] && _ddc[id].etat; return !!e && e.mode === 'seuls' && e.set.size > 0; }
+function _plCoche(id, vals) { return !_plActif(id) || vals.some(v => ddcCoche(id, v)); }
+// Matières d'un cours d'Hyperplanning sans séance : ses choix (à définir) et la matière de son code
+function _plMatsHors(h) {
+    const v = new Set((h.nature === 'incertain' ? (h.choix || []) : []).map(c => 'c:' + c));
+    if (h.code) ((_ddc['ddc-pl-mat'] || {}).options || []).forEach(o => { if (o.g === h.code) v.add(o.v); });
+    return [...v];
+}
+
 // Idem en ignorant le filtre `sauf` ('groupe', 'ens', 'salle', 'mat') : les choix d'une liste
 // de filtre sont ceux des cours que gardent les AUTRES filtres
 function _plGardeSauf(s, sauf) {
     const f = _pl.f, tt = String(s.teaching_type || '').toUpperCase();
-    const groupe = sauf === 'groupe' ? '' : f.groupe, ens = sauf === 'ens' ? '' : f.ens;
-    const salle = sauf === 'salle' ? '' : f.salle, mat = sauf === 'mat' ? '' : f.mat;
+    const ok = (k, vals) => sauf === k || _plCoche('ddc-pl-' + k, vals);
     if (s.hors) {               // cours d'Hyperplanning sans séance : la matière de son code (R1.05), s'il en a un
         const h = s.hors, gs = (h.unites || []).map(u => u[1]).filter(Boolean);
-        const v = mat.slice(2), choix = h.nature === 'incertain' ? (h.choix || []) : [];
+        const ts = (h.teachers || []).filter(t => t.id != null).map(t => String(t.id));
         return f.types.has(h.nature === 'incertain' ? 'INC' : 'AUT')
-            && (!mat || (mat.startsWith('m:') ? !!h.code && h.code === v : choix.includes(v)))
-            && (!groupe || !gs.length || gs.includes(groupe))
-            && (!ens || (h.teachers || []).some(t => String(t.id) === ens))
-            && (!salle || String(h.room_id) === salle);
+            && ok('mat', _plMatsHors(h))
+            && (!gs.length || ok('groupe', gs))
+            && ok('ens', ts.length ? ts : [_PL_SANS])
+            && ok('salle', [h.room_id != null ? String(h.room_id) : _PL_SANS]);
     }
     if (_PL_TYPES.includes(tt) && !f.types.has(tt)) return false;
-    if (groupe) {
+    if (sauf !== 'groupe' && _plActif('ddc-pl-groupe')) {
         const lab = plGroupe(s);
         const commun = s.group_index == null && !lab.includes('ALT');   // toute la promotion (CM, TD à un groupe…)
-        if (lab !== groupe && !commun) return false;
+        if (!commun && !ddcCoche('ddc-pl-groupe', lab)) return false;
     }
-    if (ens && String(s.teacher_id) !== ens) return false;
-    if (salle && String(s.room_id) !== salle) return false;
-    if (mat) {
-        const v = mat.slice(2);
-        if (mat.startsWith('m:') ? _plRacine(s.course_code) !== v : s.course_code !== v) return false;
-    }
-    return true;
+    return ok('ens', [s.teacher_id != null ? String(s.teacher_id) : _PL_SANS])
+        && ok('salle', [s.room_id != null ? String(s.room_id) : _PL_SANS])
+        && ok('mat', ['c:' + (s.course_code || '')]);
 }
 
 // Grilles affichées [[année, FTP | ALT | MUT]] d'après les promotions choisies : une promotion
@@ -22040,14 +23052,22 @@ function _plGrilles() {
 // Cours visible dans les promotions affichées ? Avec un enseignant ou une salle choisi (hors
 // `sauf`), une seule grille montre toutes les promotions
 function _plDansGrilles(s, sauf, grilles) {
-    const f = _pl.f;
-    if ((f.ens && sauf !== 'ens') || (f.salle && sauf !== 'salle')) return true;
+    if ((_plSeul('ddc-pl-ens') && sauf !== 'ens') || (_plSeul('ddc-pl-salle') && sauf !== 'salle')) return true;
     return grilles.some(([yg, c]) => plDansPromo(s, yg, c));
 }
 
 function _plFiltreActif() {
-    const f = _pl.f;
-    return f.types.size < _PL_TYPES_TOUS.length || f.groupe || f.ens || f.salle || f.mat;
+    return _pl.f.types.size < _PL_TYPES_TOUS.length || ['groupe', 'ens', 'salle', 'mat'].some(k => _plActif('ddc-pl-' + k));
+}
+function _plDdcInit() {
+    if (_ddc['ddc-pl-ens']) return;
+    ddcInit('ddc-pl-groupe', { tous: 'Groupes', aucun: 'Aucun groupe', un: v => v, plusieurs: n => n + ' groupes', onChange: _plRendre });
+    ddcInit('ddc-pl-ens', { tous: 'Enseignants', aucun: 'Aucun enseignant', recherche: 'Chercher un enseignant…',
+                            un: (v, o) => (o ? o.l : v), plusieurs: n => n + ' enseignants', onChange: _plRendre });
+    ddcInit('ddc-pl-salle', { tous: 'Salles', aucun: 'Aucune salle', recherche: 'Chercher une salle…',
+                              un: (v, o) => (o ? o.l : v), plusieurs: n => n + ' salles', onChange: _plRendre });
+    ddcInit('ddc-pl-mat', { tous: 'Matières', aucun: 'Aucune matière', recherche: 'Chercher une matière (code, nom)…',
+                            un: v => v.slice(2), plusieurs: n => n + ' matières', onChange: _plRendre });
 }
 
 // Listes des filtres, d'après les cours de la semaine que gardent les promotions affichées et
@@ -22066,53 +23086,55 @@ function _plRendreFiltres() {
         + `<button type="button" class="pl-promo-btn aut${f.types.has('AUT') ? ' on' : ''}" onclick="plType('AUT')"
             title="Cours GIM d'Hyperplanning hors programme, pas des cours de la maquette (conférence, forum, réunion, aide à la réussite, réservation…) : afficher / masquer"
             >Hors programme${nAut ? ` (${nAut})` : ''}</button>`;
-    const remplir = (id, vide, paires, val) => {
-        const el = document.getElementById(id);
-        const vus = new Map(paires);
-        if (val && !vus.has(val)) vus.set(val, (_pl.libelles[id + '|' + val] || val) + ' (aucun cours)');
-        el.innerHTML = `<option value="">${vide}</option>` + [...vus].map(([v, l]) =>
-            `<option value="${esc(v)}"${v === val ? ' selected' : ''}>${esc(l)}</option>`).join('');
-        el.classList.toggle('actif', !!val);
+    _plDdcInit();
+    const cmp = (a, b) => a.localeCompare(b, 'fr', { numeric: true });
+    // libellés retenus d'une semaine à l'autre : un choix sans cours cette semaine reste dans la
+    // liste, « (aucun cours) », tant qu'il est coché après « Tout décocher »
+    _pl.libelles = _pl.libelles || {};
+    const poser = (id, m, groupe) => {
+        m.forEach((l, v) => { _pl.libelles[id + '|' + v] = l; });
+        const e = _ddc[id].etat;
+        if (e.mode === 'seuls') e.set.forEach(v => { if (!m.has(v)) m.set(v, (_pl.libelles[id + '|' + v] || v) + ' (aucun cours)'); });
+        let opts = [...m].map(([v, l]) => ({ v, l }));
+        if (groupe) opts.forEach(o => { o.g = groupe(o.v); });
+        opts.sort((a, b) => (groupe ? cmp(a.g, b.g) : 0) || ((a.v === _PL_SANS) - (b.v === _PL_SANS)) || cmp(a.l, b.l));
+        ddcOptions(id, opts);
     };
-    const tri = (a, b) => a[1].localeCompare(b[1], 'fr', { numeric: true });
     const ens = new Map(), salles = new Map(), groupes = new Map(), mats = new Map();
     const grilles = _plGrilles(), tous = _plTous();
     // cours que gardent les promotions affichées et les filtres autres que `sauf`
     const pour = sauf => tous.filter(s => _plGardeSauf(s, sauf) && _plDansGrilles(s, sauf, grilles));
-    pour('ens').forEach(s => {
-        if (!s.hors) { if (s.teacher_id != null) ens.set(String(s.teacher_id), s.teacher_name || '?'); return; }
-        (s.hors.teachers || []).forEach(t => { if (t.id != null && !ens.has(String(t.id))) ens.set(String(t.id), t.name || '?'); });
-    });
-    pour('salle').forEach(s => {
-        if (!s.hors) { if (s.room_id != null) salles.set(String(s.room_id), s.room_name || '?'); return; }
-        if (s.hors.room_id != null && !salles.has(String(s.hors.room_id))) salles.set(String(s.hors.room_id), s.hors.salle || '?');
-    });
-    pour('groupe').forEach(s => {
-        if (!s.hors && (s.group_index != null || s.form_type === 1)) groupes.set(plGroupe(s), plGroupe(s));
-    });
+    // matières d'abord (les cours d'Hyperplanning sans séance s'y rattachent par leur code)
     pour('mat').forEach(s => {
         if (!s.hors) {
-            const r = _plRacine(s.course_code);
-            if (r) mats.set('m:' + r, r);
-            if (s.course_code && s.course_code !== r) mats.set('c:' + s.course_code, `   ${s.course_code}${s.course_name ? ' — ' + s.course_name : ''}`);
+            if (s.course_code) mats.set('c:' + s.course_code, `${s.course_code}${s.course_name ? ' — ' + s.course_name : ''}`);
             return;
         }
         const h = s.hors;
-        if (h.code && !mats.has('m:' + h.code)) mats.set('m:' + h.code, h.code);     // matière de son code
-        if (h.nature === 'incertain') (h.choix || []).forEach(c => { if (!mats.has('c:' + c)) mats.set('c:' + c, `   ${c}`); });
+        if (h.nature === 'incertain') (h.choix || []).forEach(c => { if (!mats.has('c:' + c)) mats.set('c:' + c, c); });
     });
-    // libellés retenus d'une semaine à l'autre (un choix absent de la semaine reste lisible)
-    _pl.libelles = _pl.libelles || {};
-    [['pl-f-ens', ens], ['pl-f-salle', salles], ['pl-f-groupe', groupes], ['pl-f-mat', mats]]
-        .forEach(([id, m]) => m.forEach((l, v) => { _pl.libelles[id + '|' + v] = l.trim(); }));
-    remplir('pl-f-groupe', 'Tous', [...groupes].sort(tri), f.groupe);
-    remplir('pl-f-ens', 'Tous', [...ens].sort(tri), f.ens);
-    remplir('pl-f-salle', 'Toutes', [...salles].sort(tri), f.salle);
-    // matières, chacune suivie de ses sous-matières
-    const racines = [...mats].filter(([v]) => v.startsWith('m:')).sort(tri);
-    const ordreMat = racines.flatMap(([v, l]) => [[v, `${l} (toute la matière)`],
-        ...[...mats].filter(([c]) => c.startsWith('c:') && _plRacine(c.slice(2)) === v.slice(2)).sort(tri)]);
-    remplir('pl-f-mat', 'Toutes', ordreMat, f.mat);
+    pour('mat').forEach(s => {          // code d'un cours d'Hyperplanning sans matière de l'appli cette semaine
+        const c = s.hors && s.hors.code;
+        if (c && ![...mats.keys()].some(v => _plRacine(v.slice(2)) === c)) mats.set('c:' + c, `${c} (cours d'Hyperplanning)`);
+    });
+    poser('ddc-pl-mat', mats, v => _plRacine(v.slice(2)));
+    pour('ens').forEach(s => {
+        if (!s.hors) { ens.set(s.teacher_id != null ? String(s.teacher_id) : _PL_SANS, s.teacher_id != null ? (s.teacher_name || '?') : '(sans enseignant)'); return; }
+        const ts = (s.hors.teachers || []).filter(t => t.id != null);
+        if (!ts.length) ens.set(_PL_SANS, '(sans enseignant)');
+        ts.forEach(t => { if (!ens.has(String(t.id))) ens.set(String(t.id), t.name || '?'); });
+    });
+    poser('ddc-pl-ens', ens);
+    pour('salle').forEach(s => {
+        const id = s.hors ? s.hors.room_id : s.room_id;
+        if (id == null) { salles.set(_PL_SANS, '(sans salle)'); return; }
+        if (!salles.has(String(id))) salles.set(String(id), (s.hors ? s.hors.salle : s.room_name) || '?');
+    });
+    poser('ddc-pl-salle', salles);
+    pour('groupe').forEach(s => {
+        if (!s.hors && (s.group_index != null || s.form_type === 1)) groupes.set(plGroupe(s), plGroupe(s));
+    });
+    poser('ddc-pl-groupe', groupes);
     document.getElementById('pl-f-raz').style.display = _plFiltreActif() ? '' : 'none';
 }
 
@@ -22122,14 +23144,9 @@ function plType(t) {
     _plRendre();
 }
 
-function plFiltrer() {
-    const v = id => document.getElementById(id).value;
-    Object.assign(_pl.f, { groupe: v('pl-f-groupe'), ens: v('pl-f-ens'), salle: v('pl-f-salle'), mat: v('pl-f-mat') });
-    _plRendre();
-}
-
 function plFiltresRaz() {
-    _pl.f = { types: new Set(_PL_TYPES_TOUS), groupe: '', ens: '', salle: '', mat: '' };
+    _pl.f = { types: new Set(_PL_TYPES_TOUS) };
+    ['groupe', 'ens', 'salle', 'mat'].forEach(k => { if (_ddc['ddc-pl-' + k]) ddcFixer('ddc-pl-' + k, 'exclus', []); });
     _plRendre();
 }
 
@@ -22262,12 +23279,17 @@ function _plRendre() {
             d'Hyperplanning… ».</div>`;
         return;
     }
-    const f = _pl.f, o = { dates, fermes, clic: modif, filtre: _plGarde, conflits: true };
+    const o = { dates, fermes, clic: modif, filtre: _plGarde, conflits: true };
     const vide = `<div class="empty" style="padding:10px">Aucun cours cette semaine${_plFiltreActif() ? ' avec ces filtres' : ''}.</div>`;
-    // Enseignant ou salle choisi : une seule grille, tous ses cours, toutes promotions
-    if (f.ens || f.salle) {
-        const qui = [f.ens && `Enseignant : ${_pl.libelles['pl-f-ens|' + f.ens] || ''}`,
-                     f.salle && `Salle : ${_pl.libelles['pl-f-salle|' + f.salle] || ''}`].filter(Boolean).join(' · ');
+    // Enseignants ou salles choisis (« Tout décocher » puis cochés) : une seule grille, tous
+    // leurs cours, toutes promotions
+    if (_plSeul('ddc-pl-ens') || _plSeul('ddc-pl-salle')) {
+        const noms = (id, un, plu) => {
+            const n = ddcCochees(id).map(v => ((_ddc[id].options.find(x => x.v === v) || {}).l || v));
+            return n.length === 1 ? `${un} : ${n[0]}` : n.length <= 3 ? `${plu} : ${n.join(', ')}` : `${n.length} ${plu.toLowerCase()}`;
+        };
+        const qui = [_plSeul('ddc-pl-ens') && noms('ddc-pl-ens', 'Enseignant', 'Enseignants'),
+                     _plSeul('ddc-pl-salle') && noms('ddc-pl-salle', 'Salle', 'Salles')].filter(Boolean).join(' · ');
         const n = tous.filter(_plGarde).length;
         zone.innerHTML = html + `<div class="pl-promo"><div class="pl-promo-t">${esc(qui)} <span class="edtg-note">${n} cours,
             toutes promotions</span></div>${_plBandeAPlacer(aPlacer, modif)}${
@@ -22344,6 +23366,7 @@ async function _plPlaces(kind, ref) {
     const r = await api('/timetable/places' + svcQ(), { method: 'POST', body: JSON.stringify(body) });
     const m = new Map();
     (r.places || []).forEach(p => m.set(`${p.jour}|${p.debut}`, p.conflits || []));
+    m.pas = r.pas || 30;          // les places se suivent tous les `pas` min (5)
     return m;
 }
 
@@ -22360,7 +23383,7 @@ function _plGrillesDe(s) {
 function _plPeindrePlaces(s, lon, places) {
     _plEffacerPlaces();
     if (!places) return;
-    const H = _PL_H;
+    const H = _PL_H, hp = H * (places.pas || 30) / 30;
     _plGrillesDe(s).forEach(g => g.querySelectorAll('.pl-col[data-j]').forEach(col => {
         const j = parseInt(col.dataset.j);
         let h = '';
@@ -22370,7 +23393,7 @@ function _plPeindrePlaces(s, lon, places) {
             const t = _plMin(deb);
             const txt = `${_EDTG_JOURS[j]} ${_plHh(t)}–${_plHh(t + lon)} : ${cs.length ? cs.map(c => c.texte).join(' ; ') : 'place libre'}`;
             h += `<div class="pl-place ${cs.length ? (_plDur(cs) ? 'ko' : 'av') : 'ok'}" data-t="${t}" title="${esc(txt)}"
-                style="top:${(t - _PL_DEBUT) / 30 * H}px;height:${H}px"></div>`;
+                style="top:${(t - _PL_DEBUT) / 30 * H}px;height:${hp}px"></div>`;
         });
         const lay = document.createElement('div');
         lay.className = 'pl-places';
@@ -22406,8 +23429,8 @@ async function plApChoisir(i) {
         _plSel.places = places;
         _plPeindrePlaces(x, x.lon, places);
         _plSelActiver();
-        const libres = [...places.values()].filter(cs => !cs.length).length;
-        toast(`${x.course_code} ${x.lib} : ${libres ? libres + ' place(s) libre(s) en vert' : 'aucune place sans conflit'} — clic dans la grille pour le poser, Échap pour abandonner`);
+        const libres = [...places.values()].some(cs => !cs.length);
+        toast(`${x.course_code} ${x.lib} : ${libres ? 'débuts sans conflit en vert' : 'aucune place sans conflit'} — clic dans la grille pour le poser (à 5 min près), Échap pour abandonner`);
     } catch (e) {
         toast('Erreur : ' + e.message, 'error');
         _plSelAnnuler();
@@ -22441,10 +23464,10 @@ function _plSelAnnuler(sansRendu) {
     if (!sansRendu) _plRendre();
 }
 
-// Heure de début visée dans une colonne (calée sur la demi-heure, le cours tenant dans la journée)
+// Heure de début visée dans une colonne (calée sur les 5 min, le cours tenant dans la journée)
 function _plHeureVisee(col, clientY, grabY, lon) {
     const y = clientY - col.getBoundingClientRect().top - grabY;
-    const m = _PL_DEBUT + Math.round(y / _PL_H) * 30;
+    const m = _PL_DEBUT + Math.round(y / (_PL_H * _PL_PAS / 30)) * _PL_PAS;
     return Math.max(_PL_DEBUT, Math.min(_PL_FIN - lon, m));
 }
 
@@ -24070,31 +25093,199 @@ function populateOptionFilter(selectId, allValue, values) {
     sel.value = uniq.includes(current) ? current : '';
 }
 
-// Remplit les filtres Enseignant et Salle d'après les lignes affichées,
-// chaque liste tenant compte du filtre de l'autre (sans se filtrer elle-même).
+// ===== Liste déroulante à cases à cocher (ddc) =====
+// Un bouton (résumé du choix) ouvre un volet : « Tout cocher », « Tout décocher »,
+// une recherche si la liste est longue, puis les valeurs (groupées si `g`). Le choix
+// est gardé en mode « exclus » (tout coché sauf `set` : une valeur qui apparaît —
+// autre semestre, autre enseignant — arrive cochée) ou « seuls » (après « Tout
+// décocher » : seules les valeurs de `set` ; une valeur qui apparaît arrive décochée).
+const _ddc = {};
+function ddcInit(id, cfg) {
+    const d = _ddc[id] = Object.assign({ etat: { mode: 'exclus', set: new Set() }, options: [], recherche: false,
+                                         tous: 'Tous', aucun: 'Aucun', un: v => v, plusieurs: n => n + ' choisis',
+                                         onChange: () => {}, desactive: false }, cfg);
+    const el = document.getElementById(id);
+    if (!el) return d;
+    el.innerHTML = `<button type="button" class="ddc-btn" onclick="ddcOuvrir('${id}')"><span></span></button>
+        <div class="ddc-panel" hidden onclick="event.stopPropagation()">
+            <div class="ddc-tete">
+                <button type="button" onclick="ddcTout('${id}', true)">Tout cocher</button>
+                <button type="button" onclick="ddcTout('${id}', false)">Tout décocher</button>
+                <span class="ddc-compte"></span>
+                ${d.recherche ? `<input type="text" placeholder="${esc(d.recherche)}" oninput="ddcListe('${id}')">` : ''}
+            </div>
+            <div class="ddc-liste"></div>
+        </div>`;
+    ddcBouton(id);
+    return d;
+}
+function ddcCoche(id, v) {
+    const e = _ddc[id].etat;
+    return e.mode === 'exclus' ? !e.set.has(v) : e.set.has(v);
+}
+function ddcCochees(id) { return _ddc[id].options.filter(o => ddcCoche(id, o.v)).map(o => o.v); }
+// Le filtre écarte-t-il une valeur de la liste ?
+function ddcFiltre(id) { return !!_ddc[id] && _ddc[id].options.some(o => !ddcCoche(id, o.v)); }
+function ddcFixer(id, mode, valeurs) { _ddc[id].etat = { mode, set: new Set(valeurs) }; }
+// Nouvelles valeurs proposées (lignes des semestres et filtres courants)
+function ddcOptions(id, options) {
+    const d = _ddc[id];
+    d.options = options;
+    ddcBouton(id);
+    const p = document.querySelector(`#${id} .ddc-panel`);
+    if (p && !p.hidden) ddcListe(id);
+}
+function ddcBouton(id) {
+    const d = _ddc[id], b = document.querySelector(`#${id} .ddc-btn`);
+    if (!b) return;
+    const c = ddcCochees(id), n = d.options.length;
+    const lib = !n || c.length === n ? d.tous : !c.length ? d.aucun
+        : c.length === 1 ? d.un(c[0], d.options.find(o => o.v === c[0])) : d.plusieurs(c.length, n);
+    b.querySelector('span').textContent = lib;
+    b.classList.toggle('ddc-actif', !!n && c.length < n);
+    b.disabled = !!d.desactive;
+    b.title = d.desactive ? (typeof d.desactive === 'string' ? d.desactive : '') : (c.length < n ? `${c.length} sur ${n} coché(s)` : '');
+}
+function ddcListe(id) {
+    const d = _ddc[id], box = document.querySelector(`#${id} .ddc-liste`);
+    if (!box) return;
+    const q = d.recherche ? _sansAccent((document.querySelector(`#${id} .ddc-tete input`) || {}).value || '').trim() : '';
+    const vues = d.options.filter(o => !q || _sansAccent(o.l + ' ' + o.v).includes(q));
+    const haut = box.scrollTop;
+    let html = '', g = null;
+    vues.forEach((o, i) => {
+        if (o.g !== undefined && o.g !== g) {
+            g = o.g;
+            html += `<div class="ddc-groupe">${esc(g)} <a onclick="ddcGroupe('${id}', ${i}, true)">tout</a>
+                <a onclick="ddcGroupe('${id}', ${i}, false)">aucun</a></div>`;
+        }
+        html += `<label title="${esc(o.l)}"><input type="checkbox" data-i="${i}"${ddcCoche(id, o.v) ? ' checked' : ''}
+            onchange="ddcBascule('${id}', ${i}, this.checked)"><span>${esc(o.l)}</span></label>`;
+    });
+    box.innerHTML = html || `<div class="ddc-vide">${d.options.length ? 'Aucune valeur ne correspond' : 'Aucune valeur'}</div>`;
+    box.scrollTop = haut;
+    box._vues = vues;
+    const cpt = document.querySelector(`#${id} .ddc-compte`);
+    if (cpt) cpt.textContent = `${ddcCochees(id).length} / ${d.options.length}`;
+}
+function _ddcPoser(id, v, coche) {
+    const e = _ddc[id].etat;
+    if ((e.mode === 'exclus') === coche) e.set.delete(v); else e.set.add(v);
+}
+function _ddcChange(id) { ddcBouton(id); _ddc[id].onChange(); ddcListe(id); }
+function ddcBascule(id, i, coche) {
+    const o = (document.querySelector(`#${id} .ddc-liste`)._vues || [])[i];
+    if (!o) return;
+    _ddcPoser(id, o.v, coche);
+    _ddcChange(id);
+}
+// Tout cocher / décocher : la liste entière, ou seulement les valeurs trouvées par la recherche
+function ddcTout(id, coche) {
+    const d = _ddc[id], box = document.querySelector(`#${id} .ddc-liste`);
+    const q = d.recherche && ((document.querySelector(`#${id} .ddc-tete input`) || {}).value || '').trim();
+    if (q) (box._vues || []).forEach(o => _ddcPoser(id, o.v, coche));
+    else ddcFixer(id, coche ? 'exclus' : 'seuls', []);
+    _ddcChange(id);
+}
+// « tout » / « aucun » d'un groupe (un semestre)
+function ddcGroupe(id, i, coche) {
+    const vues = document.querySelector(`#${id} .ddc-liste`)._vues || [];
+    const g = (vues[i] || {}).g;
+    vues.filter(o => o.g === g).forEach(o => _ddcPoser(id, o.v, coche));
+    _ddcChange(id);
+}
+function ddcOuvrir(id) {
+    const p = document.querySelector(`#${id} .ddc-panel`);
+    if (!p) return;
+    const ouvrir = p.hidden;
+    document.querySelectorAll('.ddc-panel').forEach(x => { x.hidden = true; });
+    if (!ouvrir) return;
+    p.hidden = false;
+    ddcListe(id);
+    const s = p.querySelector('.ddc-tete input');
+    if (s) { s.value = ''; ddcListe(id); s.focus(); }
+}
+// Un clic ailleurs ou Échap referme le volet
+document.addEventListener('mousedown', e => {
+    if (!e.target.closest || !e.target.closest('.ddc')) document.querySelectorAll('.ddc-panel').forEach(x => { x.hidden = true; });
+});
+document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') document.querySelectorAll('.ddc-panel:not([hidden])').forEach(x => { x.hidden = true; });
+});
+
+// ----- Filtres Formation / Enseignant / Matière de la Répartition annuelle -----
+const _REP_SANS_ENS = '∅';   // valeur des lignes sans enseignant
+function _repDdcInit() {
+    if (_ddc['ddc-rep-form']) return;
+    ddcInit('ddc-rep-form', { tous: 'FTP + ALT', aucun: 'Aucune formation', un: v => v, plusieurs: () => 'FTP + ALT',
+                              onChange: filterRepartition });
+    ddcOptions('ddc-rep-form', [{ v: 'FTP', l: 'FTP' }, { v: 'ALT', l: 'ALT' }]);
+    ddcInit('ddc-rep-ens', { tous: 'Enseignants', aucun: 'Aucun enseignant', recherche: 'Chercher un enseignant…',
+                             un: (v, o) => (o ? o.l : v), plusieurs: n => n + ' enseignants', onChange: filterRepartition });
+    ddcInit('ddc-rep-mat', { tous: 'Matières', aucun: 'Aucune matière', recherche: 'Chercher une matière (code, nom)…',
+                             un: v => v.split('|')[0], plusieurs: n => n + ' matières', onChange: filterRepartition });
+}
+// Formation cochée : '' (les deux), 'ftp', 'alt' ou 'aucune'
+function repFormFiltre() {
+    if (!_ddc['ddc-rep-form']) return '';
+    const f = ddcCoche('ddc-rep-form', 'FTP'), a = ddcCoche('ddc-rep-form', 'ALT');
+    return f && a ? '' : f ? 'ftp' : a ? 'alt' : 'aucune';
+}
+// La ligne passe-t-elle le filtre Formation (MUT : dès qu'une formation est cochée) ?
+function repFormOk(r) {
+    const f = repFormFiltre();
+    return f === '' || (f !== 'aucune' && (r.formation === 'MUT' || r.formation === (f === 'ftp' ? 'FTP' : 'ALT')));
+}
+// … le filtre Enseignant (un de ses enseignants coché, ou « sans enseignant ») ?
+function repEnsOk(r) {
+    if (!_ddc['ddc-rep-ens'] || !ddcFiltre('ddc-rep-ens')) return true;
+    const ts = rowTeachers(r);
+    return ts.length ? ts.some(t => ddcCoche('ddc-rep-ens', t)) : ddcCoche('ddc-rep-ens', _REP_SANS_ENS);
+}
+function repMatCle(r) { return r.course_code + '|' + r.semester; }
+function repMatOk(r) { return !_ddc['ddc-rep-mat'] || ddcCoche('ddc-rep-mat', repMatCle(r)); }
+// Un seul enseignant retenu par le filtre : sa ligne « h/sem. » s'affiche
+function repEnsSeul() {
+    if (!_ddc['ddc-rep-ens'] || !ddcFiltre('ddc-rep-ens')) return '';
+    const c = ddcCochees('ddc-rep-ens').filter(v => v !== _REP_SANS_ENS);
+    return c.length === 1 ? c[0] : '';
+}
+
+// Remplit les filtres Enseignant, Salle et Matière d'après les lignes des semestres
+// choisis (`rows` : déjà passées au filtre Formation et aux types). Enseignants : selon
+// la salle ; Salle : selon les enseignants et les matières ; Matières : selon les
+// enseignants et la salle (jamais l'une d'après elle-même).
 function populateRepartitionFilters(rows) {
-    const tSel = document.getElementById('filter-teacher-repartition');
+    _repDdcInit();
     const rSel = document.getElementById('filter-room-repartition');
-    // Valeurs courantes, ignorées si elles ont disparu des lignes affichées
-    const curT = tSel && rows.some(r => rowTeacherGroups(r, tSel.value)) ? tSel.value : '';
     const curR = rSel && rows.some(r => r.room === rSel.value) ? rSel.value : '';
-    populateOptionFilter('filter-teacher-repartition', 'Tous',
-        rows.filter(r => !curR || r.room === curR).flatMap(rowTeachers));
-    populateOptionFilter('filter-room-repartition',    'Toutes',
-        rows.filter(r => !curT || rowTeacherGroups(r, curT)).map(r => r.room));
+    const salleOk = r => !curR || r.room === curR;
+    // Enseignants
+    const ens = [...new Set(rows.filter(salleOk).flatMap(rowTeachers).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const optsEns = ens.map(t => ({ v: t, l: t }));
+    if (rows.some(r => salleOk(r) && !rowTeachers(r).length)) optsEns.push({ v: _REP_SANS_ENS, l: '(sans enseignant)' });
+    ddcOptions('ddc-rep-ens', optsEns);
+    // Salles
+    populateOptionFilter('filter-room-repartition', 'Toutes', rows.filter(r => repEnsOk(r) && repMatOk(r)).map(r => r.room));
+    // Matières (une par code et semestre), groupées par semestre
+    const vues = new Map();
+    rows.filter(r => salleOk(r) && repEnsOk(r)).forEach(r => {
+        const k = repMatCle(r);
+        if (!vues.has(k)) vues.set(k, { v: k, l: `${r.course_code} — ${r.course_name || ''}`, g: r.semester, code: r.course_code });
+    });
+    const rang = s => { const i = _SEM_ORDER.indexOf(s); return i < 0 ? 99 : i; };
+    ddcOptions('ddc-rep-mat', [...vues.values()].sort((a, b) => rang(a.g) - rang(b.g) || a.code.localeCompare(b.code, 'fr', { numeric: true })));
     // Enseignant connecté (responsable hors vue d'administration compris) : sa fiche
     // est présélectionnée. Vacataire : verrouillé sur son nom ; titulaire : modifiable.
     if (teacherSession() && !adminView('rep:annuelle') && state.teacherName) {
-        const sel = document.getElementById('filter-teacher-repartition');
-        if (![...sel.options].some(o => o.value === state.teacherName)) {
-            sel.insertAdjacentHTML('beforeend',
-                `<option value="${esc(state.teacherName)}">${esc(state.teacherName)}</option>`);
-        }
+        const d = _ddc['ddc-rep-ens'];
+        if (!d.options.some(o => o.v === state.teacherName)) ddcOptions('ddc-rep-ens', [...d.options, { v: state.teacherName, l: state.teacherName }]);
         if (state.teacherTitulaire) {
-            if (!sel.value) sel.value = state.teacherName;   // défaut, modifiable
+            if (!d.parDefaut) { d.parDefaut = true; ddcFixer('ddc-rep-ens', 'seuls', [state.teacherName]); ddcBouton('ddc-rep-ens'); }
         } else {
-            sel.value = state.teacherName;
-            sel.disabled = true;
+            ddcFixer('ddc-rep-ens', 'seuls', [state.teacherName]);
+            d.desactive = 'Vos séances seulement';
+            ddcBouton('ddc-rep-ens');
         }
     }
 }
@@ -24240,18 +25431,16 @@ function recomputePromoCell(promoKey, week) {
 
 function renderRepartition({ weeks, rows, special_weeks, specialBySem }) {
     const el = document.getElementById('repartition-table');
-    const formFilter = document.getElementById('filter-formation-repartition').value; // '', 'ftp', 'alt'
-    const matFilter = ((document.getElementById('filter-search-repartition') || {}).value || '').trim().toLowerCase(); // recherche matière
-    // Listes Enseignant / Salle recalculées à chaque affichage : uniquement les
-    // valeurs présentes dans les lignes affichées (semestres sélectionnés,
-    // formation, recherche matière). MUT reste visible quel que soit le filtre formation.
-    const matchForm = r => formFilter === '' || r.formation === 'MUT'
-        || r.formation === (formFilter === 'ftp' ? 'FTP' : 'ALT');
-    const matchMat = r => !matFilter || (r.course_code + ' ' + (r.course_name || '')).toLowerCase().includes(matFilter);
-    populateRepartitionFilters(rows.filter(r => matchForm(r) && matchMat(r)));
-    const teacherFilter = document.getElementById('filter-teacher-repartition').value; // '' = tous
+    // Listes Formation / Enseignant / Matière (cases à cocher) et Salle recalculées à
+    // chaque affichage, d'après les lignes des semestres choisis. MUT reste visible tant
+    // qu'une formation est cochée.
+    const typeOk = r => { const t = (r.type || '').toUpperCase(); return !['CM', 'TD', 'TP', 'PT'].includes(t) || _selectedTypes.includes(t); };
+    populateRepartitionFilters(rows.filter(r => repFormOk(r) && typeOk(r)));
+    const formFilter = repFormFiltre();          // '', 'ftp', 'alt' ou 'aucune'
+    const teacherFilter = repEnsSeul();          // un seul enseignant coché : sa ligne h/sem.
     const roomFilter = document.getElementById('filter-room-repartition').value; // '' = toutes
     if (!rows.length) { el.innerHTML = '<div class="empty">Aucune donnée</div>'; return; }
+    if (formFilter === 'aucune') { el.innerHTML = '<div class="empty">Aucune formation cochée (liste FTP / ALT).</div>'; return; }
 
     const emptySp = { vacation_ftp: [], stage_ftp: [], company_alt: [] };
     const spBy = specialBySem || {};
@@ -24283,9 +25472,9 @@ function renderRepartition({ weeks, rows, special_weeks, specialBySem }) {
     // Grouper les lignes par matière puis par formation
     const byCode = {}, codeOrder = [];
     rows.forEach(r => {
-        if (teacherFilter && !rowTeacherGroups(r, teacherFilter)) return; // filtre enseignant
+        if (!repEnsOk(r)) return;                                 // filtre enseignant(s)
         if (roomFilter && r.room !== roomFilter) return;          // filtre salle
-        if (matFilter && !((r.course_code + ' ' + (r.course_name || '')).toLowerCase().includes(matFilter))) return; // filtre matière
+        if (!repMatOk(r)) return;                                 // filtre matière(s)
         // Filtre type (CM/TD/TP/PT) : ne masque que les types connus désélectionnés
         const rtype = (r.type || '').toUpperCase();
         if (['CM', 'TD', 'TP', 'PT'].includes(rtype) && !_selectedTypes.includes(rtype)) return;
@@ -24299,6 +25488,11 @@ function renderRepartition({ weeks, rows, special_weeks, specialBySem }) {
         else if (r.formation === 'ALT') byCode[key].alt.push(r);
         else if (r.formation === 'MUT') byCode[key].mut.push(r);
     });
+    if (!codeOrder.length) {
+        el.innerHTML = '<div class="empty">Aucune ligne avec ces filtres : cochez des matières ou des enseignants (listes à cocher), '
+            + 'ou changez de salle ou de types de séance.</div>';
+        return;
+    }
 
     // Tri d'affichage : d'abord par semestre (S1→S6), puis ordre imposé S5/S6 (entrelacé)
     // au sein du bloc S5+S6 ; les autres semestres gardent leur ordre naturel (par code).
@@ -24792,8 +25986,8 @@ function _repMenuVoeu(cid) {
 // Un filtre masque-t-il des lignes d'une matière (le vidage ne les touche pas) ?
 function repFiltersActive() {
     const v = id => (document.getElementById(id) || {}).value;
-    return _selectedTypes.length < 4 || !!v('filter-formation-repartition')
-        || !!v('filter-teacher-repartition') || !!v('filter-room-repartition');
+    return _selectedTypes.length < 4 || !!repFormFiltre()
+        || (!!_ddc['ddc-rep-ens'] && ddcFiltre('ddc-rep-ens')) || !!v('filter-room-repartition');
 }
 
 function repOpenMenu(x, y, menu) {
@@ -24966,7 +26160,7 @@ function repOrdLine(e) {
     return `${sym} ${e.text}${e.msgs.length ? ' — ' + e.msgs.join(' ; ') : ''}`;
 }
 
-// ----- Répartition souhaitée (Contraintes Matière) : l'enchaînement est-il suivi ? -----
+// ----- Répartition souhaitée (Contraintes › Matière) : l'enchaînement est-il suivi ? -----
 // Le vœu ne fixe que l'ORDRE des séances (ses semaines ne sont pas numérotées : la
 // place dans le calendrier revient à l'admin). Une séance placée est en écart si
 // une séance d'un autre type que le vœu met AVANT elle n'est pas placée au plus tard
@@ -25333,11 +26527,11 @@ function repOrdRefresh() {
         td.title = [td.title, bad.get(key), wish.bad.get(key), wish.grille.get(key), v && v.texte].filter(Boolean).join('\n');
     });
     _repOrdMarked = keys;
-    // Un clic sur un repère 🔗 ouvre la matière dans Contraintes Matière, où se posent
+    // Un clic sur un repère 🔗 ouvre la matière dans Contraintes › Matière, où se posent
     // les ordonnancements (si l'onglet est accessible) ; sur un repère « vœu », la grille
     // de l'enseignant s'affiche dans un panneau, à côté du tableau
     const lien = !tabHidden('svc:contraintes-matiere');
-    const lienTxt = lien ? '\n\nCliquer pour modifier dans Service › Contraintes Matière' : '';
+    const lienTxt = lien ? '\n\nCliquer pour modifier dans Service › Contraintes › Matière' : '';
     // Repères « vœu » des lignes bleues : rappel de l'enchaînement voulu
     document.querySelectorAll('#repartition-table .wish-badge').forEach(b => {
         const r = wish.per.get(parseInt(b.dataset.wishCid));
@@ -25375,7 +26569,7 @@ function repOrdRefresh() {
     });
 }
 
-// Clic sur un repère 🔗 (→ Contraintes Matière) / vœu (→ panneau de la grille) d'une ligne bleue
+// Clic sur un repère 🔗 (→ Contraintes › Matière) / vœu (→ panneau de la grille) d'une ligne bleue
 function repOrdBadgeClick(ev, b, volet) {
     if (!b.classList.contains('ord-lien') || !b.textContent) return;
     ev.stopPropagation();
@@ -25384,7 +26578,7 @@ function repOrdBadgeClick(ev, b, volet) {
 }
 
 // ===== Répartition souhaitée affichée à côté du tableau (panneau flottant) =====
-// La grille saisie par l'enseignant dans Contraintes Matière (colonnes = semaines
+// La grille saisie par l'enseignant dans Contraintes › Matière (colonnes = semaines
 // disponibles de la face, sans numéro), lue ici avec les semaines de l'année : à partir
 // d'une 1re semaine — celle qui colle au mieux au placement (wishGrille), ou celle que
 // choisit l'admin (choix d'affichage, rien n'est enregistré). Ses séances voulues sont
@@ -25527,7 +26721,7 @@ function repVoeuRender() {
     const n = w.n_weeks;
     const badge = { CM: 'badge-cm', TD: 'badge-td', TP: 'badge-tp', PT: 'badge-pt', DS: 'badge-ds' };
     let h = `<div class="rep-voeu-meta">Renseignée${w.updated_by ? ' par <b>' + esc(w.updated_by) + '</b>' : ''}${
-        w.updated_at ? ' le ' + esc(_mcDate(w.updated_at)) : ''} dans Contraintes Matière : séances voulues semaine après
+        w.updated_at ? ' le ' + esc(_mcDate(w.updated_at)) : ''} dans Contraintes › Matière : séances voulues semaine après
         semaine (semaines disponibles de la face, sans vacances, stage ni entreprise).</div>`;
     if (e.contraintes) h += `<div class="rep-voeu-txt" title="Contraintes de la matière (texte libre)">${esc(e.contraintes)}</div>`;
     // 1re semaine de chaque côté : au mieux (d'après le placement), ou choisie
@@ -25609,7 +26803,7 @@ function repVoeuRender() {
         <label style="font-weight:400"><input type="checkbox" ${_repVoeuRepere ? 'checked' : ''} onchange="repVoeuSetRepere(this.checked)"> Repères dans le tableau</label>
         <button type="button" class="btn btn-secondary" onclick="repVoeuAllerMatiere(${cid})">Aller à la matière</button>
         ${tabHidden('svc:contraintes-matiere') ? '' : `<button type="button" class="btn btn-secondary" onclick="mcOuvrirMatiere(${cid}, 'voeu')"
-            title="Ouvrir la grille dans Service › Contraintes Matière (le brouillon de la répartition est d'abord enregistré ou abandonné)">Modifier dans Contraintes Matière</button>`}
+            title="Ouvrir la grille dans Service › Contraintes › Matière (le brouillon de la répartition est d'abord enregistré ou abandonné)">Modifier dans Contraintes › Matière</button>`}
     </div>`;
     document.getElementById('rep-voeu-body').innerHTML = h;
 }
@@ -25736,8 +26930,7 @@ function repApplyCell(sid, week, group, newHours) {
 
             // Ligne « h/sem. » de l'enseignant : il assure chaque groupe → la
             // variation est multipliée par le nombre de groupes qu'il prend sur la ligne
-            const teacherSel = document.getElementById('filter-teacher-repartition');
-            const tf = teacherSel ? teacherSel.value : '';
+            const tf = repEnsSeul();
             const tGroups = tf && shown ? rowTeacherGroups(row, tf) : 0;
             if (tGroups && delta !== 0) {
                 const tRow = document.querySelector('tr[data-teacher-total]');
@@ -25769,13 +26962,23 @@ function repApplyCell(sid, week, group, newHours) {
 
 // ===== EXPORT EXCEL =====
 async function exportRepartitionExcel(btn) {
-    // L'export reprend uniquement ce qui est à l'affichage : semestres, formation, enseignant
+    // L'export reprend uniquement ce qui est à l'affichage : semestres, formation,
+    // enseignants et matières cochés
     const params = new URLSearchParams();
     if (_selectedSemesters && _selectedSemesters.length) params.set('semesters', _selectedSemesters.join(','));
-    const f = (document.getElementById('filter-formation-repartition') || {}).value || '';
+    const f = repFormFiltre();
+    if (f === 'aucune') { toast('Aucune formation cochée : rien à exporter', 'error'); return; }
     if (f) params.set('formation', f);
-    const t = (document.getElementById('filter-teacher-repartition') || {}).value || '';
-    if (t) params.set('teacher', t);
+    if (_ddc['ddc-rep-ens'] && ddcFiltre('ddc-rep-ens')) {
+        const ens = ddcCochees('ddc-rep-ens');
+        if (!ens.length) { toast('Aucun enseignant coché : rien à exporter', 'error'); return; }
+        ens.forEach(t => params.append('teacher', t === _REP_SANS_ENS ? '' : t));
+    }
+    if (_ddc['ddc-rep-mat'] && ddcFiltre('ddc-rep-mat')) {
+        const mats = ddcCochees('ddc-rep-mat');
+        if (!mats.length) { toast('Aucune matière cochée : rien à exporter', 'error'); return; }
+        mats.forEach(m => params.append('course', m));
+    }
     if (_serviceYear) params.set('year', _serviceYear);
     const url = '/api/export/repartition?' + params.toString();
     const cells = repDraftPayload();
@@ -25851,14 +27054,15 @@ let _ropt = null;   // { propositions, semestres, faces } du dernier calcul
 
 function _roptPerimetre() {
     const sems = ((_repartitionData && _repartitionData.selected) || []).slice().sort();
-    const f = document.getElementById('filter-formation-repartition').value;
-    return { semestres: sems, faces: f, libelle: `${sems.join(' + ') || '—'} · ${
+    const f = repFormFiltre();
+    return { semestres: sems, faces: f === 'aucune' ? '' : f, aucune: f === 'aucune', libelle: `${sems.join(' + ') || '—'} · ${
         f === 'ftp' ? 'FTP (et MUT)' : f === 'alt' ? 'ALT (et MUT)' : 'FTP + ALT'}` };
 }
 
 function openRepOptim() {
     if (!_repartitionData) { toast('Chargez d\'abord la répartition', 'error'); return; }
     const p = _roptPerimetre();
+    if (p.aucune) { toast('Aucune formation cochée (liste FTP / ALT)', 'error'); return; }
     document.getElementById('ropt-perimetre').innerHTML = `<b>${esc(p.libelle)}</b>`;
     document.getElementById('ropt-temps').value = p.semestres.length > 1 ? '90' : '60';
     if (!(_ropt && _ropt.run)) {

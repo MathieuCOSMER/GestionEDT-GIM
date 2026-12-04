@@ -9,6 +9,9 @@ colonnes (« 24 août - 29 août »), jours en rangées sans date, dix semaines 
 (cf. `_cases_semaines`) ; et une semaine par page, jours en colonnes à date courte
 (« lundi 01/02 », l'année vient du titre, cf. `_cases_jours_courts`). Des horaires
 compactés (heures sans cours réduites) ne conviennent pas : ils coupent les hachures.
+Et l'impression « Occupations » (cf. `_occupations`) : une semaine par page, jours à
+date courte, une étiquette d'heure toutes les 5 min, une case pleine par tranche de
+5 min occupée, sans hachure.
 
 Rien n'y est balisé ; on lit le dessin de la page (PDF produit par wPDF4) :
   * les hachures sont des milliers de petits tirets « - », posés en rangées
@@ -445,6 +448,63 @@ def _cases_semaines(mots, filigranes, traits):
     return cases
 
 
+_CINQ_MIN = re.compile(r'^\d{1,2}h(?:05|10|20|25|35|40|50|55)$')
+
+
+def _occupations(qui, mots, rects, traits, filigranes):
+    """Impression « Occupations » d'Hyperplanning : une semaine par page (titre « M. NOM -
+    du 04 au 09 janvier 2027 »), jours en colonnes à date courte (« lundi 04/01 »), une
+    étiquette d'heure toutes les 5 min sur l'axe de gauche (8h00 → 20h50, chacune dans sa
+    tranche), et une case pleine (saumon) par tranche de 5 min occupée — pas de hachure,
+    pas de texte. L'axe part du trait qui ferme l'en-tête des jours (heure de la première
+    étiquette) ; son pas est l'écart régulier des étiquettes, contrôlé sur chacune (un
+    axe irrégulier ferait lire de fausses heures : page refusée).
+    -> {'qui', 'jours': [{date, zones, cours: [], ferie, cours_hp: []}], …} ou None."""
+    cases = _cases_jours_courts(mots, traits)
+    if not cases:
+        return None
+    x_grille = min(c['x0'] for c in cases)
+    etiq = sorted(((w['y'], w['s'].strip()) for w in mots
+                   if w['x'] < x_grille and _HEURE.match(w['s'].strip())), reverse=True)
+    if len(etiq) < 24:
+        return None
+    minutes = [int(_HEURE.match(s).group(1)) * 60 + int(_HEURE.match(s).group(2)) for _, s in etiq]
+    ecarts = sorted((ya - yb) / (mb - ma) for (ya, _), (yb, _), ma, mb
+                    in zip(etiq, etiq[1:], minutes, minutes[1:]) if mb > ma)
+    if not ecarts:
+        return None
+    par_min = ecarts[len(ecarts) // 2]          # unités par minute (5 / 25 dans l'impression testée)
+    haut = max(c['haut'] for c in cases)
+    debut = minutes[0]
+    # chaque étiquette dans sa tranche : sous le haut de la tranche, au-dessus du bas
+    for (y, _), m in zip(etiq, minutes):
+        haut_tranche = haut - (m - debut) * par_min
+        if not haut_tranche - 5 * par_min - 2 <= y <= haut_tranche + 2:
+            return None
+
+    def heure(y):
+        return debut + (haut - y) / par_min
+
+    jours = []
+    for c in sorted(cases, key=lambda c: c['x0']):
+        larg = c['x1'] - c['x0']
+        bas = c.get('bas') if c.get('bas') is not None else haut - (FIN_JOUR - debut) * par_min
+        zones = []
+        for r in rects:
+            if _blanc(r['c']) or r['x1'] - r['x0'] < 0.5 * larg:
+                continue
+            if not (c['x0'] - 1 <= r['x0'] and r['x1'] <= c['x1'] + 1 and bas - 1 <= r['y0'] and r['y1'] <= haut + 1):
+                continue
+            d, f = _arrondi(heure(r['y1']), 5), _arrondi(heure(r['y0']), 5)
+            d, f = max(debut, d), min(FIN_JOUR, f)
+            if f > d:
+                zones.append((d, f))
+        ferie = any(c['x0'] <= fx <= c['x1'] and bas < fy < haut and cle_nom(t) == 'FERIE'
+                    for (fx, fy), t in filigranes.items())
+        jours.append({'date': c['date'], 'zones': _fusion(zones), 'cours': [], 'ferie': ferie, 'cours_hp': []})
+    return {'qui': qui, 'jours': jours, 'hebdo': True, 'cours_lus': False}
+
+
 def analyser_page(data, avec_cours=False, gras=('/F1',)):
     """Une page -> {'qui', 'jours': [{'date', 'zones': [(début, fin)], 'cours': [(début, fin)]}]},
     heures en minutes ; None si la page n'a pas de jours datés (format non reconnu).
@@ -461,6 +521,9 @@ def analyser_page(data, avec_cours=False, gras=('/F1',)):
     textes, tirets, rects, traits, filigranes = lire_page(data)
     mots = _mots(textes)
     qui = next((re.sub(r'\s+-\s+du\s.*$', '', w['s']).strip() for w in mots if ' - du ' in w['s']), None)
+    # impression « Occupations » : étiquettes d'heure toutes les 5 min, cases pleines
+    if qui and sum(1 for w in mots if _CINQ_MIN.match(w['s'].strip())) >= 12:
+        return _occupations(qui, mots, rects, traits, filigranes)
     blancs = [r for r in rects if _blanc(r['c']) and r['x1'] - r['x0'] > 200]
     cases = []
     for w in mots:

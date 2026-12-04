@@ -11,5 +11,6 @@
     "venv_Pro",
     "venv_Home"
   ],
-  "python-envs.defaultEnvManager": "ms-python.python:venv"
+  "python-envs.defaultEnvManager": "ms-python.python:venv",
+  "python.terminal.useEnvFile": true
 }

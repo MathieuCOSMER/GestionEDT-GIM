@@ -733,8 +733,8 @@ function _aideService() {
                 _aSi('rep:jour', ", et ce qu'il reste à poser semaine après semaine (vue journalière)")}. ${_aLien('rep-annuelle', 'Voir')}`],
             ['svc:planning', _aUi('Planning'), `L'emploi du temps de l'appli, semaine par semaine et promotion par promotion ; l'import de celui d'Hyperplanning. ${_aLien('planning', 'Voir')}`],
             ['svc:matieres', _aUi('Matières'), `Les matières de l'année : volumes, durées de séance, salles, enseignants, référents. ${_aLien('matieres', 'Voir')}`],
-            ['svc:contraintes', _aUi('Contraintes Enseignant'), `Les indisponibilités et préférences de chacun. ${_aLien('contraintes', 'Voir')}`],
-            ['svc:contraintes-matiere', _aUi('Contraintes Matière'), `Les contraintes propres à une matière (salle, ordre, période) et la répartition souhaitée des séances semaine après semaine. ${_aLien('contraintes-matiere', 'Voir')}`],
+            ['svc:contraintes', _aUi('Contraintes › Enseignants, Promotions'), `Les indisponibilités et préférences de chacun ; les horaires, la pause repas et les créneaux préférés de chaque promotion. ${_aLien('contraintes', 'Voir')}`],
+            ['svc:contraintes-matiere', _aUi('Contraintes › Matière'), `Les contraintes propres à une matière (salle, ordre, période) et la répartition souhaitée des séances semaine après semaine. ${_aLien('contraintes-matiere', 'Voir')}`],
             ['svc:comparaison', _aUi('Comparaison'), `Les écarts entre la Répartition Calendaire et le Planning, semaine par semaine ou dans le tableau de la répartition ; un export Hyperplanning confronté aux heures saisies ici. ${_aLien('comparaison', 'Voir')}`],
             ['nav:enseignants', _aUi('Enseignants'), `La liste des enseignants de l'année active : coordonnées, statut, accès. ${_aLien('enseignants', 'Voir')}`],
             ['nav:salles', _aUi('Salles'), `La liste des salles de l'année active. ${_aLien('salles', 'Voir')}`],
@@ -794,8 +794,19 @@ function _aideService() {
             (voir ci-dessous). La matière reste dans ${_aOng('Matières')}.`)}
         <h3>Afficher</h3>
         <p>Rien ne s'affiche tant qu'aucun semestre n'est choisi : cliquez sur ${_aUi('S1')} … ${_aUi('S6')} (plusieurs à la fois si besoin).
-        Puis affinez avec ${_aUi('Type')} (CM, TD, TP, PT), ${_aUi('Formation')}, ${_aUi('Enseignant')}, ${_aUi('Salle')}, la recherche de matière,
-        et les cases ${_aUi('Impair')} / ${_aUi('Pair')} (semaines du semestre impair ou pair).</p>
+        Puis affinez avec ${_aUi('Type')} (CM, TD, TP, PT), ${_aUi('Salle')}, les cases ${_aUi('Impair')} / ${_aUi('Pair')} (semaines du
+        semestre impair ou pair) et trois <b>listes à cocher</b> :</p>
+        <ul>
+            <li>${_aUi('FTP + ALT')} : les formations affichées (les lignes MUT restent tant qu'une formation est cochée) ;</li>
+            <li>${_aUi('Enseignants')} : ceux des semestres choisis, plus « (sans enseignant) » pour les lignes à pourvoir ;</li>
+            <li>${_aUi('Matières')} : celles des semestres choisis et des enseignants cochés, rangées par semestre, avec une recherche
+            par code ou nom.</li>
+        </ul>
+        <p>Chaque liste a ${_aUi('Tout cocher')} et ${_aUi('Tout décocher')} (sur les seules valeurs trouvées quand une recherche est
+        tapée), et « tout » / « aucun » par semestre pour les matières. Le bouton est surligné tant qu'une valeur est décochée.
+        Après ${_aUi('Tout décocher')}, seules les valeurs cochées ensuite s'affichent (une matière qui apparaît en changeant de
+        semestre arrive décochée) ; sinon, seules les valeurs décochées sont masquées (elle arrive cochée). L'export Excel reprend
+        les formations, enseignants et matières cochés.</p>
         <h3>Lire le tableau</h3>
         <ul>
             <li>Une ligne bleue par <b>matière</b>, puis une ligne par formation (MUT, FTP, ALT) et par type. Les <b>TD</b> et les <b>TP</b> partagés en groupes ont <b>une ligne par groupe</b>, avec son numéro (gr.1, gr.2… ; ALT pour les groupes d'apprentis d'un TP mutualisé) et son enseignant : chaque groupe se place à part, deux groupes de TD peuvent donc avoir la même séance des semaines différentes.</li>
@@ -859,7 +870,7 @@ function _aideService() {
         ou l'année demande quoi en faire.</p>`)}
         <h3>Ordre entre matières</h3>
         <p>Une matière concernée par une contrainte d'ordre (« le CM de R1.03b terminé avant le TD de R1.03a », posée dans
-        ${_aOng('Contraintes Matière')}, volet ${_aUi('Matières à placer avant')}) porte un repère sur sa ligne bleue, mis à jour à chaque clic :</p>
+        ${_aOng('Contraintes › Matière')}, volet ${_aUi('Matières à placer avant')}) porte un repère sur sa ligne bleue, mis à jour à chaque clic :</p>
         <ul>
             <li><span class="ord-badge ord-ok">🔗2 ✓</span> les contraintes sont respectées (ou pas encore placées) ;</li>
             <li><span class="ord-badge ord-bad">🔗2 ✗1</span> une contrainte n'est pas respectée : les cases en cause portent un
@@ -869,10 +880,10 @@ function _aideService() {
         <p>Le survol du repère détaille chaque contrainte (« le CM de R1.03b finit S45, le TD de R1.03a commence S40 »). Le côté FTP et le côté ALT
         sont vérifiés séparément, le mutualisé comptant pour les deux ; un TD ou un TP en groupes ne commence qu'une fois
         <b>tous</b> les groupes d'avant terminés. ${_aUi('Contrôle')} les liste aussi : un clic sur une ligne amène à la matière.${
-        _aSi('svc:contraintes-matiere', ` Un clic sur le repère 🔗 (ou sur le repère vœu) ouvre la matière dans ${_aOng('Contraintes Matière')},
+        _aSi('svc:contraintes-matiere', ` Un clic sur le repère 🔗 (ou sur le repère vœu) ouvre la matière dans ${_aOng('Contraintes › Matière')},
         seul endroit où ces contraintes se posent, se modifient et se retirent ; un brouillon en cours demande d'abord quoi en faire.`)}</p>
         <h3>Répartition souhaitée par l'enseignant</h3>
-        <p>Quand un enseignant a donné l'enchaînement voulu de ses séances (${_aOng('Contraintes Matière')}), la ligne bleue de la matière
+        <p>Quand un enseignant a donné l'enchaînement voulu de ses séances (${_aOng('Contraintes › Matière')}), la ligne bleue de la matière
         porte <span class="wish-badge ord-ok">vœu ✓</span> ; le survol rappelle cet enchaînement (« CM → TD → CM + TD → TP… »).
         Le vœu se lit de deux façons :</p>
         <ul>
@@ -982,7 +993,7 @@ function _aideService() {
         repères et ${_aUi('Contrôle')} le vérifient, rien n'est enregistré avant ${_aUi('Enregistrer')}. La colonne ${_aUi('Reste')}
         montre ensuite l'écart entre ce que prévoit la fiche Matières et ce qu'a posé Hyperplanning.</p>
         ${_aTip(`pour faire de ce placement la répartition souhaitée des matières, voir ${_aUi('Reprendre la répartition')} dans
-            ${_aLien('contraintes-matiere', 'Contraintes Matière')}.`)}` },
+            ${_aLien('contraintes-matiere', 'Contraintes › Matière')}.`)}` },
 
     { id: 'rep-jour', rub: R, titre: 'Répartition journalière (semaine par semaine)', chemin: 'Service › Répartition Calendaire › Répartition journalière',
       onglet: 'rep:jour', cible: 'repartition/jour',
@@ -1031,13 +1042,18 @@ function _aideService() {
             ses cours et les cours mutualisés ; un TP mutualisé partagé en groupes n'apparaît que chez les étudiants de ses groupes.
             Quand tous les cours de la semaine d'une année sont d'un <b>semestre mutualisé</b>, une seule grille « FTP + ALT » la
             montre, les groupes propres à chaque face côte à côte ; une promotion sans cours n'a pas de grille ;</li>
-            <li>les filtres ${_aUi('Type')} (CM, TD, TP, PT), ${_aUi('Groupe')} (ses cours et ceux de toute la promotion : CM…),
-            ${_aUi('Matière')} (toute une matière, ou une sous-matière) n'affichent que ce qu'ils retiennent ; ${_aUi('Enseignant')} ou
-            ${_aUi('Salle')} réunit tous ses cours de la semaine dans une seule grille, la promotion écrite dans chaque cours.
-            Chaque liste ne propose que ce qui reste avec les promotions affichées et les autres filtres : les matières du
-            groupe, de l'enseignant ou des promotions choisis, les enseignants de la matière choisie… ${_aUi('Tout afficher')}
-            les retire ;</li>
+            <li>le filtre ${_aUi('Type')} (CM, TD, TP, PT) et les <b>listes à cocher</b> ${_aUi('Groupes')}, ${_aUi('Enseignants')},
+            ${_aUi('Salles')} et ${_aUi('Matières')} n'affichent que ce qu'ils retiennent : chaque liste a ${_aUi('Tout cocher')},
+            ${_aUi('Tout décocher')} et, si elle est longue, une recherche ; les matières y sont regroupées avec leurs sous-matières
+            (« tout » / « aucun » par matière). Un groupe coché garde aussi les cours de toute la promotion (CM…). Décocher quelques
+            enseignants ou salles les retire des grilles des promotions ; ${_aUi('Tout décocher')} puis en cocher un ou quelques-uns
+            réunit tous leurs cours de la semaine dans <b>une seule grille</b>, la promotion écrite dans chaque cours (ce choix reste
+            d'une semaine à l'autre, « (aucun cours) » quand ils n'en ont pas). Chaque liste ne propose que ce qui reste avec les
+            promotions affichées et les autres filtres : les matières des groupes ou des enseignants cochés, les enseignants des
+            matières cochées… ${_aUi('Tout afficher')} les retire ;</li>
             <li>les jours fériés et les ponts sont grisés ; le jeudi après-midi des FTP est hachuré quand il doit rester libre ;</li>
+            <li>le <b>quadrillage</b> est celui d'Hyperplanning : un trait plein à chaque heure, un trait centré plus long à la
+            demi-heure et de petits traits centrés toutes les 5 minutes ;</li>
             <li>${_aUi('Imprimer')} ouvre la semaine prête à imprimer ou à enregistrer en PDF, une promotion par page ;</li>
             <li>un cours en <b>conflit</b> est encadré de rouge, avec ⚠ : son enseignant a un autre cours au même moment (dans l'appli ou
             dans Hyperplanning), sa salle est prise, ou des étudiants ont déjà cours. Encadré d'orange, un simple avertissement :
@@ -1049,15 +1065,18 @@ function _aideService() {
         import de l'EDT d'Hyperplanning (un cours importé fait disparaître de la bande la séance qu'il reprend), placement à la main.</p>
         <ul>
             <li><b>Clic</b> sur un cours à positionner : ses <b>places</b> s'affichent dans la grille — en vert, les heures de début sans
-            conflit ; en orange, un avertissement ; hachurées de rouge, un conflit (détail au survol). Un clic dans la grille le pose à
-            l'heure visée ; Échap abandonne. On peut aussi le <b>glisser</b> dans la grille ;</li>
-            <li><b>Glisser</b> un cours de la grille le déplace dans la semaine : pendant le geste, son rectangle montre la place visée, en
-            vert ou en rouge, avec les conflits ;</li>
+            conflit ; en orange, un avertissement ; hachurées de rouge, un conflit (détail au survol), toutes les 5 minutes. Un clic
+            dans la grille le pose à l'heure visée, <b>à 5 minutes près</b> ; Échap abandonne. On peut aussi le <b>glisser</b> dans la
+            grille ;</li>
+            <li><b>Glisser</b> un cours de la grille le déplace dans la semaine, à 5 minutes près : pendant le geste, son rectangle montre
+            la place visée (jour et heures), en vert ou en rouge, avec les conflits ;</li>
             <li>une place en conflit n'est prise qu'après confirmation (${_aUi('Placer quand même')}) : le cours reste alors marqué ⚠ ;</li>
             <li><b>Clic droit</b> sur un cours : ${_aUi('Retirer du planning')} (sa séance redevient à positionner ; un cours repris
             d'Hyperplanning revient au prochain import), le figer ou le libérer, redéfinir un cours repris d'Hyperplanning.</li>
         </ul>
-        <p>Un cours posé ou déplacé à la main est <b>figé</b> 📌 : ${_aUi('Optimiser l\'EDT…')} le garde à sa place. Un nouvel import de
+        <p>Un cours posé ou déplacé à la main est <b>figé</b> 📌 : ${_aUi('Optimiser l\'EDT…')} le garde à sa place. Il y reste à la minute près, même hors
+        de la demi-heure (13 h 05, par exemple) : le calcul, qui travaille à la demi-heure, tient pour prises les demi-heures qu'il
+        touche, mais compte sa vraie durée dans les heures de la journée de l'enseignant. Un nouvel import de
         l'EDT d'Hyperplanning fait foi : il remplace un cours posé à la main pour la même séance, et remet à leur place
         Hyperplanning les cours repris qu'on avait déplacés.</p>
         <p><b>Étudiants</b> : deux cours se gênent s'ils ont un étudiant en commun. L'appli le vérifie d'après les listes de
@@ -1094,9 +1113,13 @@ function _aideService() {
         en rappelle le nombre, avec un lien vers cet écran. Tant que la liste n'est pas enregistrée, le calcul prend les jours fériés
         légaux, sans pont. Dans la grille du résultat, ces jours apparaissent grisés.</p>
         <ul>
-            <li>${_aUi('Semaines')} : la semaine affichée dans le Planning, ou toute l'année (une dizaine de minutes, avec l'avancement à l'écran) ;</li>
-            <li>${_aUi('Années d\'étude')} : toutes (conseillé, car enseignants et salles sont partagés entre les années), ou une seule, choisie dans
-            la fenêtre — les autres gardent alors leur EDT, et leurs créneaux sont tenus pour occupés ;</li>
+            <li>${_aUi('Semaines')} : la semaine affichée dans le Planning, ou ${_aUi('Celles que je coche')} dans la liste des semaines
+            qui la suivent jusqu'à la fin de l'année (la semaine affichée cochée au départ ; ${_aUi('Tout cocher')},
+            ${_aUi('Semaines avec cours prévus')}, ${_aUi('Tout décocher')} ; grisées : aucun cours prévu, encadrées de bleu : EDT déjà
+            enregistré). Environ 20 s par semaine, avec l'avancement à l'écran et un bouton pour arrêter ;</li>
+            <li>${_aUi('Années d\'étude')} : toutes (conseillé, car enseignants et salles sont partagés entre les années), ou
+            ${_aUi('Celles que je coche')} (1ère, 2ème, 3ème ; cocher une année choisit cette option) — les autres gardent alors leur EDT,
+            et leurs créneaux sont tenus pour occupés ;</li>
             <li>${_aUi('Aperçu seulement')} (coché d'office) : on voit le résultat sans rien enregistrer. Décoché, l'EDT des semaines
             calculées est remplacé, sauf les cours figés.</li>
         </ul>
@@ -1199,7 +1222,7 @@ function _aideService() {
         bloqueraient donc pas leurs créneaux. Importé quand même, son type se déduit du nom du groupe (TP12_1 : un TP ; TD_1 : un TD
         ou un PT) et un cours de toute la promotion ne va qu'à une séance d'un seul groupe ; le rapport le signale.</p>
         ${_aTip(`les indisponibilités (zones hachurées d'Hyperplanning) ne sont pas dans l'export iCal : elles s'importent depuis le
-            PDF imprimé, dans ${_aOng('Contraintes Enseignant')}.`)}`)}` },
+            PDF imprimé, dans ${_aOng('Contraintes › Enseignants')}.`)}`)}` },
 
     { id: 'matieres', rub: R, titre: 'Matières (volumes, séances, enseignants)', chemin: 'Service › Matières',
       onglet: 'svc:matieres', cible: 'matieres',
@@ -1248,10 +1271,14 @@ function _aideService() {
         ${_aTip(`le nombre de groupes ne se règle pas ici mais dans ${_aOng('Promotions › Groupes')} ; une matière n'apparaît pas dans le Service
             tant qu'elle n'est pas créée pour l'année affichée.`)}` },
 
-    { id: 'contraintes', rub: R, titre: "Contraintes d'emploi du temps (enseignant)", chemin: 'Service › Contraintes Enseignant',
+    { id: 'contraintes', rub: R, titre: "Contraintes des enseignants et des promotions", chemin: 'Service › Contraintes › Enseignants, Promotions',
       onglet: 'svc:contraintes', cible: 'contraintes',
-      mots: 'contraintes indisponibilité préférence fichier joint disponibilité dispos grille semaine type semaines particulières barre des semaines paires impaires hyperplanning pinceau priorité import pdf hachures hachuré emploi du temps imprimé',
+      mots: 'contraintes timing indisponibilité préférence fichier joint disponibilité dispos grille semaine type semaines particulières barre des semaines paires impaires hyperplanning pinceau priorité import pdf hachures hachuré emploi du temps imprimé validée saisies date férié pont promotion horaires début fin pause repas déjeuner cm td tp pt',
       html: `
+        <p>L'onglet ${_aOng('Contraintes')} du Service a trois sous-onglets : ${_aUi('Enseignants')} (les dispos et contraintes de
+        chacun), ${_aUi('Matière')} (${_aLien('contraintes-matiere', 'fiche à part')}) et ${_aUi('Promotions')} (horaires, pause repas et
+        créneaux préférés de chaque promotion, voir plus bas) ; le bouton ${_aUi('Contraintes')} rouvre le dernier visité. Dans toutes les grilles, les <b>jours fériés et ponts</b> du
+        Calendrier des semaines choisies sont marqués en ambre (« Férié », « Pont » au-dessus du jour) : pas de cours ces jours-là.</p>
         <p>Chaque enseignant y indique ses <b>indisponibilités et préférences</b> pour l'année affichée dans le Service :</p>
         <ul>
             <li>la <b>grille de ses disponibilités</b>, pour toutes les semaines ou semaine par semaine (voir plus bas) : c'est elle que
@@ -1260,8 +1287,10 @@ function _aideService() {
             <li>et/ou un <b>fichier joint</b> : PDF, Word, Excel, image… (10 Mo au plus), remplaçable et supprimable.</li>
         </ul>
         <h3>La grille des disponibilités</h3>
-        <p>Une demi-heure par case, de 8 h à 20 h du lundi au vendredi et de 8 h à 12 h 30 le samedi (les heures où des cours sont
-        possibles ; le samedi après-midi est grisé). Choisissez un pinceau — ${_aCode('Préféré', 'background:#86efac;color:#14532d')}
+        <p>Une case par heure, de 8 h à 20 h du lundi au vendredi et de 8 h à 12 h 30 le samedi (les heures où des cours sont
+        possibles ; le samedi après-midi est grisé). Le quadrillage est celui d'Hyperplanning : un trait centré plus long à la
+        demi-heure, de petits traits toutes les 5 minutes pour se repérer ; chaque <b>demi-heure</b> garde son niveau (on peint à
+        la demi-heure : le calcul de l'emploi du temps travaille à la demi-heure). Choisissez un pinceau — ${_aCode('Préféré', 'background:#86efac;color:#14532d')}
         ${_aCode('Possible', 'background:#d9f99d;color:#365314')} ${_aCode('Si besoin', 'background:#fde68a;color:#78350f')}
         ${_aCode('Dernier recours', 'background:#fdba74;color:#7c2d12')} ${_aCode('Indisponible', 'background:#fca5a5;color:#7f1d1d')} — puis cliquez
         ou glissez sur les cases ; un clic sur un jour ou sur une heure peint toute la colonne ou toute la ligne. ${_aUi('Tout « préféré »')} et
@@ -1286,10 +1315,33 @@ function _aideService() {
             sur 51, ${_aUi('Tout « indisponible »')}. Et ${_aUi('Enregistrer')}.`)}
         ${_aEx('une semaine sur deux', `Le mercredi matin pris les semaines paires : ${_aUi('Paires')}, pinceau
             ${_aUi('Indisponible')}, glisser sur le mercredi de 8 h à 12 h, puis ${_aUi('Enregistrer')}.`)}
-        <p>L'administration et le responsable FTP voient les contraintes de <b>tous</b> les enseignants, avec leurs fichiers et la date
-        de mise à jour ; un responsable voit d'abord les siennes, puis celles des autres. Le bloc ${_aUi('Disponibilités (grille)')} permet
-        de choisir un enseignant (✓ = grille enregistrée, « n sem. » = semaines avec leur propre grille) et de saisir sa grille à sa
-        place, semaine par semaine si besoin, ses contraintes écrites affichées à côté.</p>
+        <h3>Dates de dernière modification</h3>
+        <ul>
+            <li>${_aUi('Mes indisponibilités sont saisies dans Hyperplanning, dernière modification')} : l'enseignant y indique la date de
+            sa <b>dernière modification dans Hyperplanning</b> (aujourd'hui par défaut, jamais dans le futur). Elle est comparée au
+            <b>dernier import</b> de ses indisponibilités d'Hyperplanning : postérieure (ou du même jour, par prudence), il faut les
+            réimporter ; c'est signalé ⚠ des deux côtés et l'administration reçoit une <b>notification</b> « Hyperplanning à réimporter »
+            (son état passe à « Réimporté le … » après l'import).</li>
+            <li>${_aUi('Ma grille ci-dessous (site), dernière modification')} : la date de la dernière modification de la grille sur le
+            site, notée <b>automatiquement</b> à chaque enregistrement (par l'enseignant ou par l'administration) : rien à saisir.</li>
+            <li>${_aUi('Ma grille de disponibilités ci-dessous est validée')}, avec sa date : une grille modifiée depuis est signalée ⚠
+            « modifiée depuis », à revalider.</li>
+        </ul>
+        <p>Décocher une case retire sa date. Une modification dans le site qui s'écarte d'Hyperplanning est signalée à part
+        (« Dispos ≠ Hyperplanning », ci-dessous).</p>
+        <p><b>EDT calculé avant la modification</b> : quand ${_aUi('Optimiser l\'EDT…')} écrit l'emploi du temps d'une semaine, la grille de
+        chaque enseignant à ce moment-là est gardée. Si, pour une semaine à venir, la grille change ensuite (enseignant, administration,
+        import d'Hyperplanning), ou si l'enseignant indique une modification dans Hyperplanning postérieure au calcul et pas encore
+        importée, l'EDT de cette semaine est <b>à revoir</b> : l'administration reçoit une notification « EDT à revoir » (une par
+        enseignant, mise à jour), l'enseignant le voit dans son cadre, et l'onglet le montre (alerte bleue au-dessus de la grille,
+        « ⟳ EDT à revoir n sem. » dans la liste des enseignants, <b>carré bleu</b> sur la semaine dans la barre, bouton
+        ${_aUi('⟳ EDT à revoir (n)')} qui choisit ces semaines). Recalculer la semaine, ou remettre la grille comme elle était, règle la
+        question ; les semaines passées ne comptent plus. Un EDT vidé (${_aUi('Réinitialiser l\'EDT…')}) n'a plus rien à revoir.</p>
+        <p>L'administration et le responsable FTP voient les contraintes de <b>tous</b> les enseignants, avec leurs fichiers, la date
+        de mise à jour et l'état des deux cases ; un responsable voit d'abord les siennes, puis celles des autres. L'administration
+        peut <b>modifier le texte</b> des contraintes d'un enseignant (${_aUi('✏')} dans le tableau ou à côté de sa grille). Le bloc
+        ${_aUi('Disponibilités (grille)')} permet de choisir un enseignant (✓ = grille enregistrée, « n sem. » = semaines avec leur
+        propre grille) et de saisir sa grille à sa place, semaine par semaine si besoin, ses contraintes écrites affichées à côté.</p>
         <h3>Importer les indisponibilités d'Hyperplanning</h3>
         <p>Les indisponibilités déjà déclarées dans Hyperplanning s'importent depuis l'emploi du temps des enseignants <b>imprimé en
         PDF</b> : ${_aUi('Importer les indisponibilités d\'Hyperplanning…')} dans le bloc ${_aUi('Disponibilités (grille)')}
@@ -1299,27 +1351,63 @@ function _aideService() {
         <b>semaines en colonnes</b> (« 24 août - 29 août », jours en rangées, dix semaines par page), pour un enseignant ou pour
         tous, sur toute l'année si besoin. Les zones <b>hachurées</b> sont lues comme des indisponibilités, à la demi-heure près.
         Des horaires compactés (heures sans cours réduites), eux, ne conviennent pas : les hachures y sont coupées, et ces pages
-        sont refusées.</p>
+        sont refusées. L'impression des <b>Occupations</b> (une semaine par page, une case pleine par tranche de 5 minutes) se lit
+        aussi : chaque tranche occupée est une indisponibilité (une demi-heure touchée est fermée).</p>
         <p>Le fichier est lu par tranches (une barre montre l'avancement : quelques secondes par dizaine de pages), puis un tableau
         rapproche chaque nom du fichier d'un enseignant de l'année ; un nom non reconnu, ou deux noms pour un même enseignant (« M. »
         et « Mme » du même nom), se rattachent à la main, ou s'ignorent. <b>Rien n'est écrit avant</b> ${_aUi('Importer')}.</p>
-        <p>Les indisponibilités importées sont gardées <b>à part</b> de la grille peinte : elles apparaissent <b>hachurées</b> par-dessus
-        (et dans la barre des semaines), pour l'enseignant comme pour l'administration, et le calcul de l'emploi du temps les ferme en
-        plus de la grille. Le pinceau ne les modifie pas. Un nouvel import remplace les semaines que le fichier couvre et laisse les
-        autres ; ${_aUi('Retirer l\'import Hyperplanning')} les efface pour l'enseignant affiché. Dans la liste des enseignants,
-        « HP n sem. » compte les semaines qui en ont.</p>
+        <p>L'import <b>peint en rouge</b> (${_aCode('Indisponible', 'background:#fca5a5;color:#7f1d1d')}) les indisponibilités
+        d'Hyperplanning dans la grille de chaque semaine qu'il couvre : sous les hachures, rien d'autre que du rouge. Elles sont
+        aussi <b>hachurées en violet</b> par-dessus (et dans la barre des semaines), pour l'enseignant comme pour l'administration ;
+        la case ${_aUi('Hachures Hyperplanning')} les montre ou les masque (les cases restent rouges). Quand plusieurs semaines sont choisies (toutes, pour
+        la semaine type), une case indisponible dans Hyperplanning pour au moins l'une d'elles s'affiche aussi <b>en rouge</b> :
+        hachures pleines si c'est le cas de toutes, fines sinon, et l'infobulle donne le niveau des autres semaines. Ces zones
+        rouges <b>se repeignent</b> comme les autres, par l'enseignant comme par l'administration, pour une semaine ou pour toutes
+        (semaine type) : la grille s'écarte alors d'Hyperplanning (voir ci-dessous), et c'est <b>elle</b> que suit le calcul de
+        l'emploi du temps. ${_aUi('Revenir à la semaine type')} et ${_aUi('Supprimer toutes les grilles')} remettent le rouge importé.
+        Une semaine que l'import seul a peinte ne compte pas comme grille saisie (ni point rouge, ni ✓, et l'enseignant reçoit
+        toujours les rappels de contraintes). Un nouvel import remplace les semaines que le fichier couvre et laisse les autres (une
+        case qu'il ne marque plus reprend le niveau de la semaine type) ; ${_aUi('Retirer l\'import Hyperplanning')} les efface pour
+        l'enseignant affiché, et leur rouge avec. Dans la liste des enseignants, « HP n sem. » compte les semaines qui en ont.</p>
+        <p><b>Écarts avec Hyperplanning</b> : si l'enseignant ou l'administration repeint ensuite la grille, une case peut être rouge
+        d'un côté et pas de l'autre (indisponibilité levée sur le site, ou ajoutée sans être saisie dans Hyperplanning). Ces semaines
+        sont marquées d'un <b>trait orange sous leur numéro</b> dans la barre (dans la grille, les hachures montrent Hyperplanning et la
+        couleur dessous la grille ; l'infobulle d'une case dit si elle diffère) ; ${_aUi('Semaines avec différence (n)')} choisit ces
+        semaines d'un clic, et la liste des enseignants indique « ≠ HP n sem. ». À chaque enregistrement qui change ces semaines,
+        l'administration reçoit une <b>notification</b> « Dispos ≠ Hyperplanning » (même quand c'est elle qui a modifié la grille) ;
+        l'ouvrir affiche la grille de l'enseignant, ses semaines en écart choisies. Quand tout concorde de nouveau, la notification
+        le dit.</p>
         <p>Seules les <b>hachures</b> sont importées ici. Les cours déjà posés dans Hyperplanning (cours GIM à reprendre figés ou
         libres, cours d'autres départements qui occupent l'enseignant) s'importent depuis l'export iCal d'Hyperplanning, dans
         ${_aOng('Service › Planning')} (${_aLien('planning', 'détail')}).</p>
         ${_aTip(`les jours hors de l'année affichée dans le Service sont ignorés : importez le fichier de l'année que vous préparez.`)}
-        ${_aTip(`pour donner ses contraintes de l'an prochain, choisissez d'abord l'année suivante dans la liste ${_aUi('Année')} du Service.`)}` },
+        ${_aTip(`pour donner ses contraintes de l'an prochain, choisissez d'abord l'année suivante dans la liste ${_aUi('Année')} du Service.`)}
+        <h3>Sous-onglet Promotions</h3>
+        <p>Pour chaque promotion (BUT1 à BUT3, FTP et ALT) de l'année affichée :</p>
+        <ul>
+            <li>les <b>horaires de cours</b> : premier début et dernière fin (vide = 8 h – 20 h). ${_aUi('Optimiser l\'EDT')} ne place
+            rien en dehors ; dans la grille, ces cases sont hachurées en gris ;</li>
+            <li>la <b>pause repas</b> des étudiants : la fenêtre (12 h – 14 h par défaut) et les minutes à y garder libres chaque jour
+            (60 par défaut, 0 = pas de pause imposée) ; cadre bleu dans la grille. Celle des enseignants reste le réglage du calcul ;</li>
+            <li>une <b>grille de préférences</b> par type de séance, ${_aUi('CM')}, ${_aUi('TD')}, ${_aUi('TP')} et ${_aUi('PT')} (✓ =
+            enregistrée) : mêmes pinceaux et même barre des semaines que les dispos des enseignants. « Indisponible » est
+            <b>interdit</b> pour ce type ; « possible », « si besoin » et « dernier recours » coûtent de plus en plus cher au calcul
+            (poids ${_aUi('Créneau non préféré d\'une promotion')} dans ses réglages). Sans grille : tout est « préféré ».</li>
+        </ul>
+        <p>${_aUi('Enregistrer les horaires')} et le ${_aUi('Enregistrer')} de la grille sont séparés ; changer de type, de promotion ou
+        d'onglet avec des modifications en cours demande quoi en faire. ${_aUi('Copier vers d\'autres promotions…')} recopie les
+        horaires et toutes les grilles enregistrés de la promotion affichée. Une séance qui touche plusieurs promotions (CM
+        mutualisé) suit les règles de chacune. Les cours figés (repris d'Hyperplanning, posés à la main) ne bougent pas ; le
+        ${_aOng('Planning')} signale un cours posé hors des horaires ou sur un créneau interdit. Lecture seule hors administration.</p>` },
 
-    { id: 'contraintes-matiere', rub: R, titre: 'Contraintes par matière', chemin: 'Service › Contraintes Matière',
+    { id: 'contraintes-matiere', rub: R, titre: 'Contraintes par matière', chemin: 'Service › Contraintes › Matière',
       onglet: 'svc:contraintes-matiere', cible: 'contraintes-matiere',
       mots: 'contrainte matière salle imposée ordre des séances période répartition souhaitée vœux séances par semaine rythme enchaînement avant prérequis ordonnancement',
       html: `
         <p>Un texte par matière pour ce qui ne tient pas dans les volumes : <b>salle spécifique</b>, <b>ordre des séances</b>,
         <b>période imposée</b>… (« TP en salle B12 uniquement ; CM avant les TP ; à placer avant la semaine 45 »).</p>
+        <p>Les matières d'<b>aide à la réussite</b> (AaR 1 à AaR 6) n'y figurent pas : ce sont des réserves d'heures que se
+        partagent les autres matières (lignes DS / AaR de la Répartition Calendaire), sans contraintes propres.</p>
         <p>Sous le texte, le volet ${_aUi('Répartition souhaitée des séances')} donne l'<b>enchaînement voulu</b> : combien de séances de CM,
         TD, TP, PT semaine après semaine, dans l'ordre. C'est la grille de la répartition calendaire, mais les colonnes ne portent
         <b>aucun numéro de semaine</b> : leur place dans le calendrier est décidée par l'administration ou le responsable FTP.</p>
@@ -1369,8 +1457,16 @@ function _aideService() {
         qui ramène ici d'un clic, et ${_aUi('Contrôle')}) et ${_aUi('Optimiser la répartition…')} les respecte.</p>
         <p>Chaque matière a son bouton ${_aUi('Enregistrer')} (texte et répartition ensemble) ; quitter l'onglet avec des modifications non
         enregistrées demande quoi en faire. Un enseignant ne voit et ne modifie que les matières <b>où il intervient</b> ;
-        l'administration et le responsable FTP les renseignent toutes. Filtres : semestres, recherche, ${_aUi('Avec répartition souhaitée')}
-        et ${_aUi('Avec ordonnancement')} (les matières qui ont une matière à placer avant elles, ou qui doivent passer avant une autre).</p>` },
+        l'administration et le responsable FTP les renseignent toutes. Filtres : semestres, ${_aUi('Enseignant')} (les matières où il
+        intervient, groupes compris), ${_aUi('Matière')} (une matière et ses sous-matières), ${_aUi('Recherche libre…')} (code et nom de
+        la matière, mais aussi ses enseignants et ce qu'ils ont écrit ; plusieurs mots : tous doivent y être),
+        ${_aUi('Verrouillées')}, ${_aUi('Avec répartition souhaitée')} et ${_aUi('Avec ordonnancement')} (les matières qui ont une
+        matière à placer avant elles, ou qui doivent passer avant une autre).</p>
+        <h3>Verrouiller une matière</h3>
+        <p>Une fois ses contraintes arrêtées, un intervenant coche ${_aUi('🔒 Verrouiller')} en bas de la matière (son nom et la date
+        s'affichent). L'administration et le responsable FTP la voient alors en <b>lecture seule</b> — texte, répartition souhaitée,
+        matières à placer avant — et doivent <b>décocher</b> la case pour la modifier. Les intervenants de la matière, eux, peuvent
+        toujours la modifier. ${_aUi('Reprendre la répartition…')} saute les matières verrouillées.</p>` },
 
     { id: 'comparaison', rub: R, titre: 'Comparaison : Répartition ↔ Planning, tableau Répartition / EDT, export Hyperplanning', chemin: 'Service › Comparaison',
       onglet: 'svc:comparaison', cible: 'comparaison',
@@ -2499,7 +2595,7 @@ function _aideAdmin() {
         <p>Le cadre ${_aUi('Envoyer un rappel')} (administration) prépare la liste des enseignants concernés pour l'année active :</p>
         <ul>
             <li>${_aUi('Contraintes d\'emploi du temps…')} : ceux qui ont au moins une séance et n'ont déposé ni texte ni fichier (aussi depuis
-                ${_aOng('Service › Contraintes Enseignant')}, pour l'année affichée) ;</li>
+                ${_aOng('Service › Contraintes')}, pour l'année affichée) ;</li>
             <li>${_aUi('Notes à saisir…')} : ceux à qui il manque des notes dans les colonnes non définitives des semestres cochés
                 (par défaut ceux en cours), avec le détail par colonne ;</li>
             <li>${_aUi('Fiches d\'évaluation…')} (administrateur, responsable de l'alternance) : les tuteurs universitaires dont des fiches
@@ -2538,8 +2634,8 @@ function _aideExemples() {
             _aSi(['promo:calendrier', 'promo:groupes'], `<b>Le cadre</b> — ${[
                 _aSi('promo:calendrier', `${_aOng('Promotions › Calendrier')} (semaines de cours, vacances, stages, entreprise)`),
                 _aSi('promo:groupes', `${_aOng('Promotions › Groupes')} (nombre de groupes, semestres mutualisés)`)].filter(Boolean).join(' et ')}.`),
-            _aSi('svc:contraintes', `<b>Les contraintes</b> — les enseignants remplissent ${_aOng('Service › Contraintes Enseignant')}${
-                _aSi('svc:contraintes-matiere', ` ; les contraintes de matière se notent dans ${_aOng('Contraintes Matière')}`)}.`),
+            _aSi('svc:contraintes', `<b>Les contraintes</b> — les enseignants remplissent ${_aOng('Service › Contraintes')}, l'administration y règle les horaires de chaque promotion${
+                _aSi('svc:contraintes-matiere', ` ; les contraintes de matière se notent dans ${_aOng('Contraintes › Matière')}`)}.`),
             _aSiModif('svc:matieres', `<b>Les matières</b> — ${_aOng('Service › Matières')} : pour chaque sous-matière, volumes, durée de séance, salle, enseignant (par groupe si besoin). ${_aLien('matieres', 'Détail')}`),
             `<b>La répartition annuelle</b> — choisissez les semestres, placez les heures semaine par semaine (clic : + 1 séance, clic droit : − 1) jusqu'à ce que chaque ${_aUi('Reste')} soit à zéro,
              en surveillant les taux horaires des promos. ${_aLien('rep-annuelle', 'Détail')}`,
@@ -2603,7 +2699,7 @@ function _aideExemples() {
             `${_aOng('Service › Bilan Global')} : votre nom est présélectionné ; vérifiez chaque matière, le nombre de groupes et le total d'HETD.`,
             _aSi('nav:mon-compte', `Des heures dans un autre département ? Déclarez-les dans ${_aOng('👤 Mon Compte')} (privées ou visibles par l'administration).`),
             `Lisez vos heures complémentaires (titulaire dont le corps est renseigné).`,
-            _aSi('svc:contraintes', `Pour l'an prochain : liste ${_aUi('Année')} du Service → année suivante, puis ${_aOng('Contraintes Enseignant')} : texte et/ou fichier.`),
+            _aSi('svc:contraintes', `Pour l'an prochain : liste ${_aUi('Année')} du Service → année suivante, puis ${_aOng('Contraintes')} : texte et/ou fichier.`),
             `Une erreur dans votre service ? Signalez-la à l'administration ou au responsable FTP.`])}` },
 
     { id: 'ex-salon', rub: R, titre: "Organiser un salon, du calendrier au compte rendu", onglet: 'nav:salons', pour: 'gerer',
