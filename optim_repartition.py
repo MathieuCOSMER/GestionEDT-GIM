@@ -128,7 +128,7 @@ class Probleme:
     """Données de l'optimisation (lignes, calendrier, contraintes), indépendantes du modèle.
 
     ctx : annee {sem: année d'étude}, semaines {année: [semaines, ordre de l'année]},
-    speciales {sem: {vacation_ftp, stage_ftp, company_alt}}, plages {course_id: set | None},
+    speciales {sem: {vacances, vacation_ftp, stage_ftp, company_alt}}, plages {course_id: set | None},
     spw {session_id: max par semaine}, ordres [...], voeux {course_id: {n_weeks, rows}},
     publics {(sid, g): ((année, face, min, max), …)}."""
 
@@ -167,7 +167,7 @@ class Probleme:
         """Semaines où la ligne peut avoir cours (calendrier de sa face), ordre de l'année."""
         an = self.annee(r)
         sp = self.ctx['speciales'].get(r['semester'], {})
-        interdit = set()
+        interdit = set(sp.get('vacances') or ())         # vacances du département
         if r['formation'] in ('FTP', 'MUT'):
             interdit |= set(sp.get('vacation_ftp') or ()) | set(sp.get('stage_ftp') or ())
         if r['formation'] in ('ALT', 'MUT'):

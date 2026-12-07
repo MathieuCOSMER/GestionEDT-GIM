@@ -30,12 +30,12 @@ RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FACES = {0: 'FTP', 1: 'ALT', 2: 'MUT'}
 
 
-def nb_groupes(sg, mut, tpsep, sem, ft, tt, tp_type):
+def nb_groupes(sg, mut, separes, sem, ft, tt, tp_type):
     """Nombre de groupes d'une séance — même règle que app._group_multiplier."""
     tt = (tt or '').upper().replace(' ', '')
     if tt == 'CM':
         return 1
-    if sem in mut and not (tt.startswith('TP') and sem in tpsep):
+    if sem in mut and (sem, 'TP' if tt.startswith('TP') else tt) not in separes:
         ft = 2
     g = sg.get((sem, ft))
     if not g:
@@ -52,12 +52,14 @@ def traiter(chemin, annee, appliquer):
         sg = {(r['semester_code'], r['formation_type']): {'TD': r['td_groups'], 'TP': r['tp_groups'],
                                                            'TP8': r['tp8_groups'], 'PT': r['pt_groups']}
               for r in db.execute('SELECT * FROM semester_groups')}
-        mut, tpsep = set(), set()
-        for r in db.execute('SELECT code, mutualized, tp_separate FROM semesters'):
+        mut, separes = set(), set()      # separes : TD / TP distincts FTP / ALT
+        for r in db.execute('SELECT * FROM semesters'):
             if r['mutualized']:
                 mut.add(r['code'])
             if r['tp_separate'] is None or r['tp_separate']:
-                tpsep.add(r['code'])
+                separes.add((r['code'], 'TP'))
+            if 'td_separate' in r.keys() and r['td_separate']:
+                separes.add((r['code'], 'TD'))
         lignes = []
         for r in db.execute('''SELECT wh.id, wh.week_number, wh.group_index, wh.hours, cs.formation_type,
                                       cs.teaching_type, c.code, c.tp_type, s.code AS sem
@@ -66,7 +68,7 @@ def traiter(chemin, annee, appliquer):
             tt = (r['teaching_type'] or '').upper().replace(' ', '')
             if not (tt.startswith('TP') or tt == 'TD'):
                 continue
-            n = nb_groupes(sg, mut, tpsep, r['sem'], r['formation_type'], tt, r['tp_type'])
+            n = nb_groupes(sg, mut, separes, r['sem'], r['formation_type'], tt, r['tp_type'])
             if (r['group_index'] or 1) > n:
                 lignes.append((r, n))
     except sqlite3.OperationalError as e:

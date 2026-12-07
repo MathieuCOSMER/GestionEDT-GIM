@@ -490,6 +490,11 @@
                    background: #fff; color: #94a3b8; border-radius: 4px; cursor: pointer; }
         .dsp-sem.cours { color: #1e293b; font-weight: 700; }
         .dsp-sem.fer { box-shadow: inset 0 -3px 0 #f59e0b; }
+        /* semaine de vacances : hachurée comme un jour férié */
+        .dsp-sem.vac, .pl-sem.vac { background-color: #fff7ed; border-color: #fcd34d; color: #7c2d12; text-shadow: 0 0 2px #fff7ed, 0 0 2px #fff7ed, 0 0 3px #fff7ed;
+            background-image: repeating-linear-gradient(45deg, rgba(180,83,9,.4) 0 2px, transparent 2px 6px); }
+        .dsp-sem.vac.sel, .pl-sem.vac.sel { background-color: #4338ca; border-color: #4338ca; color: #fff; text-shadow: 0 0 3px #4338ca, 0 0 3px #4338ca;
+            background-image: repeating-linear-gradient(45deg, rgba(253,230,138,.5) 0 2px, transparent 2px 6px); }
         .dsp-sem.edt::before { content: ''; position: absolute; top: 2px; left: 2px; width: 5px; height: 5px; border-radius: 1px; background: #2563eb; box-shadow: 0 0 0 1px #fff; }
         .ctr-etat-site { color: #374151; }
         .dsp-sem.propre::after { content: ''; position: absolute; top: 2px; right: 2px; width: 5px; height: 5px; border-radius: 50%; background: #dc2626; }
@@ -645,11 +650,17 @@
         .repartition-wrap tr.row-form:hover td { cursor: default; }
 
         /* Semaines spéciales : coloration uniquement sur les cellules de données (pas les en-têtes) */
-        /* Toutes les semaines spéciales (vacances / stage / entreprise) → orange unique */
-        .cell-hours.w-vacation, .cell-empty.w-vacation,
-        .cell-hours.w-stage,    .cell-empty.w-stage,
-        .cell-hours.w-company,  .cell-empty.w-company,
-        .cell-hours.w-both,     .cell-empty.w-both     { background: #fdba74 !important; }
+        /* Vacances : hachures ambre des jours fériés, aucun cours ne s'y place ; stage FTP : turquoise ;
+           entreprise ALT : orange ; stage et entreprise à la fois (MUT) : moitié-moitié (semSpeciale) */
+        :root { --vac-fond: repeating-linear-gradient(45deg, rgba(180,83,9,.5) 0 2px, #fff7ed 2px 7px);
+                --stage-fond: #5eead4; --ent-fond: #fdba74; }
+        .cell-hours.w-vacation, .cell-empty.w-vacation, .weekly-table td.w-vacation, .sem-leg.w-vacation { background: var(--vac-fond) !important; }
+        .cell-hours.w-stage,    .cell-empty.w-stage,    .weekly-table td.w-stage,    .sem-leg.w-stage    { background: var(--stage-fond) !important; }
+        .cell-hours.w-company,  .cell-empty.w-company,  .weekly-table td.w-company,  .sem-leg.w-company  { background: var(--ent-fond) !important; }
+        .cell-hours.w-both,     .cell-empty.w-both,     .sem-leg.w-both { background: linear-gradient(135deg, var(--stage-fond) 50%, var(--ent-fond) 50%) !important; }
+        .repartition-wrap.rep-editable td.cell-empty.w-vacation:hover { cursor: not-allowed; outline-color: #b45309; }
+        .sem-leg { display: inline-block; width: 22px; height: 11px; border: 1px solid #9ca3af; border-radius: 2px; vertical-align: -1px; margin: 0 4px 0 10px; }
+        .sem-legende { font-size: .68rem; font-weight: 500; color: #374151; text-transform: none; letter-spacing: 0; white-space: normal; line-height: 1.5; }
 
         /* Page Calendrier spécial */
         .cal-grid { overflow-x: auto; margin-top: 4px; }
@@ -661,10 +672,10 @@
         .cal-grid td { padding: 3px; border: 1px solid #f3f4f6; text-align: center; }
         .cal-week { display: flex; align-items: center; justify-content: center; width: 100%; height: 24px; border-radius: 4px; border: 1px solid #e5e7eb; cursor: pointer; font-size: .72rem; color: #9ca3af; transition: all .1s; background: #fafafa; user-select: none; }
         .cal-week:hover { border-color: #6366f1; color: #4f46e5; background: #eef2ff; }
-        /* Toutes les catégories en orange */
-        .cal-week.on-vacation,
-        .cal-week.on-stage,
-        .cal-week.on-company  { background: #fed7aa; color: #9a3412; border-color: #fdba74; font-weight: 700; }
+        /* Une couleur par catégorie, comme dans la répartition calendaire */
+        .cal-week.on-vacation { background: var(--vac-fond); color: #7c2d12; border-color: #d97706; font-weight: 700; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; }
+        .cal-week.on-stage    { background: var(--stage-fond); color: #134e4a; border-color: #14b8a6; font-weight: 700; }
+        .cal-week.on-company  { background: var(--ent-fond); color: #7c2d12; border-color: #f97316; font-weight: 700; }
         /* Colonne Code des catégories */
         .cal-grid th.cal-code { width: 90px; font-size: .78rem; }
         .cat-code-input { width: 100%; box-sizing: border-box; padding: 3px 5px; border: 1px solid #d1d5db; border-radius: 4px; font-size: .78rem; text-align: center; }
@@ -1647,16 +1658,16 @@
         </div>
         <p style="color:#6b7280;font-size:.85rem;margin-bottom:16px">
             Cliquez sur les semaines pour les inclure dans chaque catégorie (FTP : vacances &amp; stages ; ALT : semaines entreprise).
-            Ces semaines sont automatiquement exclues lors de l'optimisation.
+            Ces semaines sont automatiquement exclues lors de l'optimisation ; une semaine de <b>vacances</b> ne reçoit aucun cours, même à la main.
         </p>
         <div class="card cal-card-full" style="padding:16px">
             <div id="calendrier-body"><div class="spinner">Chargement…</div></div>
         </div>
         <div style="margin-top:12px;font-size:.8rem;color:#6b7280;display:flex;gap:12px;flex-wrap:wrap">
             <strong>Légende :</strong>
-            <span style="background:#dbeafe;color:#1e40af;padding:2px 10px;border-radius:4px">Vacances FTP</span>
-            <span style="background:#fef08a;color:#854d0e;padding:2px 10px;border-radius:4px">Stages FTP</span>
-            <span style="background:#fed7aa;color:#9a3412;padding:2px 10px;border-radius:4px">Entreprise ALT</span>
+            <span><span class="sem-leg w-vacation"></span>Vacances FTP</span>
+            <span><span class="sem-leg w-stage"></span>Stage FTP</span>
+            <span><span class="sem-leg w-company"></span>Entreprise ALT</span>
             <span><span class="jf-rep">F</span> jour férié · <span class="jf-rep pont">P</span> pont (au survol : les dates)</span>
         </div>
         <!-- Jours fériés et ponts de l'année : seul endroit où ils se définissent -->
@@ -3594,7 +3605,7 @@
             <div style="display:flex;align-items:center;gap:12px;margin:8px 0 4px">
                 <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:600;font-size:.85rem">
                     <input type="checkbox" id="course-mutualized" onchange="onMutualizedChange()">
-                    Mutualisé (CM/TD communs FTP+ALT)
+                    <span title="CM communs FTP + ALT ; TD et TP communs ou distincts selon le réglage du semestre (Promotions › Groupes)">Mutualisé FTP + ALT</span>
                 </label>
                 <span id="course-mut-sem-hint" style="display:none;font-size:.78rem;color:#6b21a8"></span>
             </div>
@@ -3684,6 +3695,7 @@
                     <tr><td><span class="badge badge-td">TD</span></td>
                         <td class="col-h"><input type="number" id="alt-td-hours" min="0" step="0.5" placeholder="0"></td>
                         <td class="col-h"><input type="number" id="alt-td-dur" min="0.5" step="0.5" placeholder="1.5" value="1.5" onchange="syncHoursStep(this)"></td>
+                        <td class="col-h" id="alt-td-spw-vide" style="display:none" title="Séances / semaine : celles de la ligne CM / TD ci-dessus"></td>
                         <td><select id="alt-td-room"></select></td>
                         <td><div class="teach-cell"><select id="alt-td-teacher"></select><button type="button" class="btn btn-secondary btn-sm grp-btn" id="alt-td-grp-btn" title="Enseignant par groupe" onclick="toggleGroupTeachers('alt-','td')">👥</button></div></td></tr>
                     <tr class="grp-row" id="alt-td-grp-row" style="display:none"><td colspan="6" id="alt-td-grp-cell"></td></tr>
@@ -5092,6 +5104,7 @@ async function loadPage(name, forceReload) {
             } catch (e) { /* silencieux : la colonne s'affiche décochée */ }
             state.mutSemesters = sg.mutualized || {};
             state.tpSeparate = sg.tp_separate || {};
+            state.tdSeparate = sg.td_separate || {};
             // Heures hors GIM du connecté (personnelles : visibles par lui seul)
             state.myExternal = [];
             if (teacherSession()) {
@@ -6210,6 +6223,8 @@ function _dspAppliquer(id, etat, garderSel) {
         promo: !!etat.horaires, horaires: etat.horaires || null,
         liste, url: prec.url, edit: prec.edit, modif: false, pinceau: prec.pinceau ?? 0,
         etat: { annee: etat.annee, debut: etat.debut, fermes: etat.fermes || [] },
+        // semaines de vacances (Promotions › Calendrier) : celles de la promotion, ou du département
+        vacances: new Set(etat.vacances || []),
         ancre: null, sel: new Set(liste.map(s => s.semaine)),
     };
     if (garderSel && prec.sel) {
@@ -6422,9 +6437,10 @@ function _dspBarreSemaines(id, g) {
             hp ? ' · indisponibilités Hyperplanning' : ''}${
             ecart ? ` · diffère d'Hyperplanning (${ecart} demi-heure${ecart > 1 ? 's' : ''})` : ''}${
             edt ? ` · EDT calculé le ${_ctrQuand(g.edtRevoir.calcule_le[w] || '')}, avant la modification des dispos : à revoir` : ''}${
+            g.vacances.has(w) ? ' · vacances : aucun cours' : ''}${
             fer.length ? ' · ' + fer.map(f => (f.type === 'pont' ? 'pont' : 'férié') + ' ' + _DSP_JOURS[f.jour].toLowerCase()).join(', ') : ''}`;
         return `<div class="dsp-sem-col${ecart ? ' ecart' : ''}"><span class="dsp-mois">${esc(lib)}</span><button type="button" data-w="${w}"
-            class="dsp-sem${g.sel.has(w) ? ' sel' : ''}${cours ? ' cours' : ''}${_dspPropre(g, w) ? ' propre' : ''}${fer.length ? ' fer' : ''}${hp ? ' hp' : ''}${edt ? ' edt' : ''}"
+            class="dsp-sem${g.sel.has(w) ? ' sel' : ''}${cours ? ' cours' : ''}${_dspPropre(g, w) ? ' propre' : ''}${fer.length ? ' fer' : ''}${hp ? ' hp' : ''}${g.vacances.has(w) ? ' vac' : ''}${edt ? ' edt' : ''}"
             title="${esc(titre)}">${w}</button></div>`;
     }).join('');
     return `<div class="dsp-sem-bloc">
@@ -6435,7 +6451,7 @@ function _dspBarreSemaines(id, g) {
         <div class="dsp-sem-barre${g.hpCouv && g.hpCouv.size ? ' avec-ecarts' : ''}">${cols}</div>
         <div class="edtg-note" style="margin-top:3px">Clic : une semaine · Ctrl+clic : en ajouter ou en retirer une ·
             Maj+clic ou glisser : une plage. En gras, les semaines où des cours sont prévus ; point rouge : grille
-            propre à la semaine (peinte à la main) ; souligné : jour férié ou pont${g.hp && g.hp.size ? ' ; hachuré violet : indisponibilités importées d\'Hyperplanning' : ''}${
+            propre à la semaine (peinte à la main) ; souligné : jour férié ou pont${g.vacances.size ? ' ; hachuré ambre : vacances, aucun cours' : ''}${g.hp && g.hp.size ? ' ; hachuré violet : indisponibilités importées d\'Hyperplanning' : ''}${
             g.hpCouv && g.hpCouv.size ? ' ; trait orange sous la semaine : grille différente d\'Hyperplanning' : ''}${
             _dspEdtSem(g).length ? ' ; carré bleu : EDT calculé avant la modification des dispos, à revoir' : ''}.</div>
     </div>`;
@@ -6467,20 +6483,23 @@ function dspRendre(id) {
     const wsFer = ws.length ? ws : g.liste.map(s => s.semaine);
     const fermesSel = (g.etat.fermes || []).filter(f => wsFer.includes(f.semaine));
     const ferJour = _DSP_JOURS.map((_, i) => fermesSel.filter(f => f.jour === i));
-    // 'tout' : férié toutes les semaines choisies (une seule, en pratique), 'part' : certaines
-    const ferEtat = ferJour.map(l => !l.length ? '' : (new Set(l.map(f => f.semaine)).size === wsFer.length ? 'tout' : 'part'));
+    const vacSel = wsFer.filter(w => g.vacances.has(w)), toutVac = wsFer.length > 0 && vacSel.length === wsFer.length;
+    // 'tout' : férié ou en vacances toutes les semaines choisies, 'part' : férié certaines
+    const ferEtat = ferJour.map(l => new Set([...l.map(f => f.semaine), ...vacSel]).size === wsFer.length && wsFer.length
+        ? 'tout' : l.length ? 'part' : '');
     if (fermesSel.length) legende += `<span class="dsp-brush dsp-fer-leg" title="Jours fériés et ponts du Calendrier, pour les semaines choisies : pas de cours ces jours-là">Férié / pont</span>`;
+    if (vacSel.length) legende += `<span class="dsp-brush dsp-fer-leg" title="Semaines de vacances (Promotions › Calendrier) : aucun cours n'y est placé, quelle que soit la grille">Vacances : S${vacSel.join(', S')}</span>`;
     // Grille d'une promotion : ses horaires (rien hors du début et de la fin des cours) et sa pause repas
     const H = g.horaires ? _ptEffectifs(g.horaires) : null;
     if (H) legende += `<span class="dsp-brush dsp-hors-leg" title="Avant le début ou après la fin des cours de la promotion : le calcul n'y place rien">Hors horaires</span>`
         + (H.dej ? `<span class="dsp-brush dsp-repas-leg" title="Fenêtre de la pause repas : ${H.libre} min au moins y restent libres">Pause repas</span>` : '');
     const entete = `<tr><th></th>${_DSP_JOURS.map((j, i) => {
         const l = ferJour[i];
-        const lib = !l.length ? '' : une
+        const lib = toutVac ? 'Vacances' : !l.length ? '' : une
             ? (l[0].type === 'pont' ? 'Pont' : 'Férié')
             : `Férié ${l.length} sem.`;
         const tip = l.map(f => `S${f.semaine} : ${f.type === 'pont' ? 'pont' : 'férié'}${f.libelle ? ' (' + f.libelle + ')' : ''}`).join('\n');
-        return `<th data-j="${i}" class="${l.length ? 'dsp-th-fer' : ''}" title="${esc((g.edit ? 'Peindre toute la journée' : '') + (tip ? (g.edit ? '\n' : '') + tip : ''))}">${j}${
+        return `<th data-j="${i}" class="${l.length || toutVac ? 'dsp-th-fer' : ''}" title="${esc((g.edit ? 'Peindre toute la journée' : '') + (tip ? (g.edit ? '\n' : '') + tip : ''))}">${j}${
             dates ? '<br>' + _plJJMM(dates[i]) : ''}${lib ? `<br><span class="dsp-ferie">${lib}</span>` : ''}</th>`;
     }).join('')}</tr>`;
     let lignes = '';
@@ -6495,7 +6514,7 @@ function dspRendre(id) {
             const fer = ferEtat[j] === 'tout';
             const hors = H && (m < H.debut || m + _DSP_PAS > H.fin);
             const repas = H && H.dej && m >= H.dej[0] && m + _DSP_PAS <= H.dej[1];
-            const t = `${jour} ${_dspHeure(m)}–${_dspHeure(m + _DSP_PAS)}${fer ? ' · férié ou pont : pas de cours' : ''}${
+            const t = `${jour} ${_dspHeure(m)}–${_dspHeure(m + _DSP_PAS)}${toutVac ? ' · vacances : pas de cours' : fer ? ' · férié, pont ou vacances : pas de cours' : ''}${
                 hors ? ' · hors des horaires de la promotion' : ''}${repas ? ' · pause repas' : ''}${
                 hp === 'tout' ? ' · indisponible dans Hyperplanning' : hp === 'part' ? ' · indisponible dans Hyperplanning certaines de ces semaines' : ''}${
                 autres !== null ? ` (les autres semaines : ${_dspLib(autres)})` : ''}${
@@ -7132,7 +7151,7 @@ function _ptRendre() {
             </div>
             <p class="edtg-note" style="margin:0 0 4px">Grille des <b id="pt-type-lib">${_pt.type}</b> de ${esc(p.libelle)} :
                 choisissez les semaines (toutes = semaine type), puis peignez. Hachuré gris : hors des horaires ;
-                cadre bleu : pause repas ; ambre : jour férié ou pont.</p>
+                cadre bleu : pause repas ; ambre : jour férié, pont ou vacances.</p>
             <div id="dsp-promo"></div>
         </div>`;
     dspCharger('dsp-promo', `${_ptUrl(p)}/grille/${_pt.type}`, edit);
@@ -17480,12 +17499,19 @@ async function savePnGroup(firstId, ids) {
     }
 }
 
-// Semestre mutualisé avec TP communs à la promo ? (TP stockés en MUT, ft=2)
-// Les SAÉ ne sont pas concernées : leurs TP restent gérés par face.
+// Matière mutualisée : TP communs à la promo ? (stockés en MUT, ft=2) D'après « TP FTP / ALT
+// distincts » du semestre (Promotions › Groupes), que celui-ci soit mutualisé ou que seule
+// la matière le soit. Les SAÉ ne sont pas concernées : leurs TP restent gérés par face.
 function _semTpCommon(semesterId, courseType) {
     if (String(courseType||'').toUpperCase() === 'SAE') return false;
     const s = (state.semesters||[]).find(x => x.id === semesterId);
-    return !!(s && s.mutualized && !s.tp_separate);
+    return !!(s && s.tp_separate != null && !s.tp_separate);
+}
+// De même pour les TD (« TD FTP / ALT distincts ») ; ceux d'une SAÉ mutualisée sont communs
+function _semTdCommon(semesterId, courseType) {
+    if (String(courseType||'').toUpperCase() === 'SAE') return true;
+    const s = (state.semesters||[]).find(x => x.id === semesterId);
+    return !(s && s.td_separate);
 }
 
 // Remplit les listes Enseignant / Salle à partir des matières chargées
@@ -17603,11 +17629,12 @@ function renderCourses() {
             </tr>`];
         }
         // Sous-colonnes du groupe « Heures » : [type | PN | FTP | ALT], puis Salle, puis Actions
-        // Cours mutualisé : CM et TD sont donnés en commun FTP+ALT → une seule cellule
+        // Cours mutualisé : CM et TD (sauf TD distincts) sont donnés en commun FTP+ALT → une seule cellule
         // fusionnée (colspan 2) au lieu de deux cellules FTP / ALT.
         return types.map((t, i) => {
             const mutSpan = c.mutualized && showFtpCol && showAltCol
-                && (t.label === 'CM' || t.label === 'TD' || (t.label === 'TP' && _semTpCommon(c.semester_id, c.course_type)));
+                && (t.label === 'CM' || (t.label === 'TD' && _semTdCommon(c.semester_id, c.course_type))
+                    || (t.label === 'TP' && _semTpCommon(c.semester_id, c.course_type)));
             let hoursCells;
             if (mutSpan) {
                 const h = t.ftp || t.alt, teacher = t.ftpT || t.altT;
@@ -17880,9 +17907,7 @@ function _normGroupTeachers(o) {
 function _grpFormationType(prefix, tl) {
     const t = tl.toUpperCase();
     if (!document.getElementById('course-mutualized').checked) return prefix === 'alt-' ? 1 : 0;
-    if (t === 'CM' || t === 'TD') return 2;                      // CM/TD communs FTP+ALT
-    const semId = parseInt(document.getElementById('course-semester').value) || null;
-    if (t === 'TP' && _semTpCommon(semId, document.getElementById('course-type').value)) return 2;
+    if (_courseCommun(t)) return 2;                              // commun FTP+ALT
     return prefix === 'alt-' ? 1 : 0;
 }
 
@@ -17911,12 +17936,12 @@ function _grpLabels(prefix, tl, n) {
     return out;
 }
 
-// Onglet MUT d'un semestre mutualisé : les TP restés distincts par face et les PT
+// Onglet MUT d'un semestre mutualisé : les TD ou TP distincts par face et les PT
 // sont enregistrés à l'identique pour FTP et ALT, chaque face avec ses groupes —
 // le panneau « par groupe » de la saisie unique présente donc les groupes des deux.
 function _grpLinkedAlt(prefix, tl) {
     const T = tl.toUpperCase();
-    return prefix === '' && _courseMutSingle() && (T === 'PT' || (T === 'TP' && !_courseTpCommon()));
+    return prefix === '' && _courseMutSingle() && T !== 'CM' && !_courseCommun(T);
 }
 
 function renderGroupTeachers(prefix, tl) {
@@ -18039,12 +18064,14 @@ function switchCourseTab(tab, btn) {
     btn.classList.add('active');
 }
 
-// TP communs à la promo pour la matière en cours d'édition ? (semestre mutualisé
-// + TP FTP/ALT NON distincts dans l'onglet Groupes ; jamais pour une SAÉ)
-function _courseTpCommon() {
+// Type (CM, TD, TP, PT) commun à la promo pour la matière en cours d'édition ? Matière
+// mutualisée : CM toujours, TD et TP s'ils ne sont pas « distincts » dans l'onglet Groupes,
+// PT jamais (saisi par face)
+function _courseCommun(T) {
     if (!document.getElementById('course-mutualized').checked) return false;
     const semId = parseInt(document.getElementById('course-semester').value) || null;
-    return _semTpCommon(semId, document.getElementById('course-type').value);
+    const type = document.getElementById('course-type').value;
+    return T === 'CM' || (T === 'TD' && _semTdCommon(semId, type)) || (T === 'TP' && _semTpCommon(semId, type));
 }
 
 // SAÉ réalisée en entreprise par les alternants (case visible pour une SAÉ seulement)
@@ -18124,11 +18151,8 @@ function onMutualizedChange() {
     diff.innerHTML = _courseMutDiff;
     diff.style.display = (single && _courseMutDiff) ? '' : 'none';
     const mut = mutCb.checked;
-    // TP communs : la face ALT n'a plus rien de propre (TP et PT valent pour la
-    // promo entière) → panneau ALT masqué ET neutralisé, pour ne rien y saisir.
-    const tpCommon = _courseTpCommon();
     // Mutualisé hors semestre mutualisé : pas d'onglets, deux panneaux étiquetés
-    // (FTP = CM/TD mut + TP/PT FTP, ALT = TP/PT ALT)
+    // (FTP = types communs + types distincts FTP, ALT = types distincts ALT, dont les PT)
     document.getElementById('course-tab-bar').style.display = (mut && !single) ? 'none' : '';
     document.getElementById('copy-formation-btns').style.display = (mut || altEnt) ? 'none' : '';
     if (single) {
@@ -18138,32 +18162,31 @@ function onMutualizedChange() {
         document.querySelectorAll('#modal-course .tab-btn').forEach(b => b.classList.toggle('active', b.id === 'course-tab-mut'));
     } else if (mut) {
         document.getElementById('course-hours-ftp').style.display = '';
-        document.getElementById('course-hours-alt').style.display = tpCommon ? 'none' : '';
+        document.getElementById('course-hours-alt').style.display = '';
     } else {
         // Remettre l'onglet FTP actif, masquer ALT
         document.getElementById('course-hours-ftp').style.display = '';
         document.getElementById('course-hours-alt').style.display = 'none';
         document.querySelectorAll('#modal-course .tab-btn').forEach((b,i) => b.classList.toggle('active', i===0));
     }
-    setAltPanelDisabled(single || tpCommon || altEnt);
-    updateMutualizedLabels(mut && !single, tpCommon);
+    setAltPanelDisabled(single || altEnt);
+    updateMutualizedLabels(mut && !single);
     refreshGroupTeachers();
 }
 
-// Onglet MUT : une seule saisie pour toute la promo. CM / TD (et TP communs) viennent
-// de la face MUT ; les TP restés distincts par face et les PT, de la face FTP (ALT à
+// Onglet MUT : une seule saisie pour toute la promo. CM, TD et TP communs viennent de la
+// face MUT ; les TD ou TP distincts par face et les PT, de la face FTP (ALT à
 // défaut) — ils seront enregistrés à l'identique pour les deux faces. Une matière
 // pas encore commune est reprise depuis ses faces ; tout ce que l'enregistrement
 // va changer (faces FTP / ALT différentes, heures par face fusionnées) est signalé.
 async function _loadCourseMutSingle(id, c) {
     const q = ft => api('/courses/' + id + '/teaching-hours?formation_type=' + ft + svcQ('&'));
     const [thMut, thFtp, thAlt] = await Promise.all([q(2), q(0), q(1)]);
-    const tpCommon = _semTpCommon(c.semester_id, c.course_type);
     const h = x => Number((x || {}).hours) || 0;
     const rooms = {}, teachers = {}, diffs = [], merged = [];
     ['CM', 'TD', 'TP', 'PT'].forEach(t => {
         const tl = t.toLowerCase();
-        const common = t === 'CM' || t === 'TD' || (t === 'TP' && tpCommon);
+        const common = _courseCommun(t);
         const f = thFtp[t] || {}, a = thAlt[t] || {}, m = thMut[t] || {};
         const info = (common && h(m)) ? m : (h(f) ? f : (h(a) ? a : (common ? m : f)));
         if (common && (h(f) || h(a)))
@@ -18243,20 +18266,25 @@ function applyDefaultWeeks() {
     s.disabled = e.disabled = cb.checked;
 }
 
-function updateMutualizedLabels(mut, tpCommon) {
-    // Quand mutualisé : masquer CM/TD ALT, afficher les labels MUT
-    const altCmTr = document.getElementById('alt-cm-hours').closest('tr');
-    const altTdTr = document.getElementById('alt-td-hours').closest('tr');
-    altCmTr.style.display = mut ? 'none' : '';
-    altTdTr.style.display = mut ? 'none' : '';
-    const altTdGrp = document.getElementById('alt-td-grp-row');
-    if (mut && altTdGrp) altTdGrp.style.display = 'none';
-    const lblFtp = document.getElementById('mut-label-ftp');
-    lblFtp.style.display = mut ? '' : 'none';
-    lblFtp.textContent = tpCommon ? 'CM / TD / TP / PT mutualisés (promo entière)'
-                                  : 'CM / TD mutualisés + TP / PT FTP';
-    // Pas de face ALT propre quand les TP sont communs à la promo
-    document.getElementById('mut-label-alt').style.display = (mut && !tpCommon) ? '' : 'none';
+function updateMutualizedLabels(mut) {
+    // Matière mutualisée hors semestre mutualisé : les types communs se saisissent dans le
+    // panneau FTP, leur ligne ALT est masquée et neutralisée
+    const types = ['CM', 'TD', 'TP', 'PT'];
+    types.forEach(T => {
+        const tl = T.toLowerCase(), commun = mut && _courseCommun(T);
+        const tr = document.getElementById('alt-' + tl + '-hours').closest('tr');
+        tr.style.display = commun ? 'none' : '';
+        if (commun) tr.querySelectorAll('input, select, button').forEach(el => { el.disabled = true; });
+        const grp = document.getElementById('alt-' + tl + '-grp-row');
+        if (commun && grp) grp.style.display = 'none';
+    });
+    // la case « Séances/sem » commune à CM et TD part avec la ligne CM
+    document.getElementById('alt-td-spw-vide').style.display = mut && !_courseCommun('TD') ? '' : 'none';
+    const communs = types.filter(_courseCommun), propres = types.filter(T => !_courseCommun(T));
+    const lblFtp = document.getElementById('mut-label-ftp'), lblAlt = document.getElementById('mut-label-alt');
+    lblFtp.style.display = lblAlt.style.display = mut ? '' : 'none';
+    lblFtp.textContent = `${communs.join(' / ')} mutualisés + ${propres.join(' / ')} FTP`;
+    lblAlt.textContent = `${propres.join(' / ')} ALT`;
 }
 
 function syncHoursStep(durInput) {
@@ -18318,6 +18346,7 @@ async function openCourseModal(id = null) {
         state.semesterGroups = sg.groups || [];
         state.mutSemesters   = sg.mutualized || {};
         state.tpSeparate     = sg.tp_separate || {};
+        state.tdSeparate     = sg.td_separate || {};
     } catch (e) { console.warn('Erreur chargement groupes par semestre:', e); }
     const cfg = state.config;
     buildWeekSelects(cfg.academic_start_week, cfg.academic_end_week);
@@ -18401,51 +18430,33 @@ async function openCourseModal(id = null) {
                     onMutualizedChange();   // affiche les écarts relevés
                 } catch(e) { console.warn('Erreur chargement heures MUT:', e); }
             } else if (isMut) {
-                // CM/TD depuis MUT (formation_type=2), TP/PT depuis FTP (0).
-                // TP communs à la promo (semestre mutualisé, tp_separate=0) : TP depuis MUT.
-                const tpCommon = _semTpCommon(c.semester_id, c.course_type);
+                // Matière mutualisée d'un semestre qui ne l'est pas : types communs depuis MUT
+                // (formation_type=2), types distincts (PT compris) depuis FTP (0) et ALT (1)
+                const q = ft => api('/courses/' + id + '/teaching-hours?formation_type=' + ft + svcQ('&'));
                 try {
-                    const thMut = await api('/courses/' + id + '/teaching-hours?formation_type=2' + svcQ('&'));
-                    const thFtp = await api('/courses/' + id + '/teaching-hours?formation_type=0' + svcQ('&'));
-                    const rooms = {}, teachers = {};
-                    ['CM','TD'].forEach(t => {
-                        const info = thMut[t] || {};
-                        document.getElementById(t.toLowerCase()+'-hours').value = info.hours || '';
-                        document.getElementById(t.toLowerCase()+'-dur').value = info.slot_duration || '1.5';
-                        if (t !== 'TD') document.getElementById(t.toLowerCase()+'-spw').value = info.sessions_per_week_max || '1';
-                        rooms[t] = info.room || '';
-                        teachers[t] = info.teacher_id || '';
-                        _courseGroupTeachers[''][t] = _normGroupTeachers(info.group_teachers);
+                    const [thMut, thFtp, thAlt] = await Promise.all([q(2), q(0), q(1)]);
+                    const remplir = (prefix, infos) => {
+                        const rooms = {}, teachers = {};
+                        Object.entries(infos).forEach(([t, info]) => {
+                            const p = prefix + t.toLowerCase();
+                            document.getElementById(p + '-hours').value = info.hours || '';
+                            document.getElementById(p + '-dur').value = info.slot_duration || '1.5';
+                            if (t !== 'TD') document.getElementById(p + '-spw').value = info.sessions_per_week_max || '1';
+                            rooms[t] = info.room || '';
+                            teachers[t] = info.teacher_id || '';
+                            _courseGroupTeachers[prefix][t] = _normGroupTeachers(info.group_teachers);
+                        });
+                        buildRoomSelects(rooms, prefix);
+                        buildTeacherSelects(teachers, prefix);
+                    };
+                    const ftp = {}, alt = {};
+                    ['CM', 'TD', 'TP', 'PT'].forEach(t => {
+                        ftp[t] = (_courseCommun(t) ? thMut[t] : thFtp[t]) || {};
+                        if (!_courseCommun(t)) alt[t] = thAlt[t] || {};
                     });
-                    ['TP','PT'].forEach(t => {
-                        const info = ((t === 'TP' && tpCommon) ? thMut[t] : thFtp[t]) || {};
-                        document.getElementById(t.toLowerCase()+'-hours').value = info.hours || '';
-                        document.getElementById(t.toLowerCase()+'-dur').value = info.slot_duration || '1.5';
-                        document.getElementById(t.toLowerCase()+'-spw').value = info.sessions_per_week_max || '1';
-                        rooms[t] = info.room || '';
-                        teachers[t] = info.teacher_id || '';
-                        _courseGroupTeachers[''][t] = _normGroupTeachers(info.group_teachers);
-                    });
-                    buildRoomSelects(rooms);
-                    buildTeacherSelects(teachers);
+                    remplir('', ftp);
+                    remplir('alt-', alt);
                 } catch(e) { console.warn('Erreur chargement heures MUT:', e); }
-                // ALT TP/PT (TP communs : pas de face ALT pour les TP)
-                try {
-                    const thAlt = await api('/courses/' + id + '/teaching-hours?formation_type=1' + svcQ('&'));
-                    const rooms = {}, teachers = {};
-                    ['TP','PT'].forEach(t => {
-                        if (t === 'TP' && tpCommon) return;
-                        const info = thAlt[t] || {};
-                        document.getElementById('alt-'+t.toLowerCase()+'-hours').value = info.hours || '';
-                        document.getElementById('alt-'+t.toLowerCase()+'-dur').value = info.slot_duration || '1.5';
-                        document.getElementById('alt-'+t.toLowerCase()+'-spw').value = info.sessions_per_week_max || '1';
-                        rooms[t] = info.room || '';
-                        teachers[t] = info.teacher_id || '';
-                        _courseGroupTeachers['alt-'][t] = _normGroupTeachers(info.group_teachers);
-                    });
-                    buildRoomSelects(rooms, 'alt-');
-                    buildTeacherSelects(teachers, 'alt-');
-                } catch(e) { console.warn('Erreur chargement heures ALT:', e); }
             } else {
                 // Heures FTP
                 try {
@@ -18551,34 +18562,23 @@ async function submitCourse(e) {
             await api('/courses/' + id + svcQ(), { method: 'PUT', body: JSON.stringify(base) });
         }
 
-        if (_courseMutSingle()) {
-            // Onglet MUT (semestre mutualisé) : CM / TD (+ TP communs) → MUT ; TP restés
-            // distincts par face et PT → FTP et ALT à l'identique (groupes de chaque face)
-            const tpCommon = _semTpCommon(semId, document.getElementById('course-type').value);
-            const Z = { hours: 0 };
-            const alt = t => ({ ...panelFtp[t], group_teachers: _courseGroupTeachers['alt-'][t] || {} });
-            const faces = [
-                [2, { CM: panelFtp.CM, TD: panelFtp.TD, TP: tpCommon ? panelFtp.TP : Z, PT: Z }],
-                [0, { CM: Z, TD: Z, TP: tpCommon ? Z : panelFtp.TP, PT: panelFtp.PT }],
-                [1, { CM: Z, TD: Z, TP: tpCommon ? Z : alt('TP'), PT: alt('PT') }],
-            ];
-            for (const [ft, types] of faces)
-                await api('/courses/' + courseId + '/teaching-hours?formation_type=' + ft + svcQ('&'), { method: 'PUT', body: JSON.stringify(types) });
-        } else if (isMut) {
-            // TP communs à la promo (semestre mutualisé, tp_separate=0) : TP → MUT aussi
-            const tpCommon = _semTpCommon(semId, document.getElementById('course-type').value);
-            // CM/TD (+ TP communs) → MUT (formation_type=2)
-            const typesMut = { CM: panelFtp.CM, TD: panelFtp.TD, TP: tpCommon ? panelFtp.TP : {hours:0}, PT: {hours:0} };
-            await api('/courses/' + courseId + '/teaching-hours?formation_type=2' + svcQ('&'), { method: 'PUT', body: JSON.stringify(typesMut) });
-            // FTP : uniquement TP/PT (TP seulement si distincts), effacer CM/TD
-            const typesFtpOnly = { CM: {hours:0}, TD: {hours:0}, TP: tpCommon ? {hours:0} : panelFtp.TP, PT: panelFtp.PT };
-            await api('/courses/' + courseId + '/teaching-hours?formation_type=0' + svcQ('&'), { method: 'PUT', body: JSON.stringify(typesFtpOnly) });
-            // ALT : uniquement TP/PT (TP seulement si distincts), effacer CM/TD
-            // TP communs : panneau ALT masqué/neutralisé → la face ALT est vidée (tout est promo)
-            const typesAltOnly = tpCommon
-                ? { CM: {hours:0}, TD: {hours:0}, TP: {hours:0}, PT: {hours:0} }
-                : { CM: {hours:0}, TD: {hours:0}, TP: panelAlt.TP, PT: panelAlt.PT };
-            await api('/courses/' + courseId + '/teaching-hours?formation_type=1' + svcQ('&'), { method: 'PUT', body: JSON.stringify(typesAltOnly) });
+        if (isMut) {
+            // Types communs (CM, TD et TP non distincts) → MUT ; types distincts et PT → chaque
+            // face. Onglet MUT (semestre mutualisé) : une saisie, FTP et ALT à l'identique
+            // (groupes de chaque face) ; sinon le panneau ALT.
+            const single = _courseMutSingle(), Z = { hours: 0 };
+            const faces = { 2: {}, 0: {}, 1: {} };
+            ['CM', 'TD', 'TP', 'PT'].forEach(t => {
+                const commun = _courseCommun(t);
+                faces[2][t] = commun ? panelFtp[t] : Z;
+                faces[0][t] = commun ? Z : panelFtp[t];
+                faces[1][t] = commun ? Z
+                    : single ? { ...panelFtp[t], group_teachers: _courseGroupTeachers['alt-'][t] || {} }
+                    : t === 'TD' ? { ...panelAlt.TD, sessions_per_week_max: panelFtp.TD.sessions_per_week_max }   // ligne CM ALT masquée
+                    : panelAlt[t];
+            });
+            for (const ft of [2, 0, 1])
+                await api('/courses/' + courseId + '/teaching-hours?formation_type=' + ft + svcQ('&'), { method: 'PUT', body: JSON.stringify(faces[ft]) });
         } else {
             // Classique : FTP + ALT séparés, effacer MUT
             // SAÉ en entreprise côté ALT : la face ALT est vidée (aucune heure)
@@ -18622,6 +18622,21 @@ async function saveMatiereReferent(key, face, teacherId, saisie) {
     } catch(err) { toast('Erreur : ' + err.message, 'error'); renderCourses(); }
 }
 
+// Semaine particulière d'une ligne FTP, ALT ou MUT : classe de sa case. sp = { vacances (du
+// département : aucune promotion n'a cours), vacation_ftp, stage_ftp, company_alt } de son
+// semestre. 'w-vacation' : aucun cours ne s'y place (même règle au serveur, _ajouts_en_vacances).
+function semSpeciale(sp, w, form) {
+    if (!['FTP', 'ALT', 'MUT'].includes(form)) return '';
+    const a = k => ((sp || {})[k] || []).includes(w);
+    if (a('vacances') || (form !== 'ALT' && a('vacation_ftp'))) return 'w-vacation';
+    const s = form !== 'ALT' && a('stage_ftp'), c = form !== 'FTP' && a('company_alt');
+    return s && c ? 'w-both' : s ? 'w-stage' : c ? 'w-company' : '';
+}
+const _SEM_SPE_LIB = { 'w-vacation': 'Vacances', 'w-stage': 'Stage FTP', 'w-company': 'Entreprise ALT', 'w-both': 'Stage FTP et entreprise ALT' };
+function semLegende(classes) {
+    return classes.map(c => `<span style="white-space:nowrap"><span class="sem-leg ${c}"></span>${_SEM_SPE_LIB[c]}</span>`).join(' ');
+}
+
 // ===== RÉPARTITION HEBDOMADAIRE (modal dédié) =====
 let weeklyData = { CM: {}, TD: {}, TP: {}, PT: {} };
 let _weeklyHours = {};
@@ -18655,6 +18670,7 @@ async function openWeeklyModal(courseId) {
             vacation_ftp: (yg ? cal['vacation_ftp_y' + yg] : []) || [],
             stage_ftp:    (yg ? cal['stage_ftp_y' + yg] : []) || [],
             company_alt:  (yg ? cal['company_alt_y' + yg] : []) || [],
+            vacances:     cal.vacances || [],
         };
     } catch(e) {}
     _weeklyJF = jfParSemaine(((await fermesP) || {}).jours);
@@ -18727,19 +18743,11 @@ function renderWeeklyModalTable(sem) {
     }
 
     // Coloration des semaines spéciales
-    function weekCls(w) {
-        const isVac   = _weeklySpecial.vacation_ftp.includes(w);
-        const isStage = (_weeklySpecial.stage_ftp || []).includes(w);
-        const isCo    = _weeklySpecial.company_alt.includes(w);
-        if (isStage) return 'w-stage';    // priorité stage (Y2/Y3)
-        if (isVac)   return 'w-vacation';
-        if (isCo)    return 'w-company';
-        return '';
-    }
+    const weekCls = w => semSpeciale(_weeklySpecial, w, ft === 1 ? 'ALT' : 'FTP');
 
     const headerWeeks = weeks.map(w => {
         const cls = weekCls(w);
-        const title = cls === 'w-vacation' ? ' title="Vacances FTP"' : cls === 'w-company' ? ' title="Entreprise ALT"' : '';
+        const title = cls ? ` title="${_SEM_SPE_LIB[cls]}"` : '';
         return `<th class="col-week ${cls}"${title}>S${w}${jfRepere(_weeklyJF[w])}</th>`;
     }).join('');
 
@@ -18753,7 +18761,8 @@ function renderWeeklyModalTable(sem) {
             const wcls = weekCls(w);
             return `<td class="${wcls}" style="text-align:center;padding:3px 2px">
                 <input class="w-inp" type="number" min="0" step="${step}" placeholder="0"
-                    data-t="${t}" data-w="${w}" value="${v}" oninput="onWeeklyInput(this)">
+                    data-t="${t}" data-w="${w}" value="${v}" oninput="onWeeklyInput(this)"${
+                    wcls === 'w-vacation' ? (v ? ` max="${v}"` : ' disabled') + ' title="Vacances : aucun cours ne peut y être placé"' : ''}>
             </td>`;
         }).join('');
         return `<tr>
@@ -18769,14 +18778,8 @@ function renderWeeklyModalTable(sem) {
     }).join('');
 
     // Légende semaines spéciales
-    const hasVac   = _weeklySpecial.vacation_ftp.length > 0;
-    const hasStage = (_weeklySpecial.stage_ftp || []).length > 0;
-    const hasCo    = _weeklySpecial.company_alt.length  > 0;
-    const legend = (hasVac || hasStage || hasCo) ? `<p style="font-size:.75rem;color:#6b7280;margin-top:6px">
-        ${hasVac   ? '<span style="background:#bbf7d0;padding:1px 6px;border-radius:3px;margin-right:6px;color:#111">Vacances FTP</span>' : ''}
-        ${hasStage ? '<span style="background:#fdba74;padding:1px 6px;border-radius:3px;margin-right:6px;color:#111">Stages FTP</span>' : ''}
-        ${hasCo    ? '<span style="background:#bfdbfe;padding:1px 6px;border-radius:3px;margin-right:6px;color:#111">Entreprise ALT</span>' : ''}
-    </p>` : '';
+    const speciales = ['w-vacation', 'w-stage', 'w-company'].filter(c => weeks.some(w => weekCls(w) === c));
+    const legend = speciales.length ? `<p class="sem-legende" style="margin-top:6px">${semLegende(speciales)}</p>` : '';
 
     body.innerHTML = `<div class="repartition-wrap" style="max-height:260px">
         <table class="types-table weekly-table">
@@ -19101,15 +19104,7 @@ function cmptRendre() {
     });
     // semaines spéciales du semestre (vacances, stage FTP, entreprise ALT), comme la Répartition
     const sp = d.special_weeks || {};
-    const a = (k, w) => (sp[k] || []).includes(w);
-    const wcls = (w, form) => {
-        if (form === 'MUT') {
-            const f = a('stage_ftp', w) || a('vacation_ftp', w), c = a('company_alt', w);
-            return f && c ? 'w-both' : c ? 'w-company' : a('stage_ftp', w) ? 'w-stage' : a('vacation_ftp', w) ? 'w-vacation' : '';
-        }
-        if (form === 'FTP') return a('stage_ftp', w) ? 'w-stage' : a('vacation_ftp', w) ? 'w-vacation' : '';
-        return form === 'ALT' && a('company_alt', w) ? 'w-company' : '';
-    };
+    const wcls = (w, form) => semSpeciale(sp, w, form);
     // colonnes fixes : Form. | Type | Enseignant | Ligne (Rép. / EDT) | Σ
     const W = [34, 70, 110, 40, 56], L = [];
     W.reduce((s, x, i) => { L[i] = s; return s + x; }, 0);
@@ -19574,11 +19569,12 @@ function _ttOrder(tt) {
 function _pgMultiplier(semCode, ft, tt, tpType, demut) {
     const k = _ttKey(tt);
     if (k === 'CM') return 1;                       // CM : toujours 1 groupe
-    // Semestre mutualisé : groupes « Promo » (ft=2) pour tout, SAUF les TP
-    // restés distincts FTP / ALT (tp_separate) → groupes de la face, et sauf une
+    // Semestre mutualisé : groupes « Promo » (ft=2) pour tout, SAUF les TP ou les TD
+    // distincts FTP / ALT (tp_separate, td_separate) → groupes de la face, et sauf une
     // matière démutualisée (demut) : groupes de sa face
     let useFt = ft;
     if ((state.mutSemesters||{})[semCode] && !(k === 'TP' && (state.tpSeparate||{})[semCode])
+            && !(k === 'TD' && (state.tdSeparate||{})[semCode])
             && !(demut && (ft === 0 || ft === 1)))
         useFt = 2;
     const g = (state.semesterGroups||[]).find(p => p.semester_code === semCode && p.formation_type === useFt);
@@ -19883,6 +19879,33 @@ function hetd(s) {
 // ----- Groupes par semestre (onglet Promotions › Groupes) -----
 let _semGroupsData = null;   // {groups: [...], mutualized: {S1:0/1,...}} de l'année consultée
 
+// Groupes réglables d'un semestre : { isMut, tpSep, tdSep, demut, matieres, cols: [[ft, titre]],
+// fts(champ) → colonnes du type }. ft : 2 = promo, 0 = FTP, 1 = ALT.
+// Semestre mutualisé : promo, et chaque face pour les TD / TP distincts ; tout type par face
+// quand des matières sont démutualisées. Semestre non mutualisé : chaque face, et la promo
+// pour les TD / TP communs de ses matières mutualisées (`matieres`). Une séance commune
+// (SAÉ mutualisée…) garde toujours les groupes de la promo.
+function _semGroupesConfig(d, sem) {
+    const isMut = !!(d.mutualized || {})[sem];
+    const tpSep = (d.tp_separate || {})[sem] !== 0;      // défaut : distincts
+    const tdSep = !!(d.td_separate || {})[sem];          // défaut : communs
+    const demut = isMut ? ((d.demut || {})[sem] || []) : [];
+    const matieres = isMut ? [] : ((d.mut_matieres || {})[sem] || []);
+    const communs = (d.communs || {})[sem] || {};
+    const FAM = { td_groups: 'TD', tp_groups: 'TP12', tp8_groups: 'TP8', pt_groups: 'PT' };
+    const fts = champ => {
+        const fam = FAM[champ];
+        const distinct = fam === 'TD' ? tdSep : fam !== 'PT' && tpSep;
+        const promo = (communs[fam] || []).length > 0
+            || (isMut ? !distinct || demut.length > 0 : matieres.length > 0 && fam !== 'PT' && !distinct);
+        const faces = !isMut || distinct || demut.length > 0;
+        return [...(promo ? [2] : []), ...(faces ? [0, 1] : [])];
+    };
+    const vus = new Set(Object.keys(FAM).flatMap(fts));
+    const cols = [[2, vus.has(0) ? 'Promo' : 'Promo (FTP + ALT)'], [0, 'FTP'], [1, 'ALT']].filter(([ft]) => vus.has(ft));
+    return { isMut, tpSep, tdSep, demut, matieres, cols, fts };
+}
+
 // Enseignant : nombre de groupes TD / TP12 / TP8 / PT des deux semestres, en consultation.
 function renderPromotionGroupsLecture(data) {
     const d = data || { groups: [], mutualized: {} };
@@ -19896,23 +19919,19 @@ function renderPromotionGroupsLecture(data) {
     const cell = (h) => `<td style="text-align:center;padding:5px 14px">${h}</td>`;
 
     const semCard = (sem) => {
-        const isMut = !!(d.mutualized || {})[sem];
-        const tpSep = (d.tp_separate || {})[sem] !== 0;
-        let cols;
-        if (!isMut) cols = [[0, 'FTP'], [1, 'ALT']];
-        else if (tpSep) cols = [[2, 'Promo'], [0, 'FTP'], [1, 'ALT']];
-        else cols = [[2, 'Promo (FTP + ALT)']];
-        const rowFts = (isTp) => !isMut ? [0, 1] : (!tpSep ? [2] : (isTp ? [0, 1] : [2]));
-        const row = (label, field, isTp) => `
+        const { isMut, tpSep, matieres, cols, fts } = _semGroupesConfig(d, sem);
+        const row = (label, field) => `
             <tr style="border-top:1px solid #f3f4f6">
                 <td style="padding:5px 14px"><strong>${label}</strong></td>
                 ${cols.map(([ft]) => {
                     const v = get(sem, ft)[field];
-                    return cell(rowFts(isTp).includes(ft) ? `<strong>${v != null ? v : 1}</strong>` : dash);
+                    return cell(fts(field).includes(ft) ? `<strong>${v != null ? v : 1}</strong>` : dash);
                 }).join('')}
             </tr>`;
-        const alt = isMut && !tpSep
-            ? `<div style="font-size:.8rem;color:#9a3412;margin-top:6px">Apprentis : ${get(sem, 2).alt_groups || 1} dernier(s) groupe(s) de TP</div>` : '';
+        const alt = (!tpSep && (isMut || matieres.length)
+            ? `<div style="font-size:.8rem;color:#9a3412;margin-top:6px">Apprentis : ${get(sem, 2).alt_groups || 1} dernier(s) groupe(s) de TP communs</div>` : '')
+            + (matieres.length && cols.some(([ft]) => ft === 2)
+            ? `<div style="font-size:.78rem;color:#6b21a8;margin-top:6px;max-width:260px">Promo : matières mutualisées (${matieres.map(esc).join(', ')})</div>` : '');
         return `
         <div style="background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:12px 14px;min-width:220px">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px">
@@ -19924,10 +19943,10 @@ function renderPromotionGroupsLecture(data) {
                     <tr><th style="padding:5px 14px"></th>${cols.map(([, l]) => `<th style="padding:5px 14px;text-align:center">${l}</th>`).join('')}</tr>
                 </thead>
                 <tbody>
-                    ${row('TD', 'td_groups', false)}
-                    ${row('TP12', 'tp_groups', true)}
-                    ${row('TP8', 'tp8_groups', true)}
-                    ${row('PT', 'pt_groups', false)}
+                    ${row('TD', 'td_groups')}
+                    ${row('TP12', 'tp_groups')}
+                    ${row('TP8', 'tp8_groups')}
+                    ${row('PT', 'pt_groups')}
                 </tbody>
             </table>
             ${alt}
@@ -19955,29 +19974,20 @@ function renderPromotionGroups(data) {
     const td = (h) => `<td style="text-align:center;padding:5px 12px">${h}</td>`;
 
     const semCard = (sem) => {
-        const isMut = !!(_semGroupsData.mutualized || {})[sem];
-        const tpSep = (_semGroupsData.tp_separate || {})[sem] !== 0;   // défaut : distincts
-        // matières démutualisées du semestre mutualisé : groupes de chaque face (TD, TP, PT)
-        const demut = isMut ? ((_semGroupsData.demut || {})[sem] || []) : [];
+        const { isMut, tpSep, tdSep, demut, matieres, cols, fts } = _semGroupesConfig(_semGroupsData, sem);
         const dash = '<span style="color:#d1d5db">—</span>';
-        // Colonnes : non mutualisé → FTP / ALT ; mutualisé → Promo (+ FTP / ALT si TP
-        // distincts, ou pour les matières démutualisées)
-        let cols;             // [ft, label]
-        if (!isMut) cols = [[0, 'FTP'], [1, 'ALT']];
-        else if (tpSep || demut.length) cols = [[2, tpSep ? 'Promo' : 'Promo (FTP + ALT)'], [0, 'FTP'], [1, 'ALT']];
-        else cols = [[2, 'Promo (FTP + ALT)']];
-        // fts autorisés par ligne : TD/PT → Promo si mutualisé ; TP → faces si TP distincts ;
-        // faces aussi pour tout type quand des matières sont démutualisées
-        const rowFts = (isTp) => {
-            if (!isMut) return [0, 1];
-            if (demut.length) return [2, 0, 1];
-            if (!tpSep) return [2];
-            return isTp ? [0, 1] : [2];
-        };
-        const row = (label, field, isTp, title) => `
+        // « TD / TP FTP / ALT distincts » : pour tout le semestre s'il est mutualisé, sinon
+        // pour les matières mutualisées une à une dans leur fiche
+        const distinct = (T, on) => `
+                    <label style="display:flex;align-items:center;gap:6px;font-size:.82rem;cursor:pointer;color:#6b7280"
+                           title="Coché : les ${T} ${isMut ? 'du semestre' : 'des matières mutualisées'} ont des lignes FTP et ALT séparées, avec leurs groupes et leur répartition calendaire. Décoché : une seule ligne ${T} MUT par matière, ${T} communs à la promo.">
+                        <input type="checkbox" data-distinct="${T}" ${on ? 'checked' : ''} onchange="toggleSemesterDistincts('${sem}', '${T}', this)">
+                        ${T} FTP / ALT distincts
+                    </label>`;
+        const row = (label, field, title) => `
             <tr style="border-top:1px solid #f3f4f6">
                 <td style="padding:5px 12px;text-align:center"${title ? ` title="${title}"` : ''}><strong>${label}</strong></td>
-                ${cols.map(([ft]) => td(rowFts(isTp).includes(ft) ? inp(sem, ft, field) : dash)).join('')}
+                ${cols.map(([ft]) => td(fts(field).includes(ft) ? inp(sem, ft, field) : dash)).join('')}
             </tr>`;
         return `
         <div style="background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:14px;min-width:250px">
@@ -19989,13 +19999,11 @@ function renderPromotionGroups(data) {
                         <input type="checkbox" ${isMut ? 'checked' : ''} onchange="toggleSemesterMut('${sem}', this)">
                         Semestre mutualisé
                     </label>
-                    ${isMut ? `
-                    <label style="display:flex;align-items:center;gap:6px;font-size:.82rem;cursor:pointer;color:#6b7280"
-                           title="Distincts : les TP gardent des lignes FTP et ALT séparées (répartition calendaire propre à chaque face). Décoché : une seule ligne TP MUT par matière, TP communs à la promo.">
-                        <input type="checkbox" ${tpSep ? 'checked' : ''} onchange="toggleSemesterTpSep('${sem}', this)">
-                        TP FTP / ALT distincts
-                    </label>` : ''}
-                    ${isMut && !tpSep ? `
+                    ${isMut ? '' : `<span style="font-size:.78rem;color:#6b21a8;max-width:230px">${matieres.length
+                        ? `Matières mutualisées (${matieres.map(esc).join(', ')}) :`
+                        : 'Matières mutualisées (aucune pour l\'instant) :'}</span>`}
+                    ${distinct('TD', tdSep)}${distinct('TP', tpSep)}
+                    ${!tpSep && (isMut || matieres.length) ? `
                     <label style="display:flex;align-items:center;gap:6px;font-size:.82rem;color:#9a3412"
                            title="Nombre de groupes d'apprentis (ALT) dans les TP communs : ils occupent toujours les DERNIERS groupes de la promo.">
                         Groupes apprentis (derniers) :
@@ -20010,15 +20018,18 @@ function renderPromotionGroups(data) {
                     <tr><th style="padding:6px 12px"></th>${cols.map(([,label]) => `<th style="padding:6px 12px;text-align:center">${label}</th>`).join('')}</tr>
                 </thead>
                 <tbody>
-                    ${row('TD', 'td_groups', false)}
-                    ${row('TP12', 'tp_groups', true, 'Matières en TP à 12 étudiants')}
-                    ${row('TP8', 'tp8_groups', true, 'Matières en TP à 8 étudiants (défini dans la fiche matière)')}
-                    ${row('PT', 'pt_groups', false, 'Projet tutoré')}
+                    ${row('TD', 'td_groups')}
+                    ${row('TP12', 'tp_groups', 'Matières en TP à 12 étudiants')}
+                    ${row('TP8', 'tp8_groups', 'Matières en TP à 8 étudiants (défini dans la fiche matière)')}
+                    ${row('PT', 'pt_groups', 'Projet tutoré')}
                 </tbody>
             </table>
             ${demut.length ? `<p style="margin:8px 0 0;font-size:.78rem;color:#6b21a8;max-width:340px">
                 Colonnes FTP / ALT : groupes des matières <b>démutualisées</b> (${demut.map(esc).join(', ')}),
                 qui ont leurs séances FTP et ALT séparées malgré le semestre mutualisé.</p>` : ''}
+            ${!isMut && cols.some(([ft]) => ft === 2) ? `<p style="margin:8px 0 0;font-size:.78rem;color:#6b21a8;max-width:340px">
+                Colonne Promo : groupes des séances <b>communes FTP + ALT</b> des matières mutualisées. Qui est dans quel
+                groupe : d'après la répartition des étudiants, plus bas.</p>` : ''}
         </div>`;
     };
 
@@ -20026,6 +20037,7 @@ function renderPromotionGroups(data) {
         <p style="margin:0 0 10px;font-size:.85rem;color:#6b7280">
             Année ${yg}${ay} : nombre de groupes par semestre — TD, TP12, TP8 et PT. CM = 1 groupe (non éditable).
             Semestre <strong>mutualisé</strong> : les ressources passent en MUT et les groupes valent pour la promo entière.
+            Semestre non mutualisé : une matière se mutualise dans sa fiche, et ses TD / TP sont communs ou distincts selon les cases du semestre.
             Les <strong>SAÉ</strong> ne sont pas concernées (réglage individuel dans la fiche matière).
         </p>
         <div style="display:flex;gap:14px;justify-content:center;flex-wrap:wrap">${sems.map(semCard).join('')}</div>
@@ -20064,21 +20076,21 @@ async function savePromotionGroups() {
 
 async function toggleSemesterMut(sem, checkbox) {
     const target = checkbox.checked;
-    const tpSep = (_semGroupsData.tp_separate || {})[sem] !== 0;
+    const { tpSep, tdSep } = _semGroupesConfig(_semGroupsData, sem);
+    const communs = ['CM', ...(tdSep ? [] : ['TD']), ...(tpSep ? [] : ['TP'])].join(', ');
     const msg = target
-        ? `Passer le semestre ${sem} en MUTUALISÉ ?\n\nLes ressources de ${sem} passent en MUT : leurs CM/TD FTP et ALT sont fusionnés en sessions communes${tpSep ? '' : ', ainsi que leurs TP (TP communs à la promo)'} — les heures de la face FTP sont conservées en cas de doublon. Les groupes seront définis pour la promo entière.\n\nLes SAÉ ne sont pas concernées (réglage individuel dans la fiche matière).`
-        : `Repasser le semestre ${sem} en NON mutualisé ?\n\nLes ressources de ${sem} repassent en non-MUT : leurs CM/TD (et TP communs éventuels) sont recopiés sur les deux faces FTP et ALT.\n\nLes SAÉ ne sont pas concernées (réglage individuel dans la fiche matière).`;
+        ? `Passer le semestre ${sem} en MUTUALISÉ ?\n\nLes ressources de ${sem} passent en MUT : leurs ${communs} FTP et ALT sont fusionnés en sessions communes — les heures de la face FTP sont conservées en cas de doublon. Les groupes seront définis pour la promo entière.\n\nLes SAÉ ne sont pas concernées (réglage individuel dans la fiche matière).`
+        : `Repasser le semestre ${sem} en NON mutualisé ?\n\nLes ressources de ${sem} repassent en non-MUT : leurs séances communes (CM, TD, TP) sont recopiées sur les deux faces FTP et ALT.\n\nLes SAÉ ne sont pas concernées (réglage individuel dans la fiche matière).`;
     if (!confirm(msg)) { checkbox.checked = !target; return; }
     try {
         // Enregistrer d'abord les nb de groupes saisis (la grille va changer de colonnes)
         await savePromotionGroups();
         const r = await api('/semesters/' + sem + '/mutualized' + _grpQ(),
             { method: 'PUT', body: JSON.stringify({ mutualized: target ? 1 : 0 }) });
-        (_semGroupsData.mutualized = _semGroupsData.mutualized || {})[sem] = r.mutualized;
         // Les fiches matière lisent ces flags (state.semesters) : resynchroniser
         // quand l'onglet Groupes et l'onglet Matières visent la même année.
         if (_grpQ() === svcQ()) state.semesters = await api('/semesters' + svcQ());
-        renderPromotionGroups();
+        renderPromotionGroups(await api('/semester-groups' + _grpQ()));
         toast(`${sem} ${r.mutualized ? 'mutualisé' : 'non mutualisé'} — ${r.courses} matière(s) mise(s) à jour`);
     } catch(e) {
         checkbox.checked = !target;
@@ -20086,22 +20098,28 @@ async function toggleSemesterMut(sem, checkbox) {
     }
 }
 
-async function toggleSemesterTpSep(sem, checkbox) {
-    const target = checkbox.checked;   // coché = TP distincts FTP / ALT
+// TD ou TP (T) distincts FTP / ALT, ou communs à la promo : tout le semestre s'il est
+// mutualisé, sinon ses matières mutualisées
+async function toggleSemesterDistincts(sem, T, checkbox) {
+    const target = checkbox.checked;   // coché = distincts FTP / ALT
+    const { isMut, matieres } = _semGroupesConfig(_semGroupsData, sem);
+    const champ = T.toLowerCase() + '_separate';
+    const qui = isMut ? `de ${sem}` : `des matières mutualisées de ${sem} (${matieres.join(', ')})`;
+    const apres = `\n\nVérifiez ensuite le nombre de groupes de ${T}${target ? ' FTP et ALT' : ' de la promo'}, et les cours déjà posés dans le Planning. Les SAÉ ne sont pas concernées.`;
     const msg = target
-        ? `Rendre les TP de ${sem} DISTINCTS FTP / ALT ?\n\nLes lignes TP MUT de chaque ressource sont recopiées sur les deux faces FTP et ALT (répartition calendaire propre à chaque face). Les groupes TP12 / TP8 se définissent alors par face. Les SAÉ ne sont pas concernées.`
-        : `Rendre les TP de ${sem} COMMUNS à la promo ?\n\nLes TP FTP et ALT de chaque ressource sont fusionnés en une seule ligne TP MUT (heures de la face FTP conservées en cas de doublon). Une seule ligne TP dans la répartition calendaire. Les SAÉ ne sont pas concernées.`;
-    if (!confirm(msg)) { checkbox.checked = !target; return; }
+        ? `Rendre les ${T} ${qui} DISTINCTS FTP / ALT ?\n\nChaque ligne ${T} MUT est recopiée sur les deux faces FTP et ALT, qui ont alors leurs groupes et leur répartition calendaire.${apres}`
+        : `Rendre les ${T} ${qui} COMMUNS à la promo ?\n\nLes ${T} FTP et ALT de chaque matière sont fusionnés en une seule ligne ${T} MUT (heures de la face FTP conservées). Les cours ALT de ces ${T} déjà posés dans le Planning sont retirés.${apres}`;
+    // rien à transformer (aucune matière mutualisée) : simple réglage pour les suivantes
+    if ((isMut || matieres.length) && !confirm(msg)) { checkbox.checked = !target; return; }
     try {
         await savePromotionGroups();
-        const r = await api('/semesters/' + sem + '/tp-separate' + _grpQ(),
-            { method: 'PUT', body: JSON.stringify({ tp_separate: target ? 1 : 0 }) });
-        (_semGroupsData.tp_separate = _semGroupsData.tp_separate || {})[sem] = r.tp_separate;
+        const r = await api('/semesters/' + sem + '/' + T.toLowerCase() + '-separate' + _grpQ(),
+            { method: 'PUT', body: JSON.stringify({ [champ]: target ? 1 : 0 }) });
         // Les fiches matière lisent ces flags (state.semesters) : resynchroniser
         // quand l'onglet Groupes et l'onglet Matières visent la même année.
         if (_grpQ() === svcQ()) state.semesters = await api('/semesters' + svcQ());
-        renderPromotionGroups();
-        toast(`TP de ${sem} ${r.tp_separate ? 'distincts FTP / ALT' : 'communs à la promo'}`);
+        renderPromotionGroups(await api('/semester-groups' + _grpQ()));
+        toast(`${T} ${qui} ${r[champ] ? 'distincts FTP / ALT' : 'communs à la promo'}`);
     } catch(e) {
         checkbox.checked = !target;
         toast('Erreur : ' + e.message, 'error');
@@ -20248,7 +20266,8 @@ function repRefreshCell(sid, week, group, td) {
     td.classList.toggle('cell-empty', !h);
     const c = _repDraft.cells.get(repDraftKey(sid, group, week));
     td.classList.toggle('cell-draft', !!c);
-    if (c) td.title = repDraftTitle(c); else td.removeAttribute('title');
+    const titre = repCaseTitre(row ? repSemSpeciale(row, week) : '', c);
+    if (titre) td.title = titre; else td.removeAttribute('title');
     return td;
 }
 
@@ -20717,7 +20736,9 @@ function renderGroupesRepartition() {
         </div>
         <div style="font-size:.8rem;color:#6b7280;margin-bottom:4px">${d.mutualise
             ? `${esc(_grpSem)} mutualisé : une seule répartition pour la promotion (FTP + ALT).`
-            : `${esc(_grpSem)} non mutualisé : FTP et ALT ont chacun leur répartition, avec des groupes indépendants.`}
+            : `${esc(_grpSem)} non mutualisé : FTP et ALT ont chacun leur répartition, avec des groupes indépendants.${
+                ((d.service || {}).communs || {}).TD ? ` Les TD communs des matières mutualisées (${d.service.communs.TD.map(esc).join(', ')})
+                réunissent les FTP et les ALT de même numéro : un TD sans alternant n'est que FTP dans le Planning.` : ''}`}
             ${d.sae ? '' : ' Pas de groupes de SAÉ après le S1.'}
             <span style="color:#9ca3af">(Le réglage « Semestre mutualisé » se fait plus haut.)</span></div>
         ${d.tables.map(t => `<div style="margin-top:12px${plusieurs ? ';border-top:2px solid #f3f4f6;padding-top:10px' : ''}">
@@ -21803,6 +21824,7 @@ async function loadRepartition() {
             vacation_ftp: uniq(sems.flatMap(s => datas[s].special_weeks.vacation_ftp || [])),
             stage_ftp:    uniq(sems.flatMap(s => datas[s].special_weeks.stage_ftp || [])),
             company_alt:  uniq(sems.flatMap(s => datas[s].special_weeks.company_alt || [])),
+            vacances:     uniq(sems.flatMap(s => datas[s].special_weeks.vacances || [])),
         };
 
         // Charge hebdomadaire des promotions (lignes FTP1, ALT1…) : parties d'effectif de
@@ -22119,7 +22141,7 @@ function typeLabelJour(r) {
 
 // ===== Sous-onglets Répartition : annuelle (tous) / journalière (admin) =====
 let _repTab = 'annuelle';
-let _repJourData = null;   // { weeks, rows, special } de la promo choisie
+let _repJourData = null;   // { weeks, rows, special, faces } de la promo choisie (faces : {inscription: 'FTP' | 'ALT'})
 let _repJourJF = {};       // jours fériés et ponts par semaine (jfParSemaine)
 
 function showRepTab(tab) {
@@ -22191,6 +22213,11 @@ function repJourInCohorte(r, cohorte) {
     if (r.formation === 'MUT') {
         if ((r.type || '').toUpperCase() === 'TP' && r.n_groups > 1)
             return cohorte === 'ALT' ? !!r.alt_group : !r.alt_group;
+        // TD mutualisé à plusieurs groupes : la cohorte des étudiants du groupe, d'après les
+        // listes de Promotions › Groupes (un TD sans alternant n'est que FTP)
+        const faces = (_repJourData || {}).faces || {};
+        if ((r.n_groups || 1) > 1 && (r.etudiants || []).some(i => faces[i]))
+            return r.etudiants.some(i => faces[i] === cohorte);
         return true;   // CM/TD/PT mutualisés : communs aux deux cohortes
     }
     return false;
@@ -22232,8 +22259,8 @@ function repJourJFHtml(w) {
 function repJourAbsente(w, cohorte) {
     const sp = (_repJourData && _repJourData.special) || {};
     const dans = k => (sp[k] || []).includes(w);
-    return cohorte === 'FTP' ? dans('vacation_ftp') || dans('stage_ftp')
-         : cohorte === 'ALT' ? dans('company_alt') : false;
+    return dans('vacances') || (cohorte === 'FTP' ? dans('vacation_ftp') || dans('stage_ftp')
+         : cohorte === 'ALT' ? dans('company_alt') : false);
 }
 
 // Semaines où la cohorte a des cours à placer, dans l'ordre de l'année. Sont
@@ -22749,7 +22776,7 @@ function _edtgBarre(w, apercu) {
 
 function edtGenGrilleHtml(slots, w, apercu) {
     const { yg, cohorte } = _edtgVue;
-    const dates = _plDates(w, _edtgFermesEtat), fermes = _plFermes(w, _edtgFermesEtat);
+    const dates = _plDates(w, _edtgFermesEtat), fermes = _plFermesPromo(w, _edtgFermesEtat, yg, cohorte);
     const titre = `S${w}${dates ? ` (du ${_plJJMM(dates[0])} au ${_plJJMM(dates[5])})` : ''} · ${_PL_ANNEES[yg]} · `
         + (cohorte === 'MUT' ? 'promo entière' : cohorte) + (apercu ? ' — aperçu' : ' — EDT enregistré');
     const barre = _edtgBarre(w, apercu);
@@ -22801,6 +22828,18 @@ function _plDates(w, etat) {
     const j4 = new Date(Date.UTC(an, 0, 4));
     const lundi = Date.UTC(an, 0, 4 - (j4.getUTCDay() + 6) % 7 + (w - 1) * 7);
     return [0, 1, 2, 3, 4, 5].map(i => new Date(lundi + i * 86400000));
+}
+
+// Vacances d'une promotion (FTP | ALT ; MUT ou toutes : celles du département) cette semaine ?
+function _plVacances(w, etat, yg, cohorte) {
+    const v = (etat && etat.vacances) || {};
+    return (((v[cohorte] || {})[yg]) || v.etab || []).includes(w);
+}
+// Semaine de vacances : tous ses jours fermés, sans remplacer ses jours fériés
+function _plFermesPromo(w, etat, yg, cohorte) {
+    const f = _plFermes(w, etat);
+    if (_plVacances(w, etat, yg, cohorte)) for (let j = 0; j < 6; j++) f[j] = f[j] || { type: 'vacances', libelle: '' };
+    return f;
 }
 
 // Jours fermés de la semaine : { jour (0 = lundi) : {type, libelle} }
@@ -22952,7 +22991,7 @@ function plEdtHtml(slots, o) {
     for (let d = 0; d < nj; d++) {
         const f = fermes[d], dt = o.dates && o.dates[d];
         tete += `<div class="pl-jour-t${f ? ' ferme' : ''}">${_EDTG_JOURS[d]}${dt ? ' ' + _plJJMM(dt) : ''}${
-            f ? `<span>${f.type === 'pont' ? 'Pont' : 'Férié'}${f.libelle ? ' · ' + esc(f.libelle) : ''}</span>` : ''}</div>`;
+            f ? `<span>${{ pont: 'Pont', vacances: 'Vacances' }[f.type] || 'Férié'}${f.libelle ? ' · ' + esc(f.libelle) : ''}</span>` : ''}</div>`;
         const cours = vus.filter(s => s.day_of_week === d)
             .map(s => ({ s, d: _plMin(s.start_time), f: _plMin(s.end_time) }))
             .sort((a, b) => a.d - b.d || b.f - a.f);
@@ -23251,15 +23290,16 @@ function _plRendreSemaines() {
         const d = _plDates(s.semaine, _pl.fermes);
         const t = `S${s.semaine}${d ? ' · du ' + _plJJMM(d[0]) + ' au ' + _plJJMM(d[5]) : ''}`
             + (s.creneaux ? ` · ${s.creneaux} créneaux` : " · pas d'EDT généré") + (fer.has(s.semaine) ? ' · jour férié ou pont' : '')
+            + (_plVacances(s.semaine, _pl.fermes) ? ' · vacances : aucun cours' : '')
             + (s.incertains ? ` · ${s.incertains} cours d'Hyperplanning à définir` : '');
         return `<button type="button" class="pl-sem${s.creneaux ? ' edt' : ''}${fer.has(s.semaine) ? ' fer' : ''}${
-            s.incertains ? ' inc' : ''}${s.semaine === _pl.semaine ? ' sel' : ''}" title="${t}" onclick="plSemaine(${s.semaine})">${s.semaine}</button>`;
+            _plVacances(s.semaine, _pl.fermes) ? ' vac' : ''}${s.incertains ? ' inc' : ''}${s.semaine === _pl.semaine ? ' sel' : ''}" title="${t}" onclick="plSemaine(${s.semaine})">${s.semaine}</button>`;
     }).join('') + nav(suiv, 'suivante');
 }
 
 function _plRendre() {
     const zone = document.getElementById('pl-content'), w = _pl.semaine;
-    const dates = _plDates(w, _pl.fermes), fermes = _plFermes(w, _pl.fermes);
+    const dates = _plDates(w, _pl.fermes), fermes = _plFermesPromo(w, _pl.fermes);
     _plRendreFiltres();
     const modif = adminPower('svc:planning'), tous = _plTous();
     const nInc = (_pl.hors || []).filter(s => s.hors.nature === 'incertain').length;
@@ -23311,7 +23351,7 @@ function _plRendre() {
         const nap = ap.reduce((a, x) => a + x.n, 0);
         return `<div class="pl-promo"><div class="pl-promo-t">${_PL_ANNEES[yg]} — ${c === 'MUT' ? 'FTP + ALT (promotion mutualisée)' : c}
             <span class="edtg-note">${n} cours${nap ? ` · ${nap} à positionner` : ''}</span></div>${
-            _plBandeAPlacer(ap, modif)}${plEdtHtml(tous, { ...o, yg, cohorte: c })}</div>`;
+            _plBandeAPlacer(ap, modif)}${plEdtHtml(tous, { ...o, yg, cohorte: c, fermes: _plFermesPromo(w, _pl.fermes, yg, c) })}</div>`;
     }).join('');
     if (sans.length === grilles.length) html += vide;
     else if (sans.length) html += `<p class="edtg-note">Sans cours cette semaine${_plFiltreActif() ? ' avec ces filtres' : ''} :
@@ -24688,6 +24728,7 @@ async function loadRepJour() {
         _repJourJF = jfParSemaine(fermes && fermes.jours);
         state.mutSemesters = sg.mutualized || {};
         state.tpSeparate = sg.tp_separate || {};
+        state.tdSeparate = sg.td_separate || {};
         // Semaines déjà posées / optimisées à l'EDT pour cette année de promotion,
         // cohorte par cohorte (suivi d'avancement) — absentes = il reste à les planifier.
         _repJourSuivi = {};
@@ -24710,10 +24751,10 @@ async function loadRepJour() {
         const rows = datas.flatMap(d => d.rows || []);
         // Semaines de vacances / stage (FTP) et d'entreprise (ALT) de l'année de promo
         const special = {};
-        ['vacation_ftp', 'stage_ftp', 'company_alt'].forEach(k => {
+        ['vacances', 'vacation_ftp', 'stage_ftp', 'company_alt'].forEach(k => {
             special[k] = [...new Set(datas.flatMap(d => (d.special_weeks || {})[k] || []))];
         });
-        _repJourData = { weeks, rows, special };
+        _repJourData = { weeks, rows, special, faces: Object.assign({}, ...datas.map(d => d.faces_etudiants || {})) };
         // Semaine voulue : celle déjà choisie, sinon la semaine courante. Elle sert à
         // proposer la cohorte, dont dépend la liste des semaines affichées.
         const cur = parseInt(document.getElementById('repj-week').value);
@@ -25429,7 +25470,18 @@ function recomputePromoCell(promoKey, week) {
     else th.removeAttribute('style');
 }
 
-function renderRepartition({ weeks, rows, special_weeks, specialBySem }) {
+// Semaine particulière d'une ligne du tableau (calendrier de l'année de SON semestre) ; un
+// groupe d'apprentis d'un TP commun suit les ALT
+function repSemSpeciale(r, w) {
+    const d = _repartitionData || {};
+    return semSpeciale((d.specialBySem || {})[r.semester] || d.special_weeks, w, r.alt_group ? 'ALT' : r.formation);
+}
+function repCaseTitre(spe, dc) {
+    return [spe === 'w-vacation' ? 'Vacances : aucun cours ne peut y être placé' : _SEM_SPE_LIB[spe], dc && repDraftTitle(dc)]
+        .filter(Boolean).join('\n');
+}
+
+function renderRepartition({ weeks, rows }) {
     const el = document.getElementById('repartition-table');
     // Listes Formation / Enseignant / Matière (cases à cocher) et Salle recalculées à
     // chaque affichage, d'après les lignes des semestres choisis. MUT reste visible tant
@@ -25442,10 +25494,6 @@ function renderRepartition({ weeks, rows, special_weeks, specialBySem }) {
     if (!rows.length) { el.innerHTML = '<div class="empty">Aucune donnée</div>'; return; }
     if (formFilter === 'aucune') { el.innerHTML = '<div class="empty">Aucune formation cochée (liste FTP / ALT).</div>'; return; }
 
-    const emptySp = { vacation_ftp: [], stage_ftp: [], company_alt: [] };
-    const spBy = specialBySem || {};
-    // Semaines spéciales applicables à une matière, selon SON semestre (calendrier par année).
-    const spFor = sem => spBy[sem] || special_weeks || emptySp;
     const typeColors = { CM: 'badge-cm', TD: 'badge-td', TP: 'badge-tp', PT: 'badge-pt', DS: 'badge-ds', AAR: 'badge-aar' };
     const selected = (_repartitionData && _repartitionData.selected) || [];
     const showSem = selected.length > 1; // affiche le code semestre dès que plusieurs semestres
@@ -25543,27 +25591,6 @@ function renderRepartition({ weeks, rows, special_weeks, specialBySem }) {
     const sTh = (c) =>
         `<th class="s-col col-week" style="left:${c.left}px">${c.label}</th>`;
 
-    // Classe semaine pour les EN-TÊTES (jamais colorée)
-    // Classe semaine pour les DONNÉES, selon la formation
-    function weekDataCls(w, formCls, sem) {
-        const sp = spFor(sem);
-        if (formCls === 'row-mut') {
-            // CM/TD mutualisés (FTP+ALT) : on conserve aussi le bleu « entreprise » (ALT)
-            const ftpSpecial = (sp.stage_ftp || []).includes(w) || (sp.vacation_ftp || []).includes(w);
-            const altCompany = (sp.company_alt || []).includes(w);
-            if (ftpSpecial && altCompany)             return 'w-both';
-            if (altCompany)                           return 'w-company';
-            if ((sp.stage_ftp || []).includes(w))     return 'w-stage';
-            if ((sp.vacation_ftp || []).includes(w))  return 'w-vacation';
-        } else if (formCls === 'row-ftp') {
-            if ((sp.stage_ftp || []).includes(w))     return 'w-stage';
-            if ((sp.vacation_ftp || []).includes(w))  return 'w-vacation';
-        } else if (formCls === 'row-alt') {
-            if ((sp.company_alt || []).includes(w))   return 'w-company';
-        }
-        return '';
-    }
-
     // Numéro de semaine, et repère F / P d'un jour férié ou d'un pont (dates au survol)
     const headerWeeks = weeks.map((w, i) => `<th class="col-week${sepCls(i)}">${w}${jfRepere(_repJF[w])}</th>`).join('');
     const hasDraft = _repDraft.cells.size > 0;
@@ -25594,8 +25621,10 @@ function renderRepartition({ weeks, rows, special_weeks, specialBySem }) {
             const h = r.by_week[w];
             // Case modifiée dans le brouillon, pas encore enregistrée
             const dc = hasDraft && _repDraft.cells.get(repDraftKey(sid, grp, w));
-            const cls = weekDataCls(w, formCls, r.semester) + sepCls(i) + (dc ? ' cell-draft' : '');
-            const attrs = `data-sid="${sid}" data-week="${w}" data-group="${grp}"${dsRep(w)}${dc ? ` title="${esc(repDraftTitle(dc))}"` : ''}`;
+            const spe = repSemSpeciale(r, w);
+            const cls = spe + sepCls(i) + (dc ? ' cell-draft' : '');
+            const titre = repCaseTitre(spe, dc);
+            const attrs = `data-sid="${sid}" data-week="${w}" data-group="${grp}"${dsRep(w)}${titre ? ` title="${esc(titre)}"` : ''}`;
             return h ? `<td class="cell-hours ${cls}" ${attrs}>${h}</td>`
                      : `<td class="cell-empty ${cls}" ${attrs}>·</td>`;
         }).join('');
@@ -25786,10 +25815,13 @@ function renderRepartition({ weeks, rows, special_weeks, specialBySem }) {
     };
     const anyCode = weeks.some(w => codeForWeek(w));
     const CODES_H = 66;   // hauteur réelle de la ligne .hrow-codes (CSS : 64px + bordures), mesurée
+    // Couleurs des semaines particulières du tableau affiché, en légende sous « Commentaires »
+    const legende = ['w-vacation', 'w-stage', 'w-company', 'w-both'].filter(c => bodyRows.includes(c));
     let codesHeaderRow = '';
-    if (anyCode) {
+    if (anyCode || legende.length) {
         codesHeaderRow = `<tr class="hrow-codes">
-            <th class="s-col" colspan="${fixedSpan}" style="left:0">Commentaires</th>
+            <th class="s-col" colspan="${fixedSpan}" style="left:0">Commentaires${
+                legende.length ? `<div class="sem-legende">${semLegende(legende)}</div>` : ''}</th>
             ${weeks.map((w, i) => { const t = codeForWeek(w); return `<th class="col-week${sepCls(i)}"><span class="rep-code" title="${esc(t)}">${esc(t)}</span></th>`; }).join('')}
         </tr>`;
     }
@@ -25860,6 +25892,10 @@ function repCellStep(e, dir) {
     const slot = parseFloat(td.closest('tr').dataset.slot) || 1.5;
     const r = repRowFor(sid, group);
     const cur = (r && r.by_week[week]) || 0;
+    if (dir > 0 && r && repSemSpeciale(r, week) === 'w-vacation') {
+        toast(`S${week} : vacances, aucun cours ne peut y être placé (Promotions › Calendrier)`, 'error');
+        return;
+    }
     repEditCell(sid, week, group, Math.max(0, Math.round((cur + dir * slot) * 100) / 100));
 }
 
@@ -27258,15 +27294,16 @@ function _redtCases(row) {
     const couvertes = toutes ? null : _redtCouvertes(row);
     const colonnes = new Set(_repartitionData.weeks || []);
     const out = [];
-    let horsColonnes = 0;
+    let horsColonnes = 0, enVacances = 0;
     new Set([...Object.keys(row.by_week || {}), ...Object.keys(edt)].map(Number)).forEach(w => {
         if (couvertes && !couvertes.has(w)) return;
         const from = row.by_week[w] || 0, to = edt[w] || 0;
         if (Math.abs(from - to) < 1e-9) return;
         if (!colonnes.has(w)) { horsColonnes += to; return; }   // semaine hors de l'année : pas de case
+        if (to > from && repSemSpeciale(row, w) === 'w-vacation') { enVacances += to - from; return; }
         out.push({ sid: row.session_id, week: w, group: row.group_index || 1, from, to });
     });
-    return { cells: out, horsColonnes, edtTotal: Object.values(edt).reduce((a, h) => a + h, 0) };
+    return { cells: out, horsColonnes, enVacances, edtTotal: Object.values(edt).reduce((a, h) => a + h, 0) };
 }
 
 // Semaines en plages, dans l'ordre des colonnes : « S36–S42, S45–S51, S1–S3 »
@@ -27300,13 +27337,14 @@ function redtRendre() {
     lignes.forEach(r => {
         let m = mats.get(r.course_id);
         if (!m) mats.set(r.course_id, m = { cid: r.course_id, code: r.course_code, nom: r.course_name, sem: r.semester,
-                                             lignes: 0, rep: 0, edt: 0, cells: [], horsColonnes: 0 });
+                                             lignes: 0, rep: 0, edt: 0, cells: [], horsColonnes: 0, enVacances: 0 });
         const c = _redtCases(r);
         m.lignes++;
         m.rep += Object.values(r.by_week || {}).reduce((a, h) => a + h, 0);
         m.edt += c.edtTotal;
         m.cells.push(...c.cells);
         m.horsColonnes += c.horsColonnes;
+        m.enVacances += c.enVacances;
     });
     _redt.mats = mats;
     const liste = [...mats.values()];
@@ -27340,7 +27378,8 @@ function redtRendre() {
             <td>${fmt(m.rep)} h</td>
             <td style="${ecart ? 'color:#b45309;font-weight:600' : ''}">${fmt(m.edt)} h</td>
             <td>${diff ? m.cells.length : '<span class="edtg-note">identique</span>'}${
-                m.horsColonnes ? ` <span class="edtg-note" title="Cours posés hors des semaines de l'année : pas de case pour eux">(+ ${fmt(m.horsColonnes)} h hors année)</span>` : ''}</td>
+                m.horsColonnes ? ` <span class="edtg-note" title="Cours posés hors des semaines de l'année : pas de case pour eux">(+ ${fmt(m.horsColonnes)} h hors année)</span>` : ''}${
+                m.enVacances ? ` <span class="edtg-note" title="Cours de l'EDT posés une semaine de vacances de la promotion (Promotions › Calendrier) : non repris">(+ ${fmt(m.enVacances)} h en vacances, non reprises)</span>` : ''}</td>
         </tr>`;
     });
     h += '</tbody></table></div>';

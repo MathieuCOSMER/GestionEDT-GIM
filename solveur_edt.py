@@ -204,13 +204,14 @@ def _par_groupe(tt):
     return tt.startswith('TP') or tt == 'TD'
 
 
-def _nb_groupes(sg, mut, tpsep, sem, ft, tt, tp_type, demut=False):
+def _nb_groupes(sg, mut, separes, sem, ft, tt, tp_type, demut=False):
     """Nombre de groupes d'une séance — même règle que app._group_multiplier (une matière
-    démutualisée dans un semestre mutualisé, `demut`, garde les groupes de sa face)."""
+    démutualisée dans un semestre mutualisé, `demut`, garde les groupes de sa face ; de
+    même les TD / TP distincts FTP / ALT, `separes` : {(semestre, 'TD' | 'TP')})."""
     tt = _norm_type(tt)
     if tt == 'CM':
         return 1
-    if sem in mut and not (tt.startswith('TP') and sem in tpsep) and not (demut and ft in (0, 1)):
+    if sem in mut and (sem, 'TP' if tt.startswith('TP') else tt) not in separes and not (demut and ft in (0, 1)):
         ft = 2
     groupes = sg.get((sem, ft))
     if not groupes:
@@ -439,7 +440,10 @@ class Donnees:
                     'TD': r.get('td_groups'), 'TP': r.get('tp_groups'), 'TP8': r.get('tp8_groups'),
                     'PT': r.get('pt_groups'),
                     'ALT': r.get('alt_groups') if r.get('alt_groups') is not None else 1}
-        self.mut, self.tpsep = set(), set()
+        # semestres mutualisés ; types distincts FTP / ALT (Promotions › Groupes) d'un semestre
+        # mutualisé ou des matières mutualisées d'un autre : {(semestre, 'TD' | 'TP')}
+        self.mut, self.separes = set(), set()
+        self.faces_groupes = {}          # {séance: {groupe: faces de ses étudiants}}, cf. lire_listes
         # matières démutualisées dans un semestre mutualisé (courses.demutualisee) : groupes de leur face
         try:
             self.demut = {r['id'] for r in _rows(db, 'SELECT id FROM courses WHERE COALESCE(demutualisee, 0) = 1')}
@@ -449,7 +453,9 @@ class Donnees:
             if r.get('mutualized'):
                 self.mut.add(r['code'])
             if r.get('tp_separate') is None or r.get('tp_separate'):
-                self.tpsep.add(r['code'])
+                self.separes.add((r['code'], 'TP'))
+            if r.get('td_separate'):
+                self.separes.add((r['code'], 'TD'))
 
         self.gt = defaultdict(dict)
         if _table_existe(db, 'course_group_teachers'):
@@ -511,6 +517,7 @@ class Donnees:
         self.jours_fermes = None if liste is None else {
             date.fromisoformat(j['date']): j['libelle'] or ('pont' if j['type'] == 'pont' else 'férié')
             for j in liste}
+        self.vacances = lire_vacances(db)      # semaines de vacances : aucun cours ne s'y place
 
         # Contraintes des promotions (Service › Contraintes › Promotions) :
         # {(année, face): {'bornes': (début, fin) | None, 'dejeuner': (début, fin, libre) | None
@@ -533,6 +540,11 @@ class Donnees:
                                    int(r['week_number'])): r['grille']
                                   for r in _rows(db, 'SELECT * FROM promo_timing_grilles')}
         self._pref_promo = {}
+
+    def en_vacances(self, public, semaine):
+        """Promotions du public en vacances cette semaine : ['BUT1 FTP', …]."""
+        return [f'BUT{an} {face}' for an, face in sorted({(p[0], p[1]) for p in public}, key=str)
+                if semaine in self.vacances.get((an, face), ())]
 
     def pref_promo(self, an, face, tt, semaine):
         """(créneaux interdits, coût par créneau) d'un type de séance pour la promotion
@@ -652,22 +664,53 @@ class Donnees:
         s = self.salle_par_nom.get(n)
         return ('R', s['id']) if s else ('X', n)
 
-    def public(self, annee, ft, g, n, sem, tt=''):
-        """Part de l'effectif concernée : ((annee, face, min, max), …)."""
+    def lire_listes(self, etudiants):
+        """Faces (FTP, ALT) des étudiants de chaque groupe d'après Promotions › Groupes
+        (`etudiants` : {'seances': {(séance, groupe): inscriptions}, 'faces': {inscription:
+        face}}) : un TD mutualisé sans alternant n'est alors que FTP (cf. `public`)."""
+        faces = (etudiants or {}).get('faces') or {}
+        self.faces_groupes = defaultdict(dict)
+        for (sid, g), ids in ((etudiants or {}).get('seances') or {}).items():
+            if g:
+                self.faces_groupes[sid][g] = {faces.get(i) for i in ids} & {'FTP', 'ALT'}
+
+    def _public_listes(self, annee, sid, g, n):
+        """Public du groupe g d'une séance mutualisée à n groupes d'après les listes : les
+        faces qu'il compte, chacune répartie entre les seuls groupes qui en ont. None si un
+        des groupes n'a pas sa liste."""
+        fg = self.faces_groupes.get(sid) or {}
+        if n < 2 or not all(fg.get(k) for k in range(1, n + 1)):
+            return None
+        out = []
+        for face in ('FTP', 'ALT'):
+            avec = [k for k in range(1, n + 1) if face in fg[k]]
+            if g in avec:
+                j = avec.index(g)
+                out.append((annee, face, Fraction(j, len(avec)), Fraction(j + 1, len(avec))))
+        return tuple(out)
+
+    def public(self, annee, ft, g, n, sem, tt='', sid=None):
+        """Part de l'effectif concernée : ((annee, face, min, max), …). `sid` : la séance,
+        pour lire ses groupes dans les listes d'étudiants (`lire_listes`)."""
         part = (Fraction(g - 1, n), Fraction(g, n))
         if ft in FACES:
             return ((annee, FACES[ft], *part),)
         if ft == 2:
-            # TP mutualisé à TP communs : les apprentis occupent les DERNIERS groupes
+            # TP mutualisé à TP communs (semestre mutualisé, ou matière mutualisée d'un autre
+            # semestre) : les apprentis occupent les DERNIERS groupes
             # (cf. app.py, /api/repartition : is_common_mut / alt_group)
-            if _norm_type(tt).startswith('TP') and sem in self.mut and sem not in self.tpsep and n > 1:
+            if _norm_type(tt).startswith('TP') and (sem, 'TP') not in self.separes and n > 1:
                 k_alt = max(0, min(int((self.sg.get((sem, 2)) or {}).get('ALT') or 0), n))
                 n_ftp = n - k_alt
                 if g <= n_ftp:
                     return ((annee, 'FTP', Fraction(g - 1, n_ftp), Fraction(g, n_ftp)),)
                 j = g - n_ftp
                 return ((annee, 'ALT', Fraction(j - 1, k_alt), Fraction(j, k_alt)),)
-            # CM / TD / PT mutualisés (et TP MUT distincts) : groupes mixtes FTP + ALT
+            # CM / TD / PT mutualisés (et TP MUT distincts) : les faces que les listes d'étudiants
+            # donnent à ce groupe, sinon groupes mixtes FTP + ALT
+            p = self._public_listes(annee, sid, g, n) if sid is not None else None
+            if p:
+                return p
             return ((annee, 'FTP', *part), (annee, 'ALT', *part))
         return ((annee, f'AUTRE{ft}', Fraction(0), Fraction(1)),)
 
@@ -730,7 +773,7 @@ def evenements_semaine(db, don, semaine, avert, hors_calcul=False):
         if tt in TYPES_HORS_CALCUL and not hors_calcul:
             continue
         ft = r['formation_type'] if r['formation_type'] is not None else 0
-        n = _nb_groupes(don.sg, don.mut, don.tpsep, r['sem'], ft, tt, r['tp_type'], r['course_id'] in don.demut)
+        n = _nb_groupes(don.sg, don.mut, don.separes, r['sem'], ft, tt, r['tp_type'], r['course_id'] in don.demut)
         gi = int(r['group_index'] or 1)
         if _par_groupe(tt):
             if gi > n:
@@ -770,7 +813,7 @@ def evenements_semaine(db, don, semaine, avert, hors_calcul=False):
                     idx=len(evts), session_id=r['sid'], course_id=r['course_id'], code=r['code'], type=tt,
                     formation=ft, annee=r['year_group'], groupe=g, nb_groupes=nn, rang=k, lon=lon,
                     enseignant=ens, salle=don.salle_de(r['room_name']),
-                    public=don.public(r['year_group'], ft, g, nn, r['sem'], tt), semestre=r['sem']))
+                    public=don.public(r['year_group'], ft, g, nn, r['sem'], tt, r['sid']), semestre=r['sem']))
     return evts
 
 
@@ -798,7 +841,7 @@ def catalogue_seances(db, don):
         if not tt:
             continue
         ft = r['formation_type'] if r['formation_type'] is not None else 0
-        n = _nb_groupes(don.sg, don.mut, don.tpsep, r['sem'], ft, tt, r['tp_type'], r['course_id'] in don.demut)
+        n = _nb_groupes(don.sg, don.mut, don.separes, r['sem'], ft, tt, r['tp_type'], r['course_id'] in don.demut)
         lon = max(1, round(float(r['slot_duration'] or 1.5) * 60 / reg.pas))
         for g in range(1, n + 1):
             ens = don.gt.get(r['sid'], {}).get(g, r['teacher_id'])
@@ -808,7 +851,7 @@ def catalogue_seances(db, don):
                 idx=len(out), session_id=r['sid'], course_id=r['course_id'], code=r['code'], type=tt,
                 formation=ft, annee=r['year_group'], groupe=g, nb_groupes=n, rang=0, lon=lon,
                 enseignant=ens, salle=don.salle_de(r['room_name']),
-                public=don.public(r['year_group'], ft, g, n, r['sem'], tt), semestre=r['sem'])
+                public=don.public(r['year_group'], ft, g, n, r['sem'], tt, r['sid']), semestre=r['sem'])
     return out
 
 
@@ -905,7 +948,8 @@ def occupations_fixes(db, don, semaine):
 def publics_creneaux(db, creneaux, don=None):
     """Ajoute à chaque créneau enregistré (course_session_id, group_index) ses publics :
     [[année, 'FTP'|'ALT'], …] — mêmes règles de groupes que le solveur (un TP mutualisé
-    à TP communs n'est que FTP ou qu'ALT selon son groupe). Sert à la vue Planning."""
+    à TP communs n'est que FTP ou qu'ALT selon son groupe ; un TD mutualisé aussi, d'après
+    les listes d'étudiants lues par `don`). Sert à la vue Planning."""
     don = don or Donnees(db, lire_reglages({}))
     info = {r['sid']: r for r in _rows(db, '''
         SELECT cs.id AS sid, cs.course_id, cs.teaching_type, cs.formation_type, c.tp_type, s.code AS sem, s.year_group
@@ -918,8 +962,8 @@ def publics_creneaux(db, creneaux, don=None):
         tt = _norm_type(r['teaching_type'])
         ft = r['formation_type'] if r['formation_type'] is not None else 0
         g = int(c.get('group_index') or 1)
-        n = max(_nb_groupes(don.sg, don.mut, don.tpsep, r['sem'], ft, tt, r['tp_type'], r['course_id'] in don.demut), g)
-        c['publics'] = sorted({(a, f) for a, f, _, _ in don.public(r['year_group'], ft, g, n, r['sem'], tt)})
+        n = max(_nb_groupes(don.sg, don.mut, don.separes, r['sem'], ft, tt, r['tp_type'], r['course_id'] in don.demut), g)
+        c['publics'] = sorted({(a, f) for a, f, _, _ in don.public(r['year_group'], ft, g, n, r['sem'], tt, r['sid'])})
     return creneaux
 
 
@@ -1063,6 +1107,27 @@ def lire_jours_fermes(db):
             continue
         out.append({'date': d.isoformat(), 'type': j.get('type') if j.get('type') in TYPES_JOUR_FERME else 'ferie',
                     'libelle': str(j.get('libelle') or '')})
+    return out
+
+
+def lire_vacances(db):
+    """Semaines de vacances du Calendrier (Promotions › Calendrier), où aucun cours ne se place :
+    {'etab': semaines, (année d'étude, 'FTP' | 'ALT'): semaines}.
+    'etab' : vacances du département, aucune promotion n'a cours (une au moins est en vacances,
+    les autres en stage ou en entreprise ; une promotion sans calendrier saisi ne compte pas).
+    Les FTP ont en plus leurs propres semaines de vacances ; les alternants n'ont que celles
+    du département (le reste du temps hors de l'IUT, ils sont en entreprise)."""
+    cal = defaultdict(set)
+    if _table_existe(db, 'special_calendar'):
+        for r in db.execute('SELECT week_number, week_type FROM special_calendar'):
+            cal[r[1]].add(int(r[0]))
+    vac = {a: cal[f'vacation_ftp_y{a}'] for a in (1, 2, 3)}
+    absences = [x for a in (1, 2, 3) for x in (vac[a] | cal[f'stage_ftp_y{a}'], cal[f'company_alt_y{a}']) if x]
+    etab = {w for w in set().union(*vac.values()) if all(w in x for x in absences)}
+    out = {'etab': etab}
+    for a in (1, 2, 3):
+        out[(a, 'FTP')] = vac[a] | etab
+        out[(a, 'ALT')] = set(etab)
     return out
 
 
@@ -1229,6 +1294,12 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
                 avert.append(f'S{semaine} · {e.libelle} ({JOURS[d] if 0 <= d < 6 else "?"} '
                              f'{_hhmm(reg.debut + u * reg.pas)}) : cours figé qui ne peut plus rester à sa place '
                              f'({"enseignant pris par une autre année" if pris else "jour fermé ou créneau bloqué"})')
+            continue
+        vac = don.en_vacances(e.public, semaine)
+        if vac:
+            debuts[e.idx] = []
+            avert.append(f'S{semaine} · {e.libelle} : non placé, semaine de vacances ({", ".join(vac)} ; '
+                         'Promotions › Calendrier)')
             continue
         interdit = don.dispos_de(e.enseignant, semaine)[0] if e.enseignant else set()
         # horaires et créneaux « indisponible » de sa promotion pour ce type de séance
@@ -1970,6 +2041,7 @@ def generer(db, data, etudiants=None):
     t_debut = time.monotonic()
     avert = []
     don = Donnees(db, reg)
+    don.lire_listes(etudiants)
     semaines = reg.semaines or [r[0] for r in db.execute(
         'SELECT DISTINCT week_number FROM weekly_hours WHERE hours > 0')]
     semaines = _ordre_semaines(semaines, don.debut_annee)
@@ -2067,6 +2139,7 @@ def generer(db, data, etudiants=None):
                              'form_type': e.formation,
                              'hours': (e.exact[1] - e.exact[0]) / 60 if e.exact else e.lon * reg.pas / 60,
                              'reason': ('Cours figé : sa place n\'est plus possible' if e.fixe
+                                        else 'Semaine de vacances' if don.en_vacances(e.public, w)
                                         else 'Aucun créneau compatible (enseignant, groupe ou salle)')})
         infos.update({'places': len(placements), 'non_places': len(non_places),
                       'figes': sum(1 for e, _, _ in placements if e.fixe)})

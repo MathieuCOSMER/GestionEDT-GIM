@@ -2810,6 +2810,12 @@ def _apply_migrations(db):
     # pour la répartition calendaire) ou TP communs à la promo (0, ligne TP MUT)
     if 'tp_separate' not in [r[1] for r in db.execute("PRAGMA table_info(semesters)").fetchall()]:
         db.execute("ALTER TABLE semesters ADD COLUMN tp_separate INTEGER NOT NULL DEFAULT 1")
+    # De même pour les TD : distincts (1) ou communs à la promo (0, défaut). Les deux
+    # réglages valent aussi pour les matières mutualisées d'un semestre qui ne l'est pas :
+    # jusque-là leurs TP étaient toujours distincts, quel que soit tp_separate.
+    if 'td_separate' not in [r[1] for r in db.execute("PRAGMA table_info(semesters)").fetchall()]:
+        db.execute("ALTER TABLE semesters ADD COLUMN td_separate INTEGER NOT NULL DEFAULT 0")
+        db.execute("UPDATE semesters SET tp_separate = 1 WHERE mutualized = 0")
 
     # Placement des TP par groupe : chaque groupe (TP12_1, TP12_2, …) a son propre
     # planning hebdomadaire dans la répartition calendaire. On ajoute group_index à
@@ -2925,7 +2931,7 @@ def _apply_migrations(db):
         rf = db.row_factory
         db.row_factory = sqlite3.Row   # _load_semester_groups lit les colonnes par leur nom
         try:
-            sg_map, mut_set, tpsep_set = _load_semester_groups(db)
+            sg_map, mut_set, sep_set = _load_semester_groups(db)
             for r in db.execute('''
                 SELECT cs.id, cs.formation_type, s.code AS semester_code
                 FROM course_sessions cs
@@ -2933,7 +2939,7 @@ def _apply_migrations(db):
                 JOIN semesters s ON c.semester_id = s.id
                 WHERE UPPER(cs.teaching_type) = 'TD'
             ''').fetchall():
-                n = int(_group_multiplier(sg_map, mut_set, tpsep_set, r['semester_code'],
+                n = int(_group_multiplier(sg_map, mut_set, sep_set, r['semester_code'],
                                           r['formation_type'], 'TD') or 1)
                 for gi in range(2, n + 1):
                     db.execute('''
@@ -3965,7 +3971,7 @@ _WRITE_TAB_RULES = [(_re.compile(rx), keys, opts) for rx, keys, opts in [
     (r'^/api/courses/\d+/(teaching-hours|weekly-distribution)$', ['svc:matieres'], ''),
     (r'^/api/course-sessions(/\d+)?$', ['svc:matieres'], ''),
     (r'^/api/matiere-referents$', ['svc:matieres'], ''),
-    (r'^/api/semesters/[^/]+/(mutualized|tp-separate)$', ['promo:groupes'], ''),
+    (r'^/api/semesters/[^/]+/(mutualized|tp-separate|td-separate)$', ['promo:groupes'], ''),
     (r'^/api/semester-groups$', ['promo:groupes'], ''),
     (r'^/api/semesters(/\d+)?(/special-weeks)?$', ['svc:matieres'], ''),
     (r'^/api/weekly-hours(/.*)?$', ['rep:annuelle'], ''),
@@ -4885,6 +4891,7 @@ def _dispos_etat(teacher_id):
             'edt_revoir': _edt_a_revoir(db, teacher_id),
             'liste': [{'semaine': w, 'cours': w in cours} for w in liste],
             'annee': fermes['annee'], 'debut': fermes['debut'],
+            'vacances': _vacances(db)['etab'],         # semaines où aucune promotion n'a cours
             'fermes': [{'semaine': j['semaine'], 'jour': j['jour'], 'type': j['type'],
                         'libelle': j.get('libelle') or ''} for j in fermes['jours']]}
 
@@ -5383,6 +5390,7 @@ def _pt_etat(yg, face, tt):
             'hp': {}, 'hp_source': None, 'hp_date': None,
             'liste': [{'semaine': w, 'cours': w in cours} for w in liste],
             'annee': fermes['annee'], 'debut': fermes['debut'],
+            'vacances': _vacances(db)[face].get(yg, []),
             'fermes': [{'semaine': j['semaine'], 'jour': j['jour'], 'type': j['type'],
                         'libelle': j.get('libelle') or ''} for j in fermes['jours']],
             'horaires': _pt_horaires(db, yg, face)}
@@ -13004,24 +13012,28 @@ def _groupe_tri(nom):
 
 def _groupes_service(pdb, pid, semestre):
     """Réglage des groupes du service pour le semestre (base de l'année universitaire
-    correspondante) : mutualisation, TP distincts, nombre de groupes par face. None si la
-    base de l'année n'existe pas."""
+    correspondante) : mutualisation, TD / TP distincts, nombre de groupes par face, et
+    séances communes FTP + ALT (`communs` : {'TD' | 'TP12' | 'TP8': [codes matière]}).
+    None si la base de l'année n'existe pas."""
     label = _promo_semester_year(pdb, pid, semestre)
     path = db_path_for_year(label) if label else None
     if not (path and os.path.isfile(path)):
         return None
     ydb = _open_connection(path)
     try:
-        sm = ydb.execute('SELECT mutualized, tp_separate FROM semesters WHERE code=?', (semestre,)).fetchone()
+        sm = ydb.execute('SELECT * FROM semesters WHERE code=?', (semestre,)).fetchone()
+        sm = dict(sm) if sm else {}          # td_separate : absente d'une base pas encore migrée
         g = {r['formation_type']: dict(r) for r in ydb.execute(
             'SELECT * FROM semester_groups WHERE semester_code=?', (semestre,))}
+        communs = _seances_communes(ydb).get(semestre, {})
     except sqlite3.Error:
         return None
     finally:
         ydb.close()
-    return {'semestre': semestre, 'annee': label, 'mutualise': bool(sm and sm['mutualized']),
-            'tp_distincts': not sm or sm['tp_separate'] is None or bool(sm['tp_separate']),
-            'groupes': g}
+    return {'semestre': semestre, 'annee': label, 'mutualise': bool(sm.get('mutualized')),
+            'tp_distincts': sm.get('tp_separate') is None or bool(sm['tp_separate']),
+            'td_distincts': bool(sm.get('td_separate')),
+            'communs': communs, 'groupes': g}
 
 def _groupes_attendus(svc, face, famille):
     """Groupes que le service prévoit pour une famille et une face (« FTP », « ALT », ou
@@ -13035,9 +13047,13 @@ def _groupes_attendus(svc, face, famille):
     nb = lambda ft: int((g.get(ft) or {}).get(champ) or 0)
     if face is not None:                       # semestre non mutualisé : la face décide
         n = nb(0 if face == 'FTP' else 1)
-    elif svc.get('tp_distincts') and famille.startswith('TP'):
-        # Promo d'un semestre mutualisé dont les TP restent distincts : chaque face a ses
-        # propres groupes de TP (cf. _group_multiplier), ils s'additionnent.
+        # matières mutualisées à séances communes : les groupes de la promo se proposent aux
+        # deux faces (les alternants dans le TD_2, par exemple)
+        if (svc.get('communs') or {}).get(famille):
+            n = max(n, nb(2))
+    elif (svc.get('tp_distincts') and famille.startswith('TP')) or (svc.get('td_distincts') and famille == 'TD'):
+        # Promo d'un semestre mutualisé dont les TP (ou les TD) restent distincts : chaque
+        # face a ses propres groupes (cf. _group_multiplier), ils s'additionnent.
         n = nb(0) + nb(1)
     else:
         n = nb(2)                              # groupes « Promo »
@@ -13148,7 +13164,8 @@ def _groupes_payload(pdb, pid, semestre, svc=None):
                 for s in eff['students'] if not s.get('hors_annee')]
     return {'semestre': semestre, 'year': year, 'promotion': eff['promotion'].get('name'),
             'mutualise': mutualise, 'sae': semestre == 'S1',
-            'service': {k: svc[k] for k in ('semestre', 'annee', 'mutualise', 'tp_distincts')} if svc else None,
+            'service': {k: svc[k] for k in ('semestre', 'annee', 'mutualise', 'tp_distincts',
+                                              'td_distincts', 'communs')} if svc else None,
             'familles': familles, 'students': students,
             'suivent': {f: src for f, src in _GROUPES_SUIVENT.items()
                         if f in familles and src in familles},
@@ -13762,7 +13779,7 @@ def _repartition_auto(students, regles, sae=None, bloc_unique=False, prefixe='',
 def _groupes_regles_defaut(students, svc, semestre):
     """Réglages proposés : capacités 24 / 12 / 8 et, d'après le réglage du service du
     semestre, le nombre de TD (de la promo si mutualisé, de chaque sous-cohorte sinon) et le
-    traitement des alternants (TP distincts = TP dédiés). Au S1, les alternants qui ont déjà
+    traitement des alternants (TD / TP distincts = groupes dédiés). Au S1, les alternants qui ont déjà
     un groupe de SAÉ sont cochés."""
     actifs = [x for x in students if x['actif']]
     nF = sum(1 for x in actifs if x['formation'] != 'ALT')
@@ -13792,7 +13809,12 @@ def _groupes_regles_defaut(students, svc, semestre):
                     regles['capacites_faces'][face][fam] = max(regles['capacites'][fam],
                                                                math.ceil(effectifs[face] / nb))
         if svc['mutualise']:
-            regles['td_groupes'] = val(2, 'td_groups', regles['td_groupes'])
+            if svc['td_distincts']:          # TD dédiés : ceux des FTP, puis ceux des ALT
+                regles['td_groupes'] = val(0, 'td_groups', 1)
+                regles['alt']['TD'] = 'dedie'
+                regles['alt_groupes']['TD'] = val(1, 'td_groups', 1)
+            else:
+                regles['td_groupes'] = val(2, 'td_groups', regles['td_groupes'])
             if svc['tp_distincts']:
                 regles['alt_groupes'].update(TP12=val(1, 'tp_groups', 1), TP8=val(1, 'tp8_groups', 1))
             else:
@@ -13893,7 +13915,7 @@ def _groupes_auto_service_alertes(apercu, svc):
     for fam in ('TD', 'TP12', 'TP8'):
         if 'PROMO' in apercu:
             l = apercu['PROMO'].get(fam) or []
-            if fam == 'TD' or not svc['tp_distincts']:
+            if not svc['td_distincts' if fam == 'TD' else 'tp_distincts']:
                 cas = [('', 2, len(l))]
             else:
                 cas = [('FTP', 0, sum(1 for c in l if c['FTP'])),
@@ -19819,6 +19841,7 @@ def get_special_calendar():
         for r in cursor.fetchall():
             if r['week_type'] in result:
                 result[r['week_type']].append(r['week_number'])
+        result['vacances'] = _vacances(db)['etab']      # calculé : aucune promotion n'a cours
         return jsonify(result), 200
     except Exception as e:
         return error_response(str(e), 500)
@@ -19871,6 +19894,56 @@ def _jours_fermes_bornes(annee):
         fin = date(y1 + 1, 7, 31)
     return debut, fin
 
+def _vacances(db):
+    """Semaines de vacances (cf. solveur_edt.lire_vacances) : {'etab': [semaines], 'FTP': {année
+    d'étude: [semaines]}, 'ALT': {…}}. Aucun cours ne s'y place (Répartition Calendaire,
+    Planning, « Optimiser l'EDT ») ; un cours déjà posé y reste, signalé."""
+    import solveur_edt
+    v = solveur_edt.lire_vacances(db)
+    return {'etab': sorted(v['etab']),
+            **{face: {a: sorted(v[(a, face)]) for a in (1, 2, 3)} for face in ('FTP', 'ALT')}}
+
+def _ajouts_en_vacances(db, cells):
+    """Cases [(séance, semaine, groupe, heures)] qui AJOUTENT des heures une semaine de vacances
+    de leur promotion : {(séance, semaine, groupe): 'R1.01 TD S43'}. Réduire ou garder des
+    heures déjà posées reste possible. Les groupes d'apprentis d'un TP commun suivent les ALT."""
+    v = _vacances(db)
+    toutes = set().union(*(x for f in ('FTP', 'ALT') for x in v[f].values()))
+    cells = [c for c in cells if c[3] > 0 and c[1] in toutes]
+    if not cells:
+        return {}
+    sg_map, mut_set, sep_set = _load_semester_groups(db)
+    infos, out = {}, {}
+    for sid, wk, grp, h in cells:
+        if sid not in infos:
+            infos[sid] = db.execute('''
+                SELECT cs.formation_type AS ft, UPPER(cs.teaching_type) AS tt, c.code, c.tp_type, s.code AS sem,
+                       s.year_group AS yg, COALESCE(c.demutualisee, 0) AS demut
+                FROM course_sessions cs JOIN courses c ON c.id = cs.course_id
+                JOIN semesters s ON s.id = c.semester_id WHERE cs.id = ?''', (sid,)).fetchone()
+        r = infos[sid]
+        if not r or r['ft'] not in (0, 1, 2):
+            continue
+        alt = r['ft'] == 1
+        if r['ft'] == 2 and r['tt'].startswith('TP') and (r['sem'], 'TP') not in sep_set:
+            n = int(_group_multiplier(sg_map, mut_set, sep_set, r['sem'], 2, r['tt'], r['tp_type'], demut=r['demut']) or 1)
+            alt = n > 1 and grp > n - int((sg_map.get((r['sem'], 2)) or {}).get('ALT', 1) or 0)
+        if wk not in v['ALT' if alt else 'FTP'].get(r['yg'], []):
+            continue
+        a = db.execute('''SELECT hours FROM weekly_hours WHERE course_session_id = ? AND week_number = ?
+                          AND group_index = ?''', (sid, wk, grp)).fetchone()
+        if h > (a['hours'] or 0 if a else 0) + 1e-9:
+            out[(sid, wk, grp)] = f"{r['code']} {r['tt']} S{wk}"
+    return out
+
+def _refus_vacances(db, cells):
+    """Réponse d'erreur si des cases ajoutent des heures en vacances, sinon None."""
+    x = sorted(set(_ajouts_en_vacances(db, cells).values()))
+    if not x:
+        return None
+    return error_response('Semaine de vacances (Promotions › Calendrier), aucun cours ne peut y être placé : '
+                          + ', '.join(x[:8]) + (f' (+{len(x) - 8})' if len(x) > 8 else ''), 400)
+
 def _jours_fermes_etat(db):
     import solveur_edt
     annee = get_current_year()
@@ -19887,7 +19960,7 @@ def _jours_fermes_etat(db):
         return out
     return {'annee': annee, 'definie': jours is not None,
             'jours': enrichi(legaux if jours is None else jours), 'legaux': enrichi(legaux),
-            'debut': debut.isoformat(), 'fin': fin.isoformat()}
+            'debut': debut.isoformat(), 'fin': fin.isoformat(), 'vacances': _vacances(db)}
 
 @app.route('/api/jours-fermes', methods=['GET'])
 def get_jours_fermes():
@@ -20524,6 +20597,7 @@ def _wish_semaines_listes(db):
     sc = {}
     for r in db.execute('SELECT week_number, week_type FROM special_calendar').fetchall():
         sc.setdefault(r['week_type'], set()).add(r['week_number'])
+    etab = set(_vacances(db)['etab'])
     out = {}
     for r in db.execute('SELECT code FROM semesters').fetchall():
         code = r['code'] or ''
@@ -20533,7 +20607,7 @@ def _wish_semaines_listes(db):
             continue
         yg = (int(digits) + 1) // 2           # S1, S2 → 1 ; S3, S4 → 2 ; S5, S6 → 3
         a_debut, a_fin, a_max = year_range_for_yg(cfg, yg)
-        sem = get_valid_school_weeks(debut, fin, a_max) & get_valid_school_weeks(a_debut, a_fin, a_max)
+        sem = (get_valid_school_weeks(debut, fin, a_max) & get_valid_school_weeks(a_debut, a_fin, a_max)) - etab
         ftp = sem - sc.get(f'vacation_ftp_y{yg}', set()) - sc.get(f'stage_ftp_y{yg}', set())
         alt = sem - sc.get(f'company_alt_y{yg}', set())
         cle = lambda w, a_debut=a_debut, a_max=a_max: school_week_key(w, a_debut, a_max)
@@ -20583,7 +20657,7 @@ def get_course_wishes():
                  limites: {FTP, ALT, MUT} | null, semaines: {FTP: [...], ALT: [...], MUT: [...]} | null}}"""
     try:
         db = get_db()
-        sg_map, mut_set, tpsep_set = _load_semester_groups(db)
+        sg_map, mut_set, sep_set = _load_semester_groups(db)
         rank_ft = {ft: i for i, ft in enumerate(_WISH_FORMATIONS)}
         listes = _wish_semaines_listes(db)
         dispo = {code: {f: len(ws) for f, ws in faces.items()} for code, faces in listes.items()}
@@ -20615,7 +20689,7 @@ def get_course_wishes():
             nb = (round((r['posees'] or 0) / slot) if tt == 'DS' and slot > 0
                   else r['nb_sessions'] or (round((r['total_hours'] or 0) / slot) if slot > 0 else 0))
             try:
-                groups = int(_group_multiplier(sg_map, mut_set, tpsep_set, r['semester_code'],
+                groups = int(_group_multiplier(sg_map, mut_set, sep_set, r['semester_code'],
                                                ft, tt, r['tp_type'], demut=r['demut']) or 1)
             except Exception:
                 groups = 1
@@ -20753,7 +20827,7 @@ def _voeux_depuis_repartition(db, course_ids=None):
                    notes: [...]}} ; n_weeks = 0 si rien n'est placé."""
     cfg = get_year_config()
     listes = _wish_semaines_listes(db)
-    sg_map, mut_set, tpsep_set = _load_semester_groups(db)
+    sg_map, mut_set, sep_set = _load_semester_groups(db)
     filtre, args = '', ()
     if course_ids is not None:
         if not course_ids:
@@ -20800,7 +20874,7 @@ def _voeux_depuis_repartition(db, course_ids=None):
         for s in sess:
             tt, ft = s['tt'], s['formation_type']
             try:
-                nb_gr = int(_group_multiplier(sg_map, mut_set, tpsep_set, sem, ft, tt, s['tp_type'],
+                nb_gr = int(_group_multiplier(sg_map, mut_set, sep_set, sem, ft, tt, s['tp_type'],
                                               demut=s['demut']) or 1)
             except Exception:
                 nb_gr = 1
@@ -21169,16 +21243,18 @@ def update_weekly_distribution(course_id):
         if not cursor.fetchone():
             return error_response('Course not found', 404)
 
+        ids = {r['teaching_type']: r['id'] for r in cursor.execute(
+            'SELECT id, teaching_type FROM course_sessions WHERE course_id = ? AND formation_type = ?',
+            (course_id, formation_type)).fetchall()}
+        refus = _refus_vacances(db, [(ids[t], int(w), 1, float(h or 0)) for t in ('CM', 'TD', 'TP', 'PT') if t in ids
+                                     for w, h in (data.get(t) or {}).items()])
+        if refus:
+            return refus
         for ttype in ['CM', 'TD', 'TP', 'PT']:
             week_data = data.get(ttype, {})
-            cursor.execute('''
-                SELECT id FROM course_sessions
-                WHERE course_id = ? AND teaching_type = ? AND formation_type = ?
-            ''', (course_id, ttype, formation_type))
-            session = cursor.fetchone()
-            if not session:
+            session_id = ids.get(ttype)
+            if not session_id:
                 continue
-            session_id = session['id']
             # Groupe 1 uniquement : préserve le placement par groupe des TP et
             # des TD (groupes 2..N édités dans la répartition calendaire).
             cursor.execute('DELETE FROM weekly_hours WHERE course_session_id = ? AND group_index = 1', (session_id,))
@@ -21482,6 +21558,9 @@ def upsert_weekly_hours(session_id, week_number):
         group_index = int(data.get('group_index', 1) or 1)
         db = get_db()
         cursor = db.cursor()
+        refus = _refus_vacances(db, [(session_id, week_number, group_index, hours)])
+        if refus:
+            return refus
         if hours > 0:
             cursor.execute('''
                 INSERT OR REPLACE INTO weekly_hours (course_session_id, week_number, hours, group_index)
@@ -21554,6 +21633,9 @@ def save_weekly_cells():
     except ValueError as e:
         return error_response(str(e))
     db = get_db()
+    refus = _refus_vacances(db, cells)
+    if refus:
+        return refus
     try:
         written, skipped = _write_weekly_cells(db, cells)
         _sync_lignes_aar(db)        # volume des lignes DS / AaR = heures posées
@@ -21583,33 +21665,53 @@ def calculate_hetd(teaching_type, total_hours):
     return total_hours * coefficient
 
 def _load_semester_groups(db):
-    """Retourne ({(semestre, face): {td,tp,tp8,pt,alt}}, {sem mutualisés}, {sem à TP distincts})."""
+    """Retourne ({(semestre, face): {td,tp,tp8,pt,alt}}, {sem mutualisés}, {(sem, 'TD' | 'TP')
+    distincts FTP / ALT})."""
     cur = db.execute('SELECT semester_code, formation_type, td_groups, tp_groups, tp8_groups, pt_groups, alt_groups FROM semester_groups')
     sg = {(r['semester_code'], r['formation_type']): {
         'TD': r['td_groups'], 'TP': r['tp_groups'],
         'TP8': r['tp8_groups'], 'PT': r['pt_groups'],
         'ALT': r['alt_groups'] if r['alt_groups'] is not None else 1,
     } for r in cur.fetchall()}
-    mut, tpsep = set(), set()
-    for r in db.execute('SELECT code, mutualized, tp_separate FROM semesters').fetchall():
+    mut, separes = set(), set()
+    for r in db.execute('SELECT * FROM semesters').fetchall():
         if r['mutualized']:
             mut.add(r['code'])
         if r['tp_separate'] is None or r['tp_separate']:
-            tpsep.add(r['code'])
-    return sg, mut, tpsep
+            separes.add((r['code'], 'TP'))
+        if 'td_separate' in r.keys() and r['td_separate']:
+            separes.add((r['code'], 'TD'))
+    return sg, mut, separes
 
-def _group_multiplier(sg_map, mut_set, tpsep_set, semester_code, formation_type, teaching_type, tp_type=None,
+def _seances_communes(db):
+    """Séances de TD et de TP communes FTP + ALT (face MUT), par semestre :
+    {semestre: {'TD' | 'TP12' | 'TP8': [codes matière]}}. Leurs groupes sont ceux de la
+    « Promo », même quand le semestre n'est pas mutualisé."""
+    out = {}
+    for r in db.execute('''SELECT DISTINCT s.code AS sem, c.code, c.tp_type, UPPER(cs.teaching_type) AS tt
+                           FROM course_sessions cs JOIN courses c ON c.id = cs.course_id
+                           JOIN semesters s ON s.id = c.semester_id
+                           WHERE cs.formation_type = 2 AND UPPER(cs.teaching_type) IN ('TD', 'TP')
+                             AND (cs.nb_sessions > 0 OR cs.total_hours > 0)
+                           ORDER BY c.code''').fetchall():
+        fam = 'TD' if r['tt'] == 'TD' else ('TP8' if r['tp_type'] == 'TP8' else 'TP12')
+        out.setdefault(r['sem'], {}).setdefault(fam, []).append(r['code'])
+    return out
+
+def _group_multiplier(sg_map, mut_set, sep_set, semester_code, formation_type, teaching_type, tp_type=None,
                       demut=False):
     """Nb de groupes pour (semestre, face, type d'enseignement). CM = 1 groupe.
-    Semestre mutualisé : groupes « Promo » (ft=2) pour tout, SAUF les TP quand
-    ils restent distincts FTP/ALT (tp_separate) → groupes de la face, et sauf une
+    Semestre mutualisé : groupes « Promo » (ft=2) pour tout, SAUF les TP ou les TD
+    distincts FTP/ALT (tp_separate, td_separate) → groupes de la face, et sauf une
     matière démutualisée (`demut`, courses.demutualisee) : groupes de sa face.
+    Semestre non mutualisé : groupes de la face ; « Promo » pour les séances
+    communes (ft=2) de ses matières mutualisées.
     Pour les TP, `tp_type` de la matière (TP12/TP8) choisit la ligne."""
     tt = teaching_type.upper().replace(' ', '')
     if tt == 'CM':
         return 1
     ft = formation_type
-    if semester_code in mut_set and not (tt.startswith('TP') and semester_code in tpsep_set) \
+    if semester_code in mut_set and (semester_code, 'TP' if tt.startswith('TP') else tt) not in sep_set \
             and not (demut and formation_type in (0, 1)):
         ft = 2
     groups = sg_map.get((semester_code, ft))
@@ -21653,7 +21755,8 @@ def _placed_by_group(teaching_type):
 @app.route('/api/semester-groups', methods=['GET'])
 def get_semester_groups():
     """Groupes par (semestre, face) + flags « semestre mutualisé ».
-    Retour : {groups: [...], mutualized: {S1: 0/1, ...}}"""
+    Retour : {groups: [...], mutualized, tp_separate, td_separate: {S1: 0/1, ...},
+    demut, mut_matieres: {S2: [codes]}, communs: {S2: {TD: [codes]}}}"""
     try:
         db = get_db()
         cur = db.execute('''
@@ -21661,25 +21764,36 @@ def get_semester_groups():
             FROM semester_groups
             ORDER BY semester_code, formation_type
         ''')
-        mut, tpsep = {}, {}
-        for r in db.execute('SELECT code, mutualized, tp_separate FROM semesters').fetchall():
+        mut, tpsep, tdsep = {}, {}, {}
+        for r in db.execute('SELECT code, mutualized, tp_separate, td_separate FROM semesters').fetchall():
             mut[r['code']] = int(r['mutualized'] or 0)
             tpsep[r['code']] = 1 if (r['tp_separate'] is None or r['tp_separate']) else 0
+            tdsep[r['code']] = 1 if r['td_separate'] else 0
         # matières démutualisées d'un semestre mutualisé : leurs TD / PT comptent les
         # groupes de chaque face (FTP, ALT), à régler à côté de ceux de la promo
         demut = {}
         for r in db.execute('''SELECT s.code, c.code FROM courses c JOIN semesters s ON s.id = c.semester_id
                                WHERE COALESCE(c.demutualisee, 0) = 1 AND s.mutualized = 1 ORDER BY c.code''').fetchall():
             demut.setdefault(r[0], []).append(r[1])
+        # matières mutualisées une à une dans un semestre qui ne l'est pas : les réglages
+        # « TD / TP distincts » valent pour elles, leurs séances communes comptent les
+        # groupes de la promo
+        mut_matieres = {}
+        for r in db.execute('''SELECT s.code, c.code FROM courses c JOIN semesters s ON s.id = c.semester_id
+                               WHERE c.mutualized = 1 AND COALESCE(s.mutualized, 0) = 0
+                                 AND UPPER(COALESCE(c.course_type, '')) != 'SAE' ORDER BY c.code''').fetchall():
+            mut_matieres.setdefault(r[0], []).append(r[1])
         return jsonify({'groups': rows_to_list(cur.fetchall()),
-                        'mutualized': mut, 'tp_separate': tpsep, 'demut': demut}), 200
+                        'mutualized': mut, 'tp_separate': tpsep, 'td_separate': tdsep, 'demut': demut,
+                        'mut_matieres': mut_matieres, 'communs': _seances_communes(db)}), 200
     except Exception as e:
         return error_response(f'Error loading semester groups: {str(e)}', 500)
 
 @app.route('/api/semester-groups', methods=['PUT'])
 def update_semester_groups():
     """Mise à jour bulk des groupes.
-    Body: [{semester_code, formation_type, td_groups, tp_groups, tp8_groups, pt_groups}, ...]"""
+    Body: [{semester_code, formation_type, td_groups, tp_groups, tp8_groups, pt_groups}, ...]
+    Un nombre absent (case que le réglage du semestre n'affiche pas) garde sa valeur."""
     try:
         data = request.get_json()
         if not isinstance(data, list):
@@ -21690,11 +21804,12 @@ def update_semester_groups():
             if sem not in ('S1', 'S2', 'S3', 'S4', 'S5', 'S6'):
                 return error_response(f'Semestre invalide : {sem}')
             ft = int(entry.get('formation_type'))
-            td = max(1, int(entry.get('td_groups', 1)))
-            tp = max(1, int(entry.get('tp_groups', 1)))
-            tp8 = max(1, int(entry.get('tp8_groups', entry.get('tp_groups', 1))))
-            pt = max(1, int(entry.get('pt_groups', 1)))
-            alt = max(1, int(entry.get('alt_groups', 1)))   # nb de groupes apprentis (dernier(s) groupe(s))
+            avant = db.execute('SELECT * FROM semester_groups WHERE semester_code = ? AND formation_type = ?',
+                               (sem, ft)).fetchone()
+            # alt_groups : nb de groupes apprentis (dernier(s) groupe(s))
+            td, tp, tp8, pt, alt = (
+                max(1, int(entry[k] if entry.get(k) is not None else (avant[k] if avant and avant[k] else 1)))
+                for k in ('td_groups', 'tp_groups', 'tp8_groups', 'pt_groups', 'alt_groups'))
             db.execute('''
                 INSERT INTO semester_groups (semester_code, formation_type, td_groups, tp_groups, tp8_groups, pt_groups, alt_groups)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -21768,19 +21883,25 @@ def _semestre_mutualise(db, semester_id):
     return bool(r and r[0])
 
 
+def _types_communs(sem):
+    """Types d'une matière mutualisée stockés en MUT, d'après le réglage du semestre (`sem` :
+    ligne avec tp_separate et td_separate) : CM toujours, TD et TP s'ils sont communs."""
+    return (('CM',) + (() if sem['td_separate'] else ('TD',))
+            + (() if sem['tp_separate'] is None or sem['tp_separate'] else ('TP',)))
+
+
 def _mutualisation_soeurs(db, course_id, demut):
     """Applique aux AUTRES sous-matières de la matière de `course_id` (même semestre,
     même code sans lettre : R1.05a -> R1.05b) le choix de la fiche dans un semestre
     mutualisé : démutualisées (séances MUT des CM / TD / TP recopiées sur FTP et ALT, PT
-    déjà par face) ou remutualisées (CM / TD, et TP si TP communs, fusionnés en MUT ;
+    déjà par face) ou remutualisées (CM, et TD / TP s'ils sont communs, fusionnés en MUT ;
     face FTP gardée en cas de doublon). Les SAÉ en entreprise (face ALT sans heure) ne
     sont pas touchées. -> codes des sous-matières changées."""
-    c = db.execute('''SELECT c.code, c.semester_id, s.mutualized, s.tp_separate FROM courses c
+    c = db.execute('''SELECT c.code, c.semester_id, s.mutualized, s.tp_separate, s.td_separate FROM courses c
                       JOIN semesters s ON s.id = c.semester_id WHERE c.id = ?''', (course_id,)).fetchone()
     if not c or not c['mutualized']:
         return []
     alt_ent = _alt_entreprise_keys(db)
-    tp_sep = c['tp_separate'] is None or c['tp_separate']
     out = []
     for r in db.execute('SELECT id, code, mutualized, COALESCE(demutualisee, 0) AS d FROM courses WHERE semester_id = ? AND id <> ?',
                         (c['semester_id'], course_id)).fetchall():
@@ -21792,7 +21913,7 @@ def _mutualisation_soeurs(db, course_id, demut):
                        (r['id'],))
             out.append(r['code'])
         elif not demut and r['d']:
-            _merge_sessions_to_mut(db, r['id'], ('CM', 'TD') if tp_sep else ('CM', 'TD', 'TP'))
+            _merge_sessions_to_mut(db, r['id'], _types_communs(c))
             db.execute('UPDATE courses SET mutualized = 1, demutualisee = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
                        (r['id'],))
             out.append(r['code'])
@@ -21825,19 +21946,19 @@ def set_semester_mutualized(sem_code):
     Les SAÉ ne sont PAS concernées : elles gardent leur réglage individuel
     (case « Mutualisé » de la fiche matière).
     • Passage en mutualisé : les ressources du semestre passent en MUT ;
-      leurs CM/TD FTP/ALT sont fusionnés en sessions MUT (face FTP prioritaire),
-      et les TP aussi si le semestre est en « TP communs » (tp_separate=0).
+      leurs CM FTP/ALT sont fusionnés en sessions MUT (face FTP prioritaire), ainsi
+      que leurs TD et leurs TP s'ils sont communs (td_separate=0, tp_separate=0).
     • Retour en non mutualisé : les ressources repassent en non-MUT ; les CM/TD
       (et TP MUT éventuels) sont recopiés sur les deux faces FTP et ALT."""
     try:
         sem_code = (sem_code or '').upper()
         db = get_db()
-        srow = db.execute('SELECT id, mutualized, tp_separate FROM semesters WHERE code = ?', (sem_code,)).fetchone()
+        srow = db.execute('SELECT id, mutualized, tp_separate, td_separate FROM semesters WHERE code = ?',
+                          (sem_code,)).fetchone()
         if not srow:
             return error_response('Semestre introuvable', 404)
         target = 1 if (request.get_json() or {}).get('mutualized') else 0
         sid = srow['id']
-        tp_separate = 1 if (srow['tp_separate'] is None or srow['tp_separate']) else 0
 
         # les matières démutualisées dans la fiche restent par face (passage en mutualisé) ;
         # repassé en non mutualisé, le semestre n'en a plus : le marqueur est effacé
@@ -21847,8 +21968,7 @@ def set_semester_mutualized(sem_code):
             (sid,)).fetchall()
         for c in courses:
             if target:
-                types = ('CM', 'TD') if tp_separate else ('CM', 'TD', 'TP')
-                _merge_sessions_to_mut(db, c['id'], types)
+                _merge_sessions_to_mut(db, c['id'], _types_communs(srow))
             else:
                 _split_sessions_from_mut(db, c['id'], ('CM', 'TD', 'TP'))
         db.execute('''UPDATE courses SET mutualized = ?, updated_at = CURRENT_TIMESTAMP
@@ -21865,43 +21985,100 @@ def set_semester_mutualized(sem_code):
     except Exception as e:
         return error_response(f'Error toggling mutualized semester: {str(e)}', 500)
 
-@app.route('/api/semesters/<sem_code>/tp-separate', methods=['PUT'])
-def set_semester_tp_separate(sem_code):
-    """Semestre mutualisé : TP FTP / ALT distincts ou communs. Body : {tp_separate: 0/1}.
+def _reprendre_groupes(db, src, dst, groupes):
+    """Recopie sur la séance `dst` le placement (semaines, heures) et l'enseignant de
+    groupes de la séance `src` ; `groupes` : {groupe de src: groupe de dst}. Un groupe de
+    `dst` déjà placé garde ses semaines et son enseignant."""
+    ens = {r[0]: r[1] for r in db.execute('SELECT id, teacher_id FROM course_sessions WHERE id IN (?, ?)', (src, dst))}
+    propres = _load_group_teachers(db).get(src, {})
+    for g, g2 in groupes.items():
+        if db.execute('SELECT 1 FROM weekly_hours WHERE course_session_id = ? AND group_index = ? AND hours > 0',
+                      (dst, g2)).fetchone():
+            continue
+        db.execute('DELETE FROM weekly_hours WHERE course_session_id = ? AND group_index = ?', (dst, g2))
+        db.execute('''INSERT INTO weekly_hours (course_session_id, week_number, semester_week, hours, group_index)
+                      SELECT ?, week_number, semester_week, hours, ? FROM weekly_hours
+                      WHERE course_session_id = ? AND group_index = ? AND hours > 0''', (dst, g2, src, g))
+        tid = propres.get(g, ens.get(src))
+        if tid and tid != ens.get(dst):
+            db.execute('''INSERT OR REPLACE INTO course_group_teachers (course_session_id, group_index, teacher_id)
+                          VALUES (?, ?, ?)''', (dst, g2, tid))
+
+
+def _type_par_face(db, course_id, tt, separer):
+    """TD ou TP (`tt`) d'une matière mutualisée : distincts (`separer` : la séance MUT devient
+    celle des FTP, recopiée pour les ALT) ou communs (FTP et ALT fusionnées en MUT, heures
+    FTP gardées). Le placement des alternants suit : ils ont les DERNIERS groupes de la promo."""
+    r = db.execute('''SELECT s.code, c.tp_type FROM courses c JOIN semesters s ON s.id = c.semester_id
+                      WHERE c.id = ?''', (course_id,)).fetchone()
+    champ = ('td_groups' if tt == 'TD' else
+             'tp8_groups' if str(r['tp_type'] or '').upper().replace(' ', '') == 'TP8' else 'tp_groups')
+    nb = {x[0]: max(1, int(x[1] or 1)) for x in db.execute(
+        f'SELECT formation_type, {champ} FROM semester_groups WHERE semester_code = ?', (r['code'],))}
+    n_ftp, n_alt, n_promo = (nb.get(ft, 1) for ft in (0, 1, 2))
+
+    def faces():
+        return {x[0]: x[1] for x in db.execute(
+            'SELECT formation_type, id FROM course_sessions WHERE course_id = ? AND teaching_type = ?', (course_id, tt))}
+    avant = faces()
+    if separer:
+        _split_sessions_from_mut(db, course_id, (tt,))
+        apres = faces()
+        # TP : fait par _tp_alt_vers_face_alt. TD : les alternants étaient dans les derniers
+        # TD de la promo, leurs TD reprennent les mêmes semaines (les FTP gardent les leurs)
+        if tt == 'TD' and 2 in avant and 0 in apres and 1 in apres:
+            _reprendre_groupes(db, apres[0], apres[1],
+                               {n_promo - n_alt + j: j for j in range(1, n_alt + 1) if n_promo - n_alt + j >= 1})
+        return
+    if 2 not in avant and 0 in avant and 1 in avant:
+        # les groupes des ALT deviennent les derniers de la promo, à la suite de ceux des FTP
+        # (TD : si la promo en compte plus que les FTP ; sinon les alternants les rejoignent)
+        _reprendre_groupes(db, avant[1], avant[0],
+                           {j: n_ftp + j for j in range(1, n_alt + 1) if tt == 'TP' or n_ftp + j <= n_promo})
+    _merge_sessions_to_mut(db, course_id, (tt,))
+
+
+def _semestre_type_separe(sem_code, tt):
+    """TD ou TP distincts FTP / ALT (1) ou communs à la promo (0), corps {td_separate |
+    tp_separate: 0/1}. Vaut pour les ressources d'un semestre mutualisé (sauf matières
+    démutualisées) et, dans un semestre qui ne l'est pas, pour ses matières mutualisées.
     Les SAÉ ne sont pas concernées (réglage individuel dans la fiche matière).
-    • distincts (1) : les TP restent (ou redeviennent) des lignes FTP et ALT
-      séparées — utile pour une répartition calendaire différente par face ;
-    • communs (0) : les TP de chaque ressource sont fusionnés en une ligne TP MUT
-      (face FTP conservée en cas de doublon)."""
+    • distincts : des lignes FTP et ALT séparées — nombre de groupes et répartition
+      calendaire propres à chaque face ;
+    • communs : une seule ligne MUT par matière (heures de la face FTP conservées en
+      cas de doublon), groupes de la promo."""
+    champ = tt.lower() + '_separate'
     try:
         sem_code = (sem_code or '').upper()
         db = get_db()
         srow = db.execute('SELECT id, mutualized FROM semesters WHERE code = ?', (sem_code,)).fetchone()
         if not srow:
             return error_response('Semestre introuvable', 404)
-        target = 1 if (request.get_json() or {}).get('tp_separate') else 0
-        sid = srow['id']
-
-        # (les matières démutualisées gardent leurs TP par face)
+        target = 1 if (request.get_json() or {}).get(champ) else 0
         courses = db.execute(
-            "SELECT id FROM courses WHERE semester_id = ? AND UPPER(COALESCE(course_type,'')) != 'SAE'"
-            " AND COALESCE(demutualisee, 0) = 0",
-            (sid,)).fetchall()
-        # Restructuration des sessions TP uniquement si le semestre est mutualisé
-        if srow['mutualized']:
-            for c in courses:
-                if target:
-                    _split_sessions_from_mut(db, c['id'], ('TP',))
-                else:
-                    _merge_sessions_to_mut(db, c['id'], ('TP',))
-        db.execute('UPDATE semesters SET tp_separate = ? WHERE id = ?', (target, sid))
+            "SELECT id FROM courses WHERE semester_id = ? AND UPPER(COALESCE(course_type,'')) != 'SAE' AND "
+            + ('COALESCE(demutualisee, 0) = 0' if srow['mutualized'] else 'mutualized = 1'),
+            (srow['id'],)).fetchall()
+        for c in courses:
+            _type_par_face(db, c['id'], tt, bool(target))
+        db.execute(f'UPDATE semesters SET {champ} = ? WHERE id = ?', (target, srow['id']))
         db.commit()
-        _audit('SEMESTER_TP_SEPARATE', ip=_client_ip(), user=session.get('user'),
-               semester=sem_code, tp_separate=target, courses=len(courses))
-        return jsonify({'semester': sem_code, 'tp_separate': target,
-                        'mutualized': int(srow['mutualized'] or 0), 'courses': len(courses)}), 200
+        _audit(f'SEMESTER_{tt}_SEPARATE', ip=_client_ip(), user=session.get('user'),
+               semester=sem_code, courses=len(courses), **{champ: target})
+        return jsonify({'semester': sem_code, champ: target, 'mutualized': int(srow['mutualized'] or 0),
+                        'courses': len(courses), 'communs': _seances_communes(db).get(sem_code, {})}), 200
     except Exception as e:
-        return error_response(f'Error toggling TP separate: {str(e)}', 500)
+        return error_response(f'Error toggling {tt} separate: {str(e)}', 500)
+
+@app.route('/api/semesters/<sem_code>/tp-separate', methods=['PUT'])
+def set_semester_tp_separate(sem_code):
+    """TP FTP / ALT distincts ou communs (cf. _semestre_type_separe)."""
+    return _semestre_type_separe(sem_code, 'TP')
+
+@app.route('/api/semesters/<sem_code>/td-separate', methods=['PUT'])
+def set_semester_td_separate(sem_code):
+    """TD FTP / ALT distincts ou communs (cf. _semestre_type_separe)."""
+    return _semestre_type_separe(sem_code, 'TD')
 
 @app.route('/api/service/teacher/<int:teacher_id>', methods=['GET'])
 def get_teacher_service(teacher_id):
@@ -21927,14 +22104,14 @@ def get_teacher_service(teacher_id):
         ''')
         sessions = cursor.fetchall()
 
-        sg_map, mut_set, tpsep_set = _load_semester_groups(db)
+        sg_map, mut_set, sep_set = _load_semester_groups(db)
         gt_map = _load_group_teachers(db)
 
         service_details = []
         total_hetd = 0
 
         for session in sessions:
-            mult = _group_multiplier(sg_map, mut_set, tpsep_set, session['semester_code'], session['formation_type'],
+            mult = _group_multiplier(sg_map, mut_set, sep_set, session['semester_code'], session['formation_type'],
                                      session['teaching_type'], session['tp_type'], demut=session['demut'])
             # Nb de groupes de cette session assurés par l'enseignant
             groups = _group_teacher_list(session['teacher_id'], gt_map.get(session['id']), mult)
@@ -21976,7 +22153,7 @@ def _service_rows(db):
         JOIN semesters s ON c.semester_id = s.id
     ''')
     rows = cursor.fetchall()
-    sg_map, mut_set, tpsep_set = _load_semester_groups(db)
+    sg_map, mut_set, sep_set = _load_semester_groups(db)
     gt_map = _load_group_teachers(db)
     names = {r['id']: r['name'] for r in cursor.execute('SELECT id, name FROM teachers').fetchall()}
 
@@ -21984,7 +22161,7 @@ def _service_rows(db):
     # peut être confié à un enseignant différent de celui de la session.
     agg = {}
     for r in rows:
-        mult = _group_multiplier(sg_map, mut_set, tpsep_set, r['semester_code'], r['formation_type'], r['teaching_type'],
+        mult = _group_multiplier(sg_map, mut_set, sep_set, r['semester_code'], r['formation_type'], r['teaching_type'],
                                  r['tp_type'], demut=r['demut'])
         tt = r['teaching_type'].upper().replace(' ', '')
         h = r['total_hours'] or 0
@@ -22213,7 +22390,7 @@ def _hp_app_totals(db, formation, semesters, base='maquette'):
         WHERE s.code IN (%s)
     ''' % (','.join('?' * len(semesters)),), list(semesters)).fetchall()
 
-    sg_map, mut_set, tpsep_set = _load_semester_groups(db)
+    sg_map, mut_set, sep_set = _load_semester_groups(db)
     # Face demandée : ses propres séances (ft) + les séances promo (ft=2).
     # Semestre mutualisé : FTP et ALT suivent le cours ensemble, et une séance
     # n'y est souvent saisie que d'un côté (SAÉ5.01 : PT 37h30 côté FTP) alors
@@ -22245,7 +22422,7 @@ def _hp_app_totals(db, formation, semesters, base='maquette'):
                 continue
             empruntee = True
         sems.add(r['semester_code'])
-        mult = _group_multiplier(sg_map, mut_set, tpsep_set, r['semester_code'],
+        mult = _group_multiplier(sg_map, mut_set, sep_set, r['semester_code'],
                                  r['formation_type'], r['teaching_type'], r['tp_type'], demut=r['demut'])
         key = _mat_base_key(r['course_code'])
         m = par_mat.setdefault(key, {
@@ -23102,7 +23279,8 @@ def reinitialiser_timetable():
 @app.route('/api/timetable/planning/<int:week_number>', methods=['GET'])
 def get_timetable_planning(week_number):
     """EDT généré enregistré d'une semaine ; chaque créneau porte ses publics
-    [[année, 'FTP'|'ALT'], …], calculés avec les règles de groupes du solveur, le type de
+    [[année, 'FTP'|'ALT'], …], calculés avec les règles de groupes du solveur et les listes de
+    Promotions › Groupes (un TD mutualisé sans alternant n'est que FTP), le type de
     TP de sa matière (TP12 / TP8, pour le libellé du groupe) et si son semestre est
     mutualisé (le Planning montre alors une seule grille pour la promotion)."""
     import solveur_edt
@@ -23120,8 +23298,13 @@ def get_timetable_planning(week_number):
         LEFT JOIN rooms r ON ts.room_id = r.id
         WHERE ts.week_number = ?
         ORDER BY ts.day_of_week, ts.start_time''', (week_number,)).fetchall())
+    ctx = None
     try:
-        solveur_edt.publics_creneaux(db, slots)
+        ctx = _EdtSemaine(db, week_number)
+    except Exception as e:
+        app.logger.exception('Planning S%s : contrôle des places : %s', week_number, e)
+    try:
+        solveur_edt.publics_creneaux(db, slots, ctx.don if ctx else None)
     except Exception as e:      # base ancienne : l'affichage retombe sur l'année et la formation
         app.logger.warning('publics_creneaux : %s', e)
     # cours GIM d'Hyperplanning : sans séance (à définir, autres), et ce qu'il dit de
@@ -23131,8 +23314,8 @@ def get_timetable_planning(week_number):
     # cours posés (enseignant, salle, étudiants d'après les listes de groupes…)
     a_placer, conflits = [], {}
     try:
-        ctx = _EdtSemaine(db, week_number)
-        a_placer, conflits = ctx.a_placer(), ctx.conflits_poses()
+        if ctx:
+            a_placer, conflits = ctx.a_placer(), ctx.conflits_poses()
     except Exception as e:
         app.logger.exception('Planning S%s : contrôle des places : %s', week_number, e)
     return jsonify({'semaine': week_number, 'slots': slots, 'hp_hors': hors,
@@ -23241,7 +23424,7 @@ def _edt_etudiants_seances(db, don, faces=None, semestres=None):
         if not pool:
             continue
         tt = solveur_edt._norm_type(r['teaching_type'])
-        n = solveur_edt._nb_groupes(don.sg, don.mut, don.tpsep, r['sem'], ft, tt, r['tp_type'],
+        n = solveur_edt._nb_groupes(don.sg, don.mut, don.separes, r['sem'], ft, tt, r['tp_type'],
                                     r['course_id'] in don.demut)
         # (séance, 0) : tous les étudiants de sa face — une ligne qui réunit tous ses groupes (PT)
         out[(r['sid'], 0)] = frozenset(s['id'] for s in pool)
@@ -23253,6 +23436,15 @@ def _edt_etudiants_seances(db, don, faces=None, semestres=None):
             if not avec or len(avec) < _EDT_COUVERTURE * len(pool):
                 continue
             noms = sorted({s['groupes'][fam] for s in avec}, key=_groupe_tri)
+            # séance commune d'un semestre non mutualisé, où FTP et ALT ont chacun leur
+            # numérotation : les groupes des FTP, puis ceux des ALT, si le compte y est
+            par_face = sorted({(s.get('formation') == 'ALT', s['groupes'][fam]) for s in avec},
+                              key=lambda x: (x[0], _groupe_tri(x[1])))
+            if ft == 2 and r['sem'] not in don.mut and len(noms) != n and len(par_face) == n:
+                for g, (alt, nom) in enumerate(par_face, 1):
+                    out[(r['sid'], g)] = frozenset(s['id'] for s in avec if s['groupes'][fam] == nom
+                                                   and (s.get('formation') == 'ALT') == alt)
+                break
             for g in range(1, n + 1):
                 if len(noms) == n:
                     nom = noms[g - 1]
@@ -23275,8 +23467,12 @@ class _EdtSemaine:
         self.S, self.db, self.w = S, db, semaine
         self.don = S.Donnees(db, S.lire_reglages({'annee_universitaire': get_current_year()}))
         self.reg = self.don.reg
+        faces = {}
+        self.etu = _edt_etudiants_seances(db, self.don, faces)
+        # un groupe d'une séance mutualisée n'est que de ses étudiants : un TD sans alternant
+        # ne se place pas chez les ALT
+        self.don.lire_listes({'seances': self.etu, 'faces': faces})
         self.cat = S.catalogue_seances(db, self.don)
-        self.etu = _edt_etudiants_seances(db, self.don)
         ferme, self.ferie_sem, feries, jours = S.calendrier_semaine(self.don, semaine)
         self.jours_fermes = dict(zip(jours, feries))
         self.tp_types = {r[0]: r[1] for r in db.execute('SELECT id, tp_type FROM courses')}
@@ -23367,6 +23563,9 @@ class _EdtSemaine:
             ajoute('ferme', 'jour fermé : ' + self.jours_fermes[d])
         e = self.cat.get((sid, g))
         pub = e.public if e else ()
+        vac = self.don.en_vacances(pub, self.w)
+        if vac:
+            ajoute('ferme', f'semaine de vacances ({", ".join(vac)} ; Promotions › Calendrier)')
         etu = self.etu.get((sid, g))
         for s in self.slots:
             if s['id'] == exclure or s['d'] != d or not (s['t0'] < t1 and t0 < s['t1']):
@@ -24152,6 +24351,7 @@ def _repartition_payload(semester_code):
         'vacation_ftp': sc.get(f'vacation_ftp_y{year_group}', []) if year_group else [],
         'stage_ftp':    sc.get(f'stage_ftp_y{year_group}', []) if year_group else [],
         'company_alt':  sc.get(f'company_alt_y{year_group}', []) if year_group else [],
+        'vacances':     _vacances(db)['etab'],      # du département : les ALT aussi
     }
 
     # Lignes de données avec heures hebdomadaires
@@ -24203,7 +24403,7 @@ def _repartition_payload(semester_code):
 
     # Nb de groupes par (semestre, face, type) : les TP et les TD se scindent en
     # une ligne par groupe dans la répartition calendaire.
-    sg_map, mut_set, tpsep_set = _load_semester_groups(db)
+    sg_map, mut_set, sep_set = _load_semester_groups(db)
     # Enseignants par groupe (un TD / TP peut être partagé entre enseignants)
     gt_map = _load_group_teachers(db)
     t_names = {r['id']: r['name'] for r in db.execute('SELECT id, name FROM teachers').fetchall()}
@@ -24220,7 +24420,7 @@ def _repartition_payload(semester_code):
             # et les TD, à scinder la session en une ligne par groupe.
             try:
                 group_count = int(_group_multiplier(
-                    sg_map, mut_set, tpsep_set, r['semester_code'],
+                    sg_map, mut_set, sep_set, r['semester_code'],
                     r['formation_type'], tt, r['tp_type'], demut=r['demut']) or 1)
             except Exception:
                 group_count = 1
@@ -24289,8 +24489,8 @@ def _repartition_payload(semester_code):
             # groupes d'apprentis. Les SAE (face FTP ou ALT) gardent tous leurs
             # groupes dans LEUR cohorte — pas de dernier groupe « ALT ». Les TD
             # n'en ont jamais : alt_groups ne compte que des groupes de TP.
-            is_common_mut = (s['type'].upper().startswith('TP') and (sem in mut_set)
-                             and (sem not in tpsep_set) and (s['formation'] == 'MUT'))
+            is_common_mut = (s['type'].upper().startswith('TP') and (sem, 'TP') not in sep_set
+                             and s['formation'] == 'MUT')
             k_alt = 0
             if is_common_mut:
                 k_alt = int((sg_map.get((sem, 2)) or {}).get('ALT', 1) or 0)
@@ -24611,7 +24811,7 @@ def checks_repartition():
         #    les CM/PT n'en ont qu'une, valable pour chacun de leurs groupes.
         #    Chaque groupe peut par ailleurs revenir à un autre enseignant
         #    (course_group_teachers) que celui de la session.
-        sg_map, mut_set, tpsep_set = _load_semester_groups(db)
+        sg_map, mut_set, sep_set = _load_semester_groups(db)
         gt_map = _load_group_teachers(db)
         t_names = {r['id']: r['name'] for r in db.execute('SELECT id, name FROM teachers').fetchall()}
 
@@ -24638,7 +24838,7 @@ def checks_repartition():
             r = meta[sid]
             tt = (r['teaching_type'] or '').upper().replace(' ', '')
             try:
-                n = max(1, int(_group_multiplier(sg_map, mut_set, tpsep_set, r['semester_code'],
+                n = max(1, int(_group_multiplier(sg_map, mut_set, sep_set, r['semester_code'],
                                                  r['formation_type'], tt, r['tp_type'], demut=r['demut']) or 1))
             except Exception:
                 n = 1
@@ -24818,7 +25018,7 @@ def export_repartition_excel():
                 db.rollback()
 
         # Nb de groupes (TP et TD scindés en une ligne par groupe, comme à l'écran)
-        sg_map, mut_set, tpsep_set = _load_semester_groups(db)
+        sg_map, mut_set, sep_set = _load_semester_groups(db)
         gt_map = _load_group_teachers(db)
         t_names = {r['id']: r['name'] for r in db.execute('SELECT id, name FROM teachers').fetchall()}
 
@@ -24833,7 +25033,7 @@ def export_repartition_excel():
                 if _placed_by_group(tt):
                     try:
                         n_groups = int(_group_multiplier(
-                            sg_map, mut_set, tpsep_set, r['semester_code'],
+                            sg_map, mut_set, sep_set, r['semester_code'],
                             r['formation_type'], tt, r['tp_type'], demut=r['demut']) or 1)
                     except Exception:
                         n_groups = 1
@@ -24883,7 +25083,7 @@ def export_repartition_excel():
                 # Uniquement les matières réellement mutualisées (session MUT) ont des
                 # groupes d'apprentis. Les SAE (face FTP ou ALT) gardent tous leurs
                 # groupes dans LEUR cohorte — pas de dernier groupe « ALT », ni pour un TD.
-                is_common_mut = is_tp and (sem in mut_set) and (sem not in tpsep_set) and (s['formation'] == 'MUT')
+                is_common_mut = is_tp and (sem, 'TP') not in sep_set and s['formation'] == 'MUT'
                 k_alt = 0
                 if is_common_mut:
                     k_alt = int((sg_map.get((sem, 2)) or {}).get('ALT', 1) or 0)
@@ -24920,11 +25120,19 @@ def export_repartition_excel():
         fill_mat = PatternFill('solid', fgColor='EEF2FF')
         fill_header = PatternFill('solid', fgColor='F3F4F6')
         fill_total = PatternFill('solid', fgColor='EEF2FF')
-        # Semaines spéciales (vacances / stage / entreprise) : couleur orange unique,
-        # cohérente avec l'affichage à l'écran.
-        fill_vacation = PatternFill('solid', fgColor='FDBA74')
-        fill_stage    = PatternFill('solid', fgColor='FDBA74')
+        # Semaines spéciales, comme à l'écran (semSpeciale) : vacances hachurées ambre, stage
+        # turquoise, entreprise (ALT) orange ; stage et entreprise à la fois (MUT) : rayé
+        fill_vacation = PatternFill('lightUp', fgColor='B45309', bgColor='FFF7ED')
+        fill_stage    = PatternFill('solid', fgColor='5EEAD4')
         fill_company  = PatternFill('solid', fgColor='FDBA74')
+        fill_both     = PatternFill('darkUp', fgColor='5EEAD4', bgColor='FDBA74')
+        vac_etab = set(_vacances(db)['etab'])
+
+        def fill_semaine(w, form, vac, stage, entreprise):
+            if w in vac_etab or (form != 'ALT' and w in vac):
+                return fill_vacation
+            st, en = form != 'ALT' and w in stage, form != 'FTP' and w in entreprise
+            return fill_both if st and en else fill_stage if st else fill_company if en else None
         align_center = Alignment(horizontal='center', vertical='center')
         # Objets hoistés (évite de recréer le même style à chaque itération de boucle,
         # ce qui casserait la mémoïsation par id()).
@@ -25133,15 +25341,7 @@ def export_repartition_excel():
 
                         for i, w in enumerate(weeks):
                             h = s['by_week'].get(w, 0)
-                            fillw = None
-                            if form == 'MUT':
-                                # CM/TD mutualisés : FTP (stage/vacances) + ALT (entreprise)
-                                if w in sp_stage or w in sp_vacation or w in sp_company: fillw = fill_stage
-                            elif form == 'FTP':
-                                if w in sp_stage: fillw = fill_stage
-                                elif w in sp_vacation: fillw = fill_vacation
-                            elif form == 'ALT':
-                                if w in sp_company: fillw = fill_company
+                            fillw = fill_semaine(w, form, sp_vacation, sp_stage, sp_company)
                             _sc(ws.cell(row=row, column=COL_FIRST_WEEK + i, value=h if h else None),
                                 font=font_data, fill=fillw, alignment=align_center, border=border_all, number_format='0.##;-0.##;0')
 
@@ -25358,14 +25558,7 @@ def export_repartition_excel():
                         for i, w in enumerate(weeks):
                             h = s['by_week'].get(w, 0)
                             week_totals[w] += h
-                            fillw = None
-                            if form == 'MUT':
-                                if w in sp_st or w in sp_v or w in sp_co: fillw = fill_stage
-                            elif form == 'FTP':
-                                if w in sp_st: fillw = fill_stage
-                                elif w in sp_v: fillw = fill_vacation
-                            elif form == 'ALT':
-                                if w in sp_co: fillw = fill_company
+                            fillw = fill_semaine(w, form, sp_v, sp_st, sp_co)
                             _sc(ws.cell(row=row, column=TF_FIRST + i, value=h if h else None),
                                 font=font_data, fill=fillw, alignment=align_center, border=border_all, number_format='0.##;-0.##;0')
                         row += 1
@@ -25441,7 +25634,7 @@ def import_repartition_excel():
         # Libellé de la colonne Type : le type, puis « (gr.N) » ou « ALT [rang] »
         # pour une ligne de groupe
         type_re = re.compile(r'^(?P<type>.+?)(?:\s*\(gr\.(?P<gr>\d+)\)|\s+(?P<alt>ALT)(?:\s+(?P<rank>\d+))?)?$', re.I)
-        sg_map, mut_set, tpsep_set = _load_semester_groups(db)
+        sg_map, mut_set, sep_set = _load_semester_groups(db)
 
         year_sheet_names = {'S1+S2', 'S3+S4', 'S5+S6'}
         for ws in wb.worksheets:
@@ -25552,7 +25745,7 @@ def import_repartition_excel():
                 # d'avant le découpage par groupe) vaut pour tous ses groupes.
                 n = 1
                 if _placed_by_group(teaching_type):
-                    n = max(1, int(_group_multiplier(sg_map, mut_set, tpsep_set, current_sem, formation_type,
+                    n = max(1, int(_group_multiplier(sg_map, mut_set, sep_set, current_sem, formation_type,
                                                      teaching_type, row_result['tp_type'],
                                                      demut=row_result['demut']) or 1))
                 if m.group('gr'):
@@ -25576,6 +25769,11 @@ def import_repartition_excel():
                     except (ValueError, TypeError):
                         hours = 0
 
+                    vac = _ajouts_en_vacances(db, [(session_id, week_num, g, hours) for g in groups])
+                    if vac:
+                        errors.append(f"{current_code} {current_sem} {type_str} {formation_str}: "
+                                      f"S{week_num} en vacances, {hours:g} h non importée(s)")
+                        continue
                     for g in groups:
                         if hours > 0:
                             cursor.execute('''

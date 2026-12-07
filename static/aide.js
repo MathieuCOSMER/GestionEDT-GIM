@@ -811,7 +811,9 @@ function _aideService() {
         <ul>
             <li>Une ligne bleue par <b>matière</b>, puis une ligne par formation (MUT, FTP, ALT) et par type. Les <b>TD</b> et les <b>TP</b> partagés en groupes ont <b>une ligne par groupe</b>, avec son numéro (gr.1, gr.2… ; ALT pour les groupes d'apprentis d'un TP mutualisé) et son enseignant : chaque groupe se place à part, deux groupes de TD peuvent donc avoir la même séance des semaines différentes.</li>
             <li>${_aUi('H. module')} : le volume à placer ; ${_aUi('Reste')} : ce qu'il reste à placer, <b>en rouge tant qu'il n'est pas à zéro</b>. Le reste compte toutes les semaines, même celles qu'un filtre masque.</li>
-            <li>Les semaines <b style="color:#c2410c">orange</b> sont des semaines de vacances, de stage (FTP) ou d'entreprise (ALT), d'après le ${_aLien('promo-calendrier', 'calendrier')} de la promotion.</li>
+            <li>Semaines particulières, d'après le ${_aLien('promo-calendrier', 'calendrier')} de la promotion (légende en haut à gauche du tableau) :
+                <span class="sem-leg w-vacation"></span><b>vacances</b>, hachurées, où aucun cours ne peut être placé ;
+                <span class="sem-leg w-stage"></span><b>stage</b> des FTP ; <span class="sem-leg w-company"></span><b>entreprise</b> des ALT.</li>
             <li>En haut, les <b>taux horaires</b> (FTP1, ALT1… FTP3, ALT3) donnent les heures de cours d'un étudiant de chaque promo, semaine par semaine : celles du <b>groupe le plus chargé</b> de la semaine, TD et TP compris (un étudiant ne suit qu'un groupe de TD et un de TP ; le survol d'une case dit lequel). Quand toutes les lignes du semestre ont leur liste d'étudiants dans ${_aOng('Promotions › Groupes')}, les groupes sont les <b>vrais</b> : un TD mutualisé sans alternant (le TD_1 de 1re année, par exemple) ne compte pas dans l'horaire des ALT ; sinon, les groupes sont supposés emboîtés (un TD mutualisé compte pour les deux faces). Ce sont les mêmes heures que la charge des promotions du ${_aUi('Contrôle')} et de ${_aUi('Optimiser la répartition…')}. Filtré sur un enseignant ou une salle, le tableau ajoute sa charge hebdomadaire.</li>
             <li>La ligne des <b>commentaires</b> de semaine (écrits dans le calendrier) s'affiche au-dessus des semaines.</li>
             <li>Une semaine qui a un <b>jour férié</b> ou un <b>pont</b> porte un repère à côté de son numéro : <span class="jf-rep">F</span>
@@ -821,11 +823,11 @@ function _aideService() {
         ${_aSiModif('rep:annuelle', `<h3>Placer des heures</h3>
         ${_aSteps([
             `Un <b>clic</b> sur la case d'une semaine ajoute une séance (la durée de séance de la matière, ex. 1,5 h) ;
-             un <b>clic droit</b> (ou <kbd>Maj</kbd> + clic) en retire une.`,
+             un <b>clic droit</b> (ou <kbd>Maj</kbd> + clic) en retire une. Une semaine de vacances refuse tout ajout.`,
             `Le ${_aUi('Reste')}, les taux horaires et les totaux suivent aussitôt ; la case modifiée est encadrée en orange.`,
             `Quand tout est bon : ${_aUi('Enregistrer')} (ou <kbd>Ctrl</kbd>+<kbd>S</kbd>).`])}
         <div class="aide-maquette"><table><thead><tr><th>Matière</th><th>Type</th><th>S37</th><th>S38</th><th>S39</th><th>S40</th><th>H. module</th><th>Reste</th></tr></thead><tbody>
-            <tr><td><b>R1.04</b> FTP</td><td><span class="badge badge-td">TD</span></td><td style="text-align:center">1,5</td><td style="text-align:center;box-shadow:inset 0 0 0 2px #b45309;font-weight:700">3</td><td style="text-align:center">1,5</td><td style="text-align:center;background:#fdba74"></td><td style="text-align:center">21</td><td style="text-align:center;color:#dc2626;font-weight:700">15</td></tr>
+            <tr><td><b>R1.04</b> FTP</td><td><span class="badge badge-td">TD</span></td><td style="text-align:center">1,5</td><td style="text-align:center;box-shadow:inset 0 0 0 2px #b45309;font-weight:700">3</td><td style="text-align:center">1,5</td><td class="cell-empty w-vacation"></td><td style="text-align:center">21</td><td style="text-align:center;color:#dc2626;font-weight:700">15</td></tr>
         </tbody></table>
         <p style="font-size:.8rem;color:#6b7280;margin:6px 0 0">S38 vient de passer à 3 h (deux séances), case encadrée = pas encore enregistrée ; S40 est une semaine de vacances ; il reste 15 h à placer.</p></div>
         <h3>Vider une ligne ou une matière</h3>
@@ -1051,7 +1053,7 @@ function _aideService() {
             d'une semaine à l'autre, « (aucun cours) » quand ils n'en ont pas). Chaque liste ne propose que ce qui reste avec les
             promotions affichées et les autres filtres : les matières des groupes ou des enseignants cochés, les enseignants des
             matières cochées… ${_aUi('Tout afficher')} les retire ;</li>
-            <li>les jours fériés et les ponts sont grisés ; le jeudi après-midi des FTP est hachuré quand il doit rester libre ;</li>
+            <li>les jours fériés, les ponts et les semaines de vacances sont grisés ; le jeudi après-midi des FTP est hachuré quand il doit rester libre ;</li>
             <li>le <b>quadrillage</b> est celui d'Hyperplanning : un trait plein à chaque heure, un trait centré plus long à la
             demi-heure et de petits traits centrés toutes les 5 minutes ;</li>
             <li>${_aUi('Imprimer')} ouvre la semaine prête à imprimer ou à enregistrer en PDF, une promotion par page ;</li>
@@ -1243,10 +1245,10 @@ function _aideService() {
         <ul>
             <li><b>Code</b>, <b>intitulé</b>, <b>type</b> (Ressource ou SAÉ), <b>type de TP</b> (TP12 = groupes de 12, TP8 = groupes de 8 : il fixe le nombre de groupes de TP) ;</li>
             <li><b>Semestre</b>, semaines de <b>début</b> et de <b>fin</b> — ou la case « dates par défaut du semestre », qui suit le calendrier ;</li>
-            <li><b>Mutualisé</b> : CM et TD communs à FTP et ALT ; seuls TP et PT restent propres à chaque face ;</li>
+            <li><b>Mutualisé</b> : CM communs à FTP et ALT, TD et TP communs ou distincts selon les cases du semestre (${_aOng('Promotions › Groupes')}) ; les PT restent propres à chaque face ;</li>
             <li>Dans un <b>semestre mutualisé</b> (${_aOng('Promotions › Groupes')}), une matière est d'office commune à la promo :
-                « Mutualisé » est coché et les onglets FTP / ALT laissent place à un onglet unique <b>MUT</b>. CM et TD y sont communs
-                (TP aussi s'ils sont communs à la promo) ; les TP distincts par face et les PT sont enregistrés à l'identique pour FTP et
+                « Mutualisé » est coché et les onglets FTP / ALT laissent place à un onglet unique <b>MUT</b>. CM y sont communs,
+                TD et TP aussi sauf s'ils sont distincts ; les TD ou TP distincts et les PT sont enregistrés à l'identique pour FTP et
                 ALT, chaque face gardant ses groupes (${_aUi('👥')} les présente tous). À l'ouverture, un bandeau signale ce que
                 l'enregistrement va aligner (heures FTP et ALT différentes, heures encore saisies par face). Exception : une SAÉ
                 réalisée en entreprise par les alternants reste FTP seule ;</li>
@@ -1639,7 +1641,10 @@ function _aidePromotions() {
             <li><b>Mutualisé</b> : FTP et ALT suivent le semestre ensemble ; toutes ses matières passent en MUT et les groupes se définissent pour la promotion entière.
                 Une matière <b>démutualisée</b> dans sa fiche (${_aOng('Service › Matières')}) garde ses séances FTP et ALT : le semestre
                 affiche alors aussi des colonnes FTP / ALT pour TD et PT, les groupes de ces matières.</li>
-            <li><b>TP distincts</b> (semestre mutualisé) : les TP gardent des lignes FTP et ALT séparées ; décoché, une seule ligne de TP commune à la promo.</li>
+            <li><b>TD FTP / ALT distincts</b> et <b>TP FTP / ALT distincts</b> : coché, les TD (ou TP) ont des lignes FTP et ALT séparées, avec leurs groupes ;
+                décoché, une seule ligne commune à la promo. Vaut pour tout un semestre mutualisé, ou pour les seules matières mutualisées d'un
+                semestre qui ne l'est pas (leur liste est rappelée ; leurs séances communes suivent la colonne <b>Promo</b>). Un groupe commun sans
+                alternant, d'après la répartition des étudiants, n'est que FTP dans le Planning.</li>
             <li><b>Apprentis</b> : dans des TP communs, le nombre de groupes d'alternants — ils occupent toujours les <b>derniers</b> groupes.</li>
         </ul>
         <h3>2. La répartition des étudiants</h3>
@@ -1679,7 +1684,8 @@ function _aidePromotions() {
             <li><b>Dates des semestres</b> : début et fin des semestres impairs (S1/S3/S5) et pairs (S2/S4/S6) ; la fin de l'impair et le début du pair se suivent.</li>
             <li><b>Plage de l'année</b> : première et dernière semaine de cours, et le nombre de semaines de l'année civile (52 ou 53).</li>
             <li><b>Semaines spéciales</b> : ${_aSiModif('promo:calendrier', 'cliquez sur les semaines pour les ranger dans une catégorie — ')}<b>vacances</b>
-                et <b>stages</b> pour FTP, <b>entreprise</b> pour ALT. Chaque catégorie a un <b>code</b> court, repris en tête de la répartition.</li>
+                et <b>stages</b> pour FTP, <b>entreprise</b> pour ALT. Aucun cours ne se place une semaine de vacances ; quand aucune promotion
+                n'a cours (vacances, stage ou entreprise), elle vaut pour tous, alternants et enseignants compris. Chaque catégorie a un <b>code</b> court, repris en tête de la répartition.</li>
             <li><b>Commentaires</b> : une note libre par semaine (« semaine de soutenances »…), pour les formations et les années cochées.</li>
             <li><b>Jours fériés / ponts</b> : une ligne de la grille marque les semaines qui en ont un, <span class="jf-rep">F</span> pour un
                 jour férié, <span class="jf-rep pont">P</span> pour un pont (les dates au survol).</li>
@@ -2798,9 +2804,9 @@ function _aideFaq() {
     q('incomplete', "Une moyenne d'UE est marquée « incomplète »", 'moyenne incomplète provisoire manquante bandeau',
         `<p>Elle est calculée alors que des notes manquent : elle est <b>provisoire</b>. Le bandeau des ${_aLien('promo-bulletins', 'Bulletins')} cite les matières
         absentes, les plus fréquentes d'abord. Une matière neutralisée (N) ou une UE validée par acquis (VAQ) ne comptent pas comme manquantes : leur mise hors calcul est voulue.</p>`, 'promo:notes'),
-    q('orange', 'Pourquoi des semaines sont orange dans la répartition ?', 'orange semaine couleur vacances stage entreprise répartition',
-        `<p>Ce sont des semaines de <b>vacances</b> ou de <b>stage</b> (FTP) ou en <b>entreprise</b> (ALT), d'après le ${_aLien('promo-calendrier', 'calendrier')} de la promotion :
-        on évite d'y placer des heures.</p>`, 'rep:annuelle'),
+    q('orange', 'Pourquoi des semaines sont hachurées ou en couleur dans la répartition ?', 'orange turquoise hachuré semaine couleur vacances stage entreprise répartition',
+        `<p>D'après le ${_aLien('promo-calendrier', 'calendrier')} de la promotion : hachurées, les <b>vacances</b> (aucun cours ne peut y être placé) ;
+        turquoise, un <b>stage</b> des FTP ; orange, les ALT en <b>entreprise</b>.</p>`, 'rep:annuelle'),
     q('reste', 'Le « Reste » est en rouge', 'reste rouge total h module heures à placer',
         `<p>Les heures placées ne font pas encore le volume prévu (${_aUi('H. module')}) : il en manque, ou il y en a trop (reste négatif). Le reste compte toutes les semaines,
         même celles qu'un filtre (Impair / Pair) masque.</p>`, 'rep:annuelle'),
