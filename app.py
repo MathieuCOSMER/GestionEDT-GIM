@@ -2567,9 +2567,8 @@ def _apply_migrations(db):
         db.execute("UPDATE teachers SET password_allowed = 1 WHERE password_hash IS NOT NULL")
     # Droits d'administration confiés à un enseignant. Ils peuvent être accordés avant
     # que l'enseignant ait un mot de passe, mais ne s'ouvrent qu'à une connexion AVEC
-    # le mot de passe qu'il a lui-même défini (login, _teacher_rights) : au seul nom
-    # de famille, la session reste enseignante. Sans mot de passe, ils restent en
-    # attente ; réinitialiser ou révoquer le mot de passe les suspend sans les retirer.
+    # le mot de passe qu'il a lui-même défini (login, _teacher_rights). D'ici là, ils
+    # restent en attente ; réinitialiser ou révoquer le mot de passe les suspend sans les retirer.
     if 'is_admin' not in [r[1] for r in db.execute("PRAGMA table_info(teachers)").fetchall()]:
         db.execute("ALTER TABLE teachers ADD COLUMN is_admin INTEGER DEFAULT 0")
     # Responsabilités de formation confiées à un enseignant (« ftp,alt,stage ») : à la
@@ -3463,12 +3462,15 @@ def _apply_year_override():
 
 @app.before_request
 def _require_auth():
-    """Protège l'API : connexion obligatoire ; visiteur = lecture seule."""
+    """Protège l'API : connexion avec mot de passe obligatoire, puis droits du profil."""
     if request.method == 'OPTIONS':
         return
     path = request.path
     if not path.startswith('/api/'):
         return  # fichiers statiques (SPA + page de connexion) : libres
+    # Session d'enseignant ouverte sans mot de passe, avant qu'il devienne obligatoire
+    if session.get('teacher_name') and not session.get('promo_access'):
+        session.clear()
     if path in _PUBLIC_API:
         return
     role = session.get('role')
@@ -3591,7 +3593,7 @@ def _resp_parse(value):
 def _teacher_rights(name):
     """(droits d'administration, responsabilités) de l'enseignant, lus dans la base de
     l'année ACTIVE — celle de la connexion, même si la session consulte une autre
-    année. Rien sans mot de passe : la connexion au seul nom ne prouve rien."""
+    année. Rien sans mot de passe défini."""
     q = 'SELECT is_admin, responsabilites, password_hash FROM teachers WHERE name = ?'
     year = get_settings().get('current_year', '')
     path = db_path_for_year(year) if year else ''
@@ -3655,6 +3657,10 @@ def login():
     data = request.get_json() or {}
     username = (data.get('username') or '').strip()
     password = data.get('password') or ''
+    # Aucune connexion sans mot de passe. Rien n'est essayé : même réponse que le nom
+    # existe ou non, et pas de délai anti-bruteforce pour un champ laissé vide.
+    if not password:
+        return error_response(_PWD_REQUIRED_MSG, 400)
     # Compte fixe (Admin), identifiant insensible à la casse
     key = next((k for k in AUTH_USERS if k.lower() == username.lower()), None)
     if key:
@@ -3672,43 +3678,35 @@ def login():
         session['superadmin'] = bool(user.get('superadmin'))
         _audit('LOGIN_OK', ip=ip, user=key, role='admin', superadmin=int(session['superadmin']))
         return jsonify(_session_payload())
-    # Sinon : connexion enseignant par nom de famille (insensible à la casse).
-    # Sans mot de passe : accès EDT habituel. Avec mot de passe (défini par
-    # l'admin dans la fiche enseignant) : la session débloque en plus l'onglet
-    # Promotions en lecture seule (promo_access). Un mot de passe fourni mais
-    # incorrect refuse TOUTE connexion (pas de session dégradée silencieuse).
+    # Sinon : connexion enseignant par nom de famille (insensible à la casse), avec le
+    # mot de passe qu'il a lui-même créé (promo_access : mot de passe vérifié).
     if username:
         db = get_db()
         row = db.execute('''SELECT name, status, password_hash, is_admin, responsabilites
                             FROM teachers WHERE LOWER(name) = LOWER(?)''', (username,)).fetchone()
         if row:
-            promo_access = False
-            if password:
-                if not row['password_hash'] or not check_password_hash(row['password_hash'], password):
-                    _register_login_failure(ip)
-                    _audit('LOGIN_FAIL', ip=ip, user=username, role='teacher')
-                    return error_response('Identifiant ou mot de passe incorrect', 401)
-                promo_access = True
+            if not row['password_hash'] or not check_password_hash(row['password_hash'], password):
+                _register_login_failure(ip)
+                _audit('LOGIN_FAIL', ip=ip, user=username, role='teacher')
+                return error_response('Identifiant ou mot de passe incorrect', 401)
             _reset_login_failures(ip)
             status = row['status'] or 'Titulaire'
-            # Les droits d'administration et les responsabilités ne s'ouvrent QUE sur
-            # mot de passe vérifié : se connecter au seul nom de famille reste une
-            # session enseignante. On démarre en session normale — enrichie des
-            # responsabilités de l'enseignant ; celui qui a les droits
-            # d'administration choisit ensuite (admin ou normale, /api/session-mode).
-            admin_eligible = bool(promo_access and row['is_admin'])
-            resp_eligible = _resp_parse(row['responsabilites']) if promo_access else []
+            # On démarre en session normale — enrichie des responsabilités de
+            # l'enseignant ; celui qui a les droits d'administration choisit
+            # ensuite (admin ou normale, /api/session-mode).
+            admin_eligible = bool(row['is_admin'])
+            resp_eligible = _resp_parse(row['responsabilites'])
             session.clear()
             session.permanent = True
             session['user'] = row['name']
             session['teacher_name'] = row['name']
             session['teacher_status'] = status
-            session['promo_access'] = promo_access
+            session['promo_access'] = True
             session['admin_eligible'] = admin_eligible
             session['resp_eligible'] = resp_eligible
             session['superadmin'] = False
             _open_normal_session(resp_eligible)
-            _audit('LOGIN_OK', ip=ip, user=row['name'], role=session['role'], promo=int(promo_access),
+            _audit('LOGIN_OK', ip=ip, user=row['name'], role=session['role'], promo=1,
                    admin_eligible=int(admin_eligible), resp=','.join(resp_eligible) or '-')
             return jsonify(_session_payload())
     _register_login_failure(ip)
@@ -3726,6 +3724,8 @@ def logout():
 # L'enseignant choisit son mot de passe au login, uniquement si l'admin l'a
 # autorisé (password_allowed=1) et tant qu'aucun mot de passe n'est défini.
 
+_PWD_REQUIRED_MSG = ('Mot de passe obligatoire. Première connexion : cliquez sur « Initialiser mon mot de '
+                     'passe » ; si ce bouton n\'apparaît pas, demandez l\'accès à l\'administration.')
 _PWD_POLICY_MSG = ('Le mot de passe doit contenir au moins 8 caractères, '
                    'dont une majuscule et un caractère spécial')
 
@@ -3820,7 +3820,7 @@ def session_mode():
 # Profils : admin (enseignant administrateur), resp_ftp / resp_alt / resp_stage
 # (responsable de la formation FTP, de la formation ALT, des stages), resp_salon
 # (responsable des salons étudiants), teacher_pwd (enseignant connecté avec son
-# mot de passe), teacher (enseignant connecté par son seul nom). La session normale
+# mot de passe). La session normale
 # d'un responsable cumule les profils de toutes ses responsabilités et celui de
 # l'enseignant avec mot de passe.
 # _TAB_TREE fixe les onglets et, pour chacun, les profils qui le VOIENT et le
@@ -3828,14 +3828,12 @@ def session_mode():
 # des écarts (settings « tab_access » = {profil: {view: {clé: bool}, edit: {…}}}) :
 #   • voir : masque un onglet, ou l'ouvre en consultation (lectures élargies) ;
 #   • modifier : contrôlé côté serveur par _WRITE_TAB_RULES dans _require_auth.
-# Un enseignant connecté SANS mot de passe ne reçoit jamais de droit de
-# modification au-delà du défaut : n'importe qui peut se connecter sous son nom.
 # Le superadmin (compte Admin) n'est soumis à rien de tout cela.
-_TA, _TP, _TT = 'admin', 'teacher_pwd', 'teacher'
+_TA, _TP = 'admin', 'teacher_pwd'
 _RF, _RA, _RS = 'resp_ftp', 'resp_alt', 'resp_stage'
 _RSL = 'resp_salon'
-_TAB_PROFILES = (_TA, _RF, _RA, _RS, _RSL, _TP, _TT)
-_TALL = [_TA, _TP, _TT]
+_TAB_PROFILES = (_TA, _RF, _RA, _RS, _RSL, _TP)
+_TALL = [_TA, _TP]
 # Responsables de formation : ils voient promotions, étudiants, programme… en vue
 # d'administration. Celui des salons n'a que son onglet ; le reste, il le voit
 # comme tout enseignant (profil teacher_pwd de sa session normale).
@@ -3869,7 +3867,7 @@ def _tn(key, label, view, edit=None, never=(), children=None, place=None):
 # Notifications, Mon Compte et Aide sont des icônes à droite. Ce regroupement n'est
 # qu'un affichage : chaque onglet garde sa clé et ses droits (place = où il est).
 _TAB_TREE = [
-    _tn('nav:saisie', 'Saisie Notes', [_TP], [_TP], never=[_TA, _TT] + _TRESP_ALL),
+    _tn('nav:saisie', 'Saisie Notes', [_TP], [_TP], never=[_TA] + _TRESP_ALL),
     _tn('nav:service', 'Service', _TALL + [_RF], children=[
         _tn('svc:repartition-enseignant', 'Bilan Global', _TALL + [_RF], _TALL + [_RF]),
         _tn('svc:repartition', 'Répartition Calendaire', _TALL + [_RF], children=[
@@ -3891,11 +3889,11 @@ _TAB_TREE = [
         _tn('promo:effectif', 'Effectifs', [_TA, _TP] + _TRESP, [_TA, _RF]),
         _tn('promo:groupes', 'Groupes', [_TA, _TP] + _TRESP, [_TA, _RF]),
         _tn('promo:calendrier', 'Calendrier', [_TA, _RF], [_TA, _RF]),
-        _tn('promo:saisie', 'Saisie Notes', [_TA], [_TA], never=[_TP, _TT] + _TRESP_ALL),
+        _tn('promo:saisie', 'Saisie Notes', [_TA], [_TA], never=[_TP] + _TRESP_ALL),
         _tn('promo:notes', 'Bulletins', [_TA, _TP] + _TRESP, [_TA]),
         _tn('promo:jury', 'Jury', [_TA, _TP] + _TRESP, [_TA, _RF, _RA]),
         _tn('promo:devenir', 'Devenir', [_TA, _RF, _RA], [_TA, _RF, _RA]),
-        _tn('promo:actions', 'Actions', [_TA], [_TA], never=[_TP, _TT] + _TRESP_ALL),
+        _tn('promo:actions', 'Actions', [_TA], [_TA], never=[_TP] + _TRESP_ALL),
     ]),
     # Suivi : voir = évolution et journal ; modifier = écrire commentaires et
     # signalements. À convoquer : voir = la liste et les entretiens ; modifier =
@@ -3914,7 +3912,7 @@ _TAB_TREE = [
         _tn('prog:coeff', 'Coefficients', _TALL + _TRESP, [_TA]),
         _tn('prog:matieres', 'Matières', _TALL + _TRESP, [_TA]),
         _tn('prog:contenu', 'Contenu', _TALL + _TRESP, _TALL),
-        _tn('prog:actions', 'Actions', [_TA], [_TA], never=[_TP, _TT] + _TRESP_ALL),
+        _tn('prog:actions', 'Actions', [_TA], [_TA], never=[_TP] + _TRESP_ALL),
     ]),
     _tn('nav:statistiques', 'Statistiques', _TALL + _TRESP, children=[
         _tn('st:apercu', "Vue d'ensemble", _TALL + _TRESP),
@@ -3931,13 +3929,12 @@ _TAB_TREE = [
     # rendus ; tout enseignant le consulte. Le droit « modifier » de l'enseignant ne
     # couvre que son inscription (titulaire) et le compte rendu des salons où il est
     # inscrit — contrôle dans les handlers (_salons_droits).
-    _tn('nav:salons', 'Salons', [_TA, _RSL, _TP, _TT], [_TA, _RSL, _TP, _TT]),
-    # Ce que le site signale à chacun (signalements, saisies de notes, rappels) :
-    # réservé aux connexions avec mot de passe — n'importe qui peut se connecter
-    # sous le seul nom d'un enseignant. Marquer comme lu n'y est pas une modification.
-    _tn('nav:notifications', 'Notifications', [_TA, _TP] + _TRESP_ALL, never=[_TT], place='icône 🔔'),
-    _tn('nav:mon-compte', 'Mon Compte', [_TP, _TT], [_TP, _TT], place='icône 👤'),
-    _tn('nav:parametres', 'Paramètres', [_TA], never=[_TP, _TT] + _TRESP_ALL, place='icône ⚙'),
+    _tn('nav:salons', 'Salons', [_TA, _RSL, _TP], [_TA, _RSL, _TP]),
+    # Ce que le site signale à chacun (signalements, saisies de notes, rappels).
+    # Marquer comme lu n'y est pas une modification.
+    _tn('nav:notifications', 'Notifications', [_TA, _TP] + _TRESP_ALL, place='icône 🔔'),
+    _tn('nav:mon-compte', 'Mon Compte', [_TP], [_TP], place='icône 👤'),
+    _tn('nav:parametres', 'Paramètres', [_TA], never=[_TP] + _TRESP_ALL, place='icône ⚙'),
     _tn('nav:journal', 'Journal (audit, sauvegardes)', [], [], place='icône ⚙'),
     # Mode d'emploi du site : ouvert à tous, rien à y modifier
     _tn('nav:aide', 'Aide', _TALL + _TRESP_ALL, place='icône ?'),
@@ -3951,10 +3948,7 @@ _index_tab_tree(_TAB_TREE)
 
 def _edit_grantable(n, prof):
     """Case « modifier » réglable pour ce profil (sinon « — »)."""
-    if n['edit'] is None or prof in n['never']:
-        return False
-    # Sans mot de passe : on peut retirer un droit par défaut, jamais en accorder
-    return prof != _TT or prof in n['edit']
+    return n['edit'] is not None and prof not in n['never']
 
 # Écritures → onglet(s) dont le droit « modifier » les autorise (premier motif qui
 # correspond). readlike : POST de consultation (comparaison, contrôle, export) —
@@ -4107,7 +4101,7 @@ def _session_tab_profiles():
         # Session normale d'un responsable : ses domaines + le profil enseignant
         return [f'resp_{r}' for r in resp] + [_TP] if resp else [_TA]
     if role == 'teacher':
-        return [_TP if session.get('promo_access') else _TT]
+        return [_TP]
     return None
 
 def _session_tabs():
@@ -4129,8 +4123,8 @@ def _session_tabs():
         cache['view_extra'] -= set().union(*(e['visible'] - e['view_extra'] for e in effs.values()))
         cache['edit_extra'] -= set().union(*(e['edit'] - e['edit_extra'] for e in effs.values()))
         # Profil enseignant : seuls comptent les droits que le superadmin lui accorde
-        teacher = effs.get(_TP) or effs.get(_TT)
-        others = [e for p, e in effs.items() if p not in (_TP, _TT)]
+        teacher = effs.get(_TP)
+        others = [e for p, e in effs.items() if p != _TP]
         cache['power'] = set().union(*(e['edit'] for e in others),
                                      teacher['edit_extra'] if teacher else ())
         cache['admin_view'] = set().union(*(e['visible'] for e in others))
@@ -7761,7 +7755,7 @@ def _rappel_cibles(type_, annee, semestres):
         cibles, _ = _rappel_fiches_cibles(get_promotions_db(), annee, semestres)
     else:
         cibles = _rappel_notes_cibles(get_promotions_db(), annee, semestres)
-    # Seuls ceux qui ont un mot de passe voient l'onglet Notifications
+    # Seuls ceux qui ont un mot de passe peuvent se connecter et le lire
     ydb = _open_connection(db_path_for_year(annee))
     try:
         mdp = {_notif_cle(r['name']) for r in ydb.execute(
@@ -18454,7 +18448,7 @@ def delete_teacher(teacher_id):
 
 @app.route('/api/teachers/<int:teacher_id>/password-access', methods=['PUT'])
 def set_teacher_password_access(teacher_id):
-    """Gère l'accès Promotions d'un enseignant (admin seul). Body {action} :
+    """Gère l'accès au site d'un enseignant (superadmin seul). Body {action} :
       • allow  → autorise l'enseignant à créer son mot de passe au login ;
       • reset  → supprime le mot de passe actuel (le bouton d'initialisation
                  réapparaît au login, l'autorisation est conservée) ;
@@ -18501,8 +18495,7 @@ def set_teacher_admin(teacher_id):
     Body {admin: true|false}.
 
     Ils peuvent être accordés avant que l'enseignant ait défini son mot de passe,
-    mais ne s'appliquent qu'à une session ouverte AVEC ce mot de passe : au seul nom
-    de famille, la connexion reste une session enseignante. Sans mot de passe, ils
+    mais ne s'appliquent qu'à une session ouverte AVEC ce mot de passe. Sans lui, ils
     sont donc en attente. La table teachers étant propre à chaque année
     universitaire, la promotion vaut pour l'année active (comme le mot de passe)."""
     err = _require_superadmin()
@@ -18756,7 +18749,7 @@ def _salons_gestion():
 
 def _salons_voit_etudiants():
     """Les noms des étudiants présents : pour qui lit les promotions (mêmes règles
-    que _require_promo_read). Une connexion au seul nom n'en voit que le nombre."""
+    que _require_promo_read)."""
     return (session.get('role') == 'admin' or bool(session.get('promo_access'))
             or _tab_visible('nav:promotions') or _tab_visible('nav:etudiants'))
 
@@ -25837,6 +25830,34 @@ def create_year():
 
     return jsonify({'year': new_year, 'years': list_years()}), 201
 
+def _reprendre_acces(ancienne, nouvelle):
+    """Recopie, par nom, les accès (mot de passe ou autorisation d'en créer un) de
+    l'année active qu'on quitte vers la nouvelle : la connexion lit la base de
+    l'année active, et une base préparée à l'avance n'en contient aucun. Un
+    enseignant qui y a déjà un accès le garde. Renvoie le nombre d'accès repris."""
+    src = db_path_for_year(ancienne) if ancienne else ''
+    if not src or ancienne == nouvelle or not os.path.isfile(src):
+        return 0
+    db = _open_connection(src)
+    try:
+        acces = {r['name'].strip().lower(): (r['password_hash'], r['password_allowed'] or 0)
+                 for r in db.execute('SELECT name, password_hash, password_allowed FROM teachers') if r['name']}
+    finally:
+        db.close()
+    n = 0
+    db = _open_connection(db_path_for_year(nouvelle))
+    try:
+        for t in db.execute("""SELECT id, name FROM teachers
+                               WHERE password_hash IS NULL AND COALESCE(password_allowed, 0) = 0""").fetchall():
+            mdp, permis = acces.get((t['name'] or '').strip().lower(), (None, 0))
+            if mdp or permis:
+                db.execute('UPDATE teachers SET password_hash = ?, password_allowed = 1 WHERE id = ?', (mdp, t['id']))
+                n += 1
+        db.commit()
+    finally:
+        db.close()
+    return n
+
 @app.route('/api/years/current', methods=['PUT'])
 def set_current_year():
     """Change le défaut global de l'établissement (admin uniquement)."""
@@ -25850,6 +25871,9 @@ def set_current_year():
     if not os.path.exists(db_path_for_year(year)):
         return error_response(f"Année {year} introuvable", 404)
     settings = get_settings()
+    n = _reprendre_acces(settings.get('current_year', ''), year)
+    if n:
+        _audit('YEAR_ACCESS_COPIED', ip=_client_ip(), year=year, teachers=n)
     settings['current_year'] = year
     save_settings(settings)
     return jsonify({'current': year})

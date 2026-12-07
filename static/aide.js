@@ -176,7 +176,7 @@ function _aideMesProfils() {
     if (state.superadmin) return [];
     if (state.role === 'admin')
         return state.resp.length ? state.resp.map(r => 'resp_' + r).concat('teacher_pwd') : ['admin'];
-    return [state.promoAccess ? 'teacher_pwd' : 'teacher'];
+    return ['teacher_pwd'];
 }
 function _aideNoeud(key) {
     const find = nodes => {
@@ -503,9 +503,7 @@ function _aideQuiSuisJe() {
             vous avez les droits de ces domaines, en plus de ce que fait tout enseignant.`;
     if (state.role === 'admin')
         return 'en <b>session admin</b> (enseignant administrateur) : vous avez les droits d\'administration, sauf ceux réservés au superadmin.';
-    if (state.promoAccess)
-        return 'comme <b>enseignant, avec votre mot de passe</b> : vous consultez les promotions et saisissez vos notes.';
-    return 'comme <b>enseignant, sans mot de passe</b> : l\'accès est réduit au service, au programme, aux statistiques et aux salons.';
+    return 'comme <b>enseignant</b> : vous consultez les promotions et saisissez vos notes.';
 }
 // Tableau des accès : les onglets que la session voit (tous pour le superadmin), avec,
 // pour chacun, ce que chaque profil peut y faire
@@ -594,19 +592,11 @@ function _aideDemarrer() {
             <li><b>Enseignant</b> : l'identifiant est votre <b>nom de famille</b>, tel qu'il figure dans la liste des enseignants (majuscules ou minuscules indifférentes).</li>
             <li><b>Administration</b> : l'identifiant <b>Admin</b>, avec son mot de passe.</li>
         </ul>
-        <h3>Avec ou sans mot de passe ?</h3>
-        <p>Pour un enseignant, le mot de passe est <b>facultatif</b>, mais il change ce que l'on peut faire :</p>
-        <table><thead><tr><th>Connexion</th><th>Ce qui est ouvert</th></tr></thead><tbody>
-            <tr><td>Nom seul, sans mot de passe</td><td>${_aUi('Service')} (son bilan, la répartition, ses contraintes), ${_aUi('Programme')} en consultation, ${_aUi('Statistiques')}, ${_aUi('Salons')} (s'y inscrire), ${_aUi('👤 Mon Compte')}. Comme n'importe qui peut taper un nom, cette connexion ne reçoit <b>jamais</b> de droit de modification supplémentaire.</td></tr>
-            <tr><td>Nom + mot de passe</td><td>${state.role === 'teacher' && !state.promoAccess
-                ? `Des onglets en plus, selon les droits que l'administration vous ouvre — et l'aide qui va avec, qui n'apparaît qu'une fois connecté avec votre mot de passe.`
-                : `En plus : ${_aUi('Saisie Notes')}, ${_aUi('Promotions')} et ${_aUi('Étudiants')} (avec ${_aUi('Stages')} et ${_aUi('Alternance')}), selon les droits ouverts au profil.`}
-                C'est aussi la seule connexion qui active des droits d'administration ou des responsabilités.</td></tr>
-        </tbody></table>
+        <p>Le mot de passe est <b>obligatoire pour tout le monde</b> : sans lui, rien du site ne s'ouvre. Chaque enseignant crée le sien.</p>
         <h3>Première connexion : créer son mot de passe</h3>
         ${_aSteps([
             `L'administration autorise la création de votre mot de passe (fiche enseignant, ${_aUi('Autoriser la création du mot de passe')}).`,
-            `Sur l'écran de connexion, tapez votre nom : le bouton ${_aUi('Initialiser mon mot de passe')} apparaît.`,
+            `Sur l'écran de connexion, tapez votre nom : le bouton ${_aUi('Initialiser mon mot de passe')} apparaît. S'il n'apparaît pas, demandez l'accès à l'administration.`,
             `Choisissez votre mot de passe, deux fois : <b>au moins 8 caractères, dont une majuscule et un caractère spécial</b>.`,
             `${_aUi('Enregistrer et se connecter')} : vous êtes connecté aussitôt.`])}
         ${_aEx('un mot de passe valide', `<code>Maintenance!2026</code> convient (majuscule, caractère spécial, 16 caractères) ;
@@ -626,12 +616,10 @@ function _aideDemarrer() {
             <dt>Superadmin</dt><dd>Le compte <b>Admin</b>. Tous les droits, y compris ceux qui touchent au site entier : droits des enseignants, mots de passe, restauration, journal, années, coefficients HETD, suppression de promotions et de programmes, réglage des accès.</dd>
             <dt>Admin</dt><dd>Un enseignant à qui le superadmin a donné les <b>droits d'administration</b>. Il fait tout le travail courant, sauf ce qui est réservé au superadmin.</dd>
             <dt>Responsables</dt><dd>Un enseignant chargé d'un domaine : <b>Resp. FTP</b> (emploi du temps, matières, services, groupes, effectifs, jury et devenir), <b>Resp. ALT</b> (tuteurs des alternants, jury et devenir), <b>Resp. stages</b> (tuteurs des stages FTP), <b>Resp. salons</b> (calendrier des salons étudiants, présents et comptes rendus). Ces droits s'ajoutent à ceux de l'enseignant, dans sa session normale ; ils se cumulent.</dd>
-            <dt>Enseignant avec mdp</dt><dd>Connecté avec son mot de passe : consulte les promotions, saisit ses notes, suit ses stagiaires et alternants, s'inscrit aux salons.</dd>
-            <dt>Enseignant sans mdp</dt><dd>Connecté par son seul nom : service, programme, statistiques, salons, son compte.</dd>
+            <dt>Enseignant</dt><dd>Voit son service et ses contraintes, consulte les promotions, saisit ses notes, suit ses stagiaires et alternants, s'inscrit aux salons.</dd>
         </dl>` : `<dl>
-            <dt>Enseignant avec mot de passe</dt><dd>Connecté avec son mot de passe${state.promoAccess ? ' — c\'est votre session' : ''}.</dd>
-            <dt>Enseignant sans mot de passe</dt><dd>Connecté par son seul nom${state.promoAccess ? '' : ' — c\'est votre session'} : service, programme, statistiques, salons, son compte.</dd>
-            <dt>Administration, responsables</dt><dd>Des enseignants reçoivent aussi des droits d'administration ou des responsabilités ; ils les retrouvent en se connectant avec leur mot de passe.</dd>
+            <dt>Enseignant</dt><dd>C'est votre session.</dd>
+            <dt>Administration, responsables</dt><dd>Des enseignants reçoivent aussi des droits d'administration ou des responsabilités ; ils les retrouvent en se connectant.</dd>
         </dl>`}
         <h3>Choisir et changer de session</h3>
         <p>Un enseignant qui a des droits d'administration et/ou des responsabilités choisit sa session à la connexion :
@@ -2382,8 +2370,7 @@ function _aideSalons() {
         ${_aUi('Année universitaire')} — chaque année a les siens. Ils sont rangés par date, mois par mois ; ceux dont la date n'est pas encore
         connue viennent à la fin (« Date à préciser »), avec leur précision (« fin janvier »).</p>
         <p>Chaque ligne donne la date, les horaires et la durée (journée, matin ou après-midi), le <b>nom</b> du salon et son type, le <b>lieu</b>
-        et les infos pratiques, les <b>enseignants</b> qui tiennent le stand, les <b>étudiants</b> présents${state.promoAccess ? ''
-            : ' (leur nombre seulement : leurs noms sont réservés aux connexions avec mot de passe)'} et le <b>compte rendu</b>. Votre nom est
+        et les infos pratiques, les <b>enseignants</b> qui tiennent le stand, les <b>étudiants</b> présents et le <b>compte rendu</b>. Votre nom est
         surligné. Quand un nombre d'enseignants souhaités est fixé, une mention dit, créneau par créneau, s'il en manque (⚠) ou si le stand
         est complet (✓) ; une présence à la journée compte le matin et l'après-midi.</p>
         <h3>S'inscrire</h3>
@@ -2450,7 +2437,7 @@ function _aideSalons() {
                 <b>demi-journées</b> de stand (une journée en compte deux), étudiants mobilisés, comptes rendus — et ceux qui restent à rédiger ;</li>
             <li>le <b>public rencontré</b> : par formation en cours, par année de formation (les terminales des trois voies ensemble), par spécialité, et le détail par classe ;</li>
             <li>les <b>salons un par un</b> : visiteurs, enseignants, demi-journées, étudiants, et les <b>visiteurs par demi-journée</b> d'enseignant, pour comparer ce que rapporte chaque salon ;</li>
-            <li>la <b>mobilisation</b> : salons et demi-journées de chaque enseignant, étudiants par année${state.promoAccess ? ', et les étudiants présents nommément' : ''} ;</li>
+            <li>la <b>mobilisation</b> : salons et demi-journées de chaque enseignant, étudiants par année, et les étudiants présents nommément ;</li>
             <li><b>d'une année sur l'autre</b>, dès deux années de salons : visiteurs, présents et public de chaque année, et les salons tenus plusieurs années (même nom).</li>
         </ul>
         ${_aTip(`les chiffres ne valent que ce que valent les comptes rendus : un salon tenu sans compte rendu compte dans les présents, pas dans les visiteurs.`)}` },
@@ -2472,21 +2459,23 @@ function _aideAdmin() {
         </ul>
         ${_aTip(`la liste est propre à chaque année universitaire : un enseignant arrivé en cours de route s'ajoute dans l'année concernée.`)}` },
 
-    { id: 'enseignants-acces', rub: R, titre: "Donner un accès à un enseignant", chemin: 'Service › Enseignants › Éditer › Accès Promotions',
+    { id: 'enseignants-acces', rub: R, titre: "Donner un accès à un enseignant", chemin: 'Service › Enseignants › Éditer › Accès au site',
       onglet: 'nav:enseignants', pour: 'superadmin', cible: 'enseignants',
-      mots: 'mot de passe autoriser réinitialiser révoquer droits d\'administration admin responsabilités resp ftp alt stages accès promotions',
+      mots: 'mot de passe autoriser réinitialiser révoquer droits d\'administration admin responsabilités resp ftp alt stages accès au site sans accès',
       html: `
-        <p>Dans la fiche d'un enseignant (${_aUi('Éditer')}), le bloc <b>Accès Promotions</b> — réservé au superadmin :</p>
+        <p>Dans la fiche d'un enseignant (${_aUi('Éditer')}), le bloc <b>Accès au site</b> — réservé au superadmin :</p>
         <table><tbody>
             <tr><td>${_aUi('Autoriser la création du mot de passe')}</td><td>L'enseignant pourra créer son mot de passe sur l'écran de connexion (${_aLien('connexion', 'voir')}). État affiché : « autorisé, en attente de création ».</td></tr>
             <tr><td>${_aUi('Réinitialiser le mot de passe')}</td><td>Supprime le mot de passe actuel : le bouton « Initialiser mon mot de passe » réapparaît (mot de passe oublié).</td></tr>
-            <tr><td>${_aUi('Révoquer l\'accès')}</td><td>Supprime le mot de passe et interdit d'en recréer un : retour à la connexion par le nom seul.</td></tr>
+            <tr><td>${_aUi('Révoquer l\'accès')}</td><td>Supprime le mot de passe et interdit d'en recréer un : l'enseignant ne peut plus se connecter (une session déjà ouverte le reste jusqu'à sa fin).</td></tr>
             <tr><td><b>Droits d'administration</b></td><td>Fait de l'enseignant un <b>admin</b> : tout le travail courant, sauf les droits réservés au superadmin (droits, mots de passe, restauration, journal, années, HETD, suppression de promotions et de programmes).</td></tr>
             <tr><td><b>Responsabilités</b></td><td><b>Formation FTP</b>, <b>Formation ALT</b>, <b>Stages</b>, <b>Salons</b> : ajoutent à sa session normale les droits de ces domaines (${_aLien('sessions', 'détail')}). Cumulables.</td></tr>
         </tbody></table>
         ${_aWarn(`droits d'administration et responsabilités ne s'appliquent qu'aux connexions faites <b>avec le mot de passe</b> que l'enseignant a lui-même défini :
             ils peuvent être accordés avant, mais restent « inactifs » (étiquette en pointillé dans la liste). Réinitialiser ou révoquer le mot de passe les suspend sans les retirer.`)}
-        <p>Dans la liste, le superadmin voit les étiquettes ${_aCode('admin', 'background:#dcfce7;color:#166534')} et ${_aCode('resp. FTP', 'background:#ede9fe;color:#5b21b6')} à côté des noms.</p>` },
+        <p>Dans la liste, le superadmin voit les étiquettes ${_aCode('admin', 'background:#dcfce7;color:#166534')} et ${_aCode('resp. FTP', 'background:#ede9fe;color:#5b21b6')} à côté des noms,
+        et qui ne peut pas encore se connecter : ${_aCode('sans accès', 'background:#fee2e2;color:#991b1b')} (création du mot de passe à autoriser) ou
+        ${_aCode('mot de passe à créer', 'background:#fef3c7;color:#92400e')} (autorisé, l'enseignant doit le créer).</p>` },
 
     { id: 'salles', rub: R, titre: 'Les salles', chemin: 'Service › Salles', onglet: 'nav:salles', cible: 'salles',
       mots: 'salle capacité type ajouter conflit',
@@ -2504,11 +2493,10 @@ function _aideAdmin() {
         <p>Une heure de chaque type multipliée par son coefficient, pour le ${_aLien('bilan', 'Bilan Global')} et la colonne Heures des matières.
         Valeurs usuelles : CM 1,5 · TD 1 · TP 0,667 (2/3) · PT 1.</p>
         <h3>Accès aux onglets</h3>
-        <p>Un tableau : les onglets en lignes, les profils en colonnes (Admin, Resp. FTP, Resp. ALT, Resp. stages, Resp. salons, Enseignant avec mdp, Enseignant sans mdp),
+        <p>Un tableau : les onglets en lignes, les profils en colonnes (Admin, Resp. FTP, Resp. ALT, Resp. stages, Resp. salons, Enseignant),
         avec pour chacun <b>Voir</b> (l'onglet s'affiche) et <b>Modif.</b> (on peut y enregistrer — contrôlé par le serveur).</p>
         <ul>
             <li>Fond jaune : fermé par défaut à ce profil ; « — » : sans objet.</li>
-            <li>Un enseignant connecté <b>sans</b> mot de passe ne peut recevoir aucun droit de modification : n'importe qui peut se connecter sous son nom.</li>
             <li>Un onglet dont tous les sous-onglets sont décochés disparaît — l'aide de cet onglet aussi.</li>
             <li>${_aUi('💾 Enregistrer les accès')} ; pris en compte à la prochaine connexion, ou au rechargement de la page.</li>
         </ul>
@@ -2739,7 +2727,7 @@ function _aideExemples() {
             `<b>Sauvegarder</b> — ${_aOng('⚙ Paramètres')}, ${_aUi('⤓ Télécharger la sauvegarde')} complète.`,
             `<b>Préparer</b> — la base de la nouvelle année existe dès qu'une promotion la couvre (elle part d'une copie de l'année précédente : enseignants,
              matières, salles…). Préparez-la à l'avance depuis le Service (liste ${_aUi('Année')}) : enseignants arrivés ou partis, matières, volumes.`,
-            `<b>Basculer</b> — le moment venu, ${_aOng('⚙ Paramètres')} → ${_aUi('Année universitaire active')} → ${_aUi('Appliquer')} : tout le site travaille sur la nouvelle année.`,
+            `<b>Basculer</b> — le moment venu, ${_aOng('⚙ Paramètres')} → ${_aUi('Année universitaire active')} → ${_aUi('Appliquer')} : tout le site travaille sur la nouvelle année. Les mots de passe des enseignants suivent ; un nouvel arrivant est à autoriser (${_aLien('enseignants-acces', 'voir')}).`,
             `<b>Vérifier</b> — le sélecteur des promotions affiche la nouvelle année de chaque cohorte (BUT1, BUT2, BUT3, OLD).`])}` },
     ];
 }
@@ -2754,8 +2742,6 @@ function _aideFaq() {
     q('onglet', 'Je ne vois pas un onglet', 'onglet absent manquant caché invisible',
         () => `<p>Les raisons possibles :</p>
         <ul>
-            ${state.role === 'teacher' && !state.promoAccess ? `<li>vous êtes connecté <b>sans mot de passe</b> : une partie des onglets demande une
-                connexion avec mot de passe (${_aLien('connexion', 'voir')}) ;</li>` : ''}
             <li>votre <b>profil</b> ne l'ouvre pas (${_aLien('sessions', 'profils et droits')}) — ou vous êtes dans la mauvaise <b>session</b> :
                 un enseignant administrateur doit passer en session admin ;</li>
             <li>le superadmin l'a fermé à votre profil.</li>

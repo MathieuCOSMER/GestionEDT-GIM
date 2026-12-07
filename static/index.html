@@ -986,6 +986,8 @@
         .right-tag { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px;
                      font-size: .7rem; font-weight: 600; background: #ede9fe; color: #5b21b6; }
         .right-tag.admin { background: #dcfce7; color: #166534; }
+        .right-tag.sans-acces { background: #fee2e2; color: #991b1b; }
+        .right-tag.mdp-attente { background: #fef3c7; color: #92400e; }
         .right-tag.inactive { opacity: .55; outline: 1px dashed currentColor; outline-offset: -1px; }
         /* Onglet Salons : présents en pastilles, mois en intercalaire, salons passés estompés */
         .salon-chip { display: inline-block; margin: 1px 4px 1px 0; padding: 1px 7px; border-radius: 10px;
@@ -1164,7 +1166,7 @@
         <div class="form-group" id="login-pass-group">
             <label for="login-pass">Mot de passe</label>
             <input id="login-pass" name="password" type="password" autocomplete="current-password"
-                   placeholder="Mot de passe (optionnel — accès Promotions)">
+                   placeholder="Mot de passe">
         </div>
         <!-- Création du mot de passe par l'enseignant (visible si l'admin l'a autorisée) -->
         <div id="login-init-form" style="display:none">
@@ -1193,7 +1195,7 @@
         <div id="login-error"></div>
         <div id="login-main-actions">
             <button type="submit" class="btn btn-primary" id="login-submit-btn">Se connecter</button>
-            <button type="button" class="btn btn-secondary" id="login-init-btn" style="display:none;margin-left:6px"
+            <button type="button" class="btn btn-secondary" id="login-init-btn" style="display:none"
                     onclick="showPwdInit()">Initialiser mon mot de passe</button>
         </div>
     </form>
@@ -1937,13 +1939,12 @@
             Pour chaque profil : <strong>Voir</strong> affiche l'onglet (consultation),
             <strong>Modifier</strong> autorise à y enregistrer des changements — contrôlé par le
             serveur. Le superadmin a toujours tous les droits. Les profils <strong>Resp.</strong>
-            s'ajoutent, dans sa session normale, au profil « Enseignant avec mdp » de l'enseignant
+            s'ajoutent, dans sa session normale, au profil « Enseignant » de l'enseignant
             à qui ces responsabilités sont confiées (fiche de l'enseignant, onglet Enseignant) ;
             un responsable de plusieurs domaines cumule leurs accès, et les tuteurs restent
             partagés : alternants pour le responsable ALT, stagiaires
             FTP pour le responsable des stages. Fond jaune : fermé par défaut au profil. « — » :
-            sans objet ; un enseignant connecté sans mot de passe ne peut recevoir aucun droit de
-            modification (n'importe qui peut se connecter sous son nom).
+            sans objet.
             Un onglet dont tous les sous-onglets sont décochés disparaît aussi.
             Pris en compte à la prochaine connexion (ou au rechargement de la page).
         </p>
@@ -3471,7 +3472,7 @@
                 </select>
             </div>
             <div class="form-group admin-only superadmin-only" id="teacher-pwd-block">
-                <label>Accès Promotions <span id="teacher-password-state" style="font-weight:400;color:#6b7280"></span></label>
+                <label>Accès au site <span id="teacher-password-state" style="font-weight:400;color:#6b7280"></span></label>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
                     <button type="button" class="btn btn-secondary btn-sm" id="teacher-pwd-allow"
                             onclick="teacherPwdAction('allow')">Autoriser la création du mot de passe</button>
@@ -3482,9 +3483,9 @@
                 </div>
                 <div style="font-size:.78rem;color:#6b7280;margin-top:4px">
                     L'enseignant crée lui-même son mot de passe sur l'écran de connexion (bouton
-                    « Initialiser mon mot de passe »). Il débloque la consultation des Promotions
-                    (Effectifs, Notes, Jury). Réinitialiser supprime l'ancien mot de passe et
-                    fait réapparaître le bouton ; révoquer retire tout accès.
+                    « Initialiser mon mot de passe »). Sans mot de passe, il ne peut pas se connecter.
+                    Réinitialiser supprime l'ancien mot de passe et fait réapparaître le bouton ;
+                    révoquer ferme le site à cet enseignant, dès sa prochaine connexion.
                 </div>
                 <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-weight:600">
                     <input type="checkbox" id="teacher-admin" onchange="teacherAdminToggle(this)" style="width:auto">
@@ -3494,9 +3495,8 @@
                     Donne à cet enseignant les droits d'administration (hors droits réservés au
                     superadmin : droits admin, mots de passe, restauration, journal, années, HETD,
                     suppressions de promotions et de programmes). Peut être accordé avant que
-                    l'enseignant ait un mot de passe, mais ne s'applique qu'aux connexions faites
-                    AVEC le mot de passe qu'il a lui-même défini : entrer son seul nom de famille
-                    ouvre toujours une session enseignante. Réinitialiser ou révoquer le mot de
+                    l'enseignant ait un mot de passe, mais ne s'applique qu'une fois qu'il s'est
+                    connecté avec celui qu'il a lui-même défini. Réinitialiser ou révoquer le mot de
                     passe suspend les droits sans les retirer.
                 </div>
                 <div style="margin-top:12px;font-weight:600;font-size:.85rem;color:#374151">
@@ -3847,8 +3847,7 @@ async function mapLimit(items, limit, fn) {
 // ===== AUTHENTIFICATION =====
 function showLogin() {
     document.getElementById('login-overlay').style.display = 'flex';
-    // Dernier identifiant utilisé sur ce poste : utile aussi aux enseignants qui se
-    // connectent sans mot de passe (rien que le navigateur puisse mémoriser)
+    // Dernier identifiant utilisé sur ce poste
     const user = document.getElementById('login-user');
     if (!user.value) {
         try { user.value = localStorage.getItem('loginUser') || ''; } catch (e) { /* stockage indisponible */ }
@@ -3878,16 +3877,12 @@ function rememberLogin(username, password) {
     setTimeout(() => { document.getElementById('login-pass').value = ''; }, 1500);
 }
 
-// Mot de passe : obligatoire pour l'admin, optionnel pour un enseignant
-// (le renseigner débloque l'onglet Promotions en lecture seule)
 function loginIsAdmin() {
     return (document.getElementById('login-user').value || '').trim().toLowerCase() === 'admin';
 }
 let _pwdInitTimer = null;
 function onLoginUserInput() {
     document.getElementById('login-pass-group').style.display = '';
-    document.getElementById('login-pass').placeholder = loginIsAdmin()
-        ? 'Mot de passe' : 'Mot de passe (optionnel — accès Promotions)';
     // Bouton « Initialiser mon mot de passe » : uniquement si l'admin a autorisé
     // la création pour cet identifiant et qu'aucun mot de passe n'existe encore.
     cancelPwdInit();
@@ -4156,7 +4151,7 @@ let _tabAccess = null;   // {tree, profiles, conf: {profil: {view: {clé: bool},
 let _tabAccessNodes = {};
 const TAB_PROFILE_LABELS = { admin: 'Admin', resp_ftp: 'Resp. FTP', resp_alt: 'Resp. ALT',
                              resp_stage: 'Resp. stages', resp_salon: 'Resp. salons',
-                             teacher_pwd: 'Enseignant avec mdp', teacher: 'Enseignant sans mdp' };
+                             teacher_pwd: 'Enseignant' };
 async function loadTabVisibility() {
     const el = document.getElementById('tabvis-table');
     try {
@@ -4196,8 +4191,7 @@ function renderTabVisibility() {
             let edit;
             if (n.edit === null) edit = '<td class="tv-cell tv-edit tv-none" title="Onglet de consultation : rien à modifier"></td>';
             else if (!n.edit_grantable.includes(p)) edit = '<td class="tv-cell tv-edit tv-na" title="'
-                + (p === 'teacher' ? 'Sans mot de passe, aucun droit de modification ne peut être accordé' : 'Sans objet')
-                + '">—</td>';
+                + 'Sans objet">—</td>';
             else {
                 const eExtra = !n.edit.includes(p);
                 const off = parentOff || !_taOwnView(n, p);
@@ -4354,6 +4348,16 @@ async function doLogin() {
     const password = document.getElementById('login-pass').value;
     const errEl = document.getElementById('login-error');
     errEl.textContent = '';
+    if (!password) {
+        // Rien à envoyer : le serveur refuse toute connexion sans mot de passe
+        const init = document.getElementById('login-init-btn').style.display !== 'none';
+        errEl.textContent = !username ? 'Saisissez votre identifiant et votre mot de passe'
+            : init ? 'Première connexion : cliquez sur « Initialiser mon mot de passe »'
+            : loginIsAdmin() ? 'Saisissez le mot de passe'
+            : 'Saisissez votre mot de passe. Si vous n\'en avez pas encore, demandez l\'accès à l\'administration.';
+        document.getElementById(username ? 'login-pass' : 'login-user').focus();
+        return;
+    }
     try {
         const me = await api('/login', { method: 'POST', body: JSON.stringify({ username, password }) });
         rememberLogin(username, password);
@@ -4753,7 +4757,7 @@ function renderRappelListe() {
         return;
     }
     el.innerHTML = sansTuteur + `<div style="font-size:.8rem;color:#6b7280;margin-bottom:4px">Décochez ceux que vous ne voulez pas relancer.
-        Un enseignant sans mot de passe ne voit pas l'onglet Notifications : il lira le rappel une fois son mot de passe créé.</div>`
+        Un enseignant sans mot de passe ne peut pas se connecter : il lira le rappel une fois son mot de passe créé.</div>`
         + R.cibles.map((c, i) => `<div class="rappel-ligne">
             <input type="checkbox" style="width:auto;margin-top:3px" ${R.exclus.has(c.nom) ? '' : 'checked'}
                 onchange="toggleRappelCible(${i}, this.checked)">
@@ -5330,14 +5334,18 @@ async function delMonCompteExt(id) {
 }
 
 // ===== ENSEIGNANTS =====
-// Droits étendus d'un enseignant (admin, responsabilités), montrés au superadmin
+// Droits étendus d'un enseignant (admin, responsabilités) et accès au site quand il
+// ne peut pas encore se connecter, montrés au superadmin
 function teacherRightTags(t) {
     if (!state.superadmin) return '';
     // Sans mot de passe, les droits sont en attente : étiquette estompée
     const off = t.has_password ? '' : ' inactive';
     const tip = t.has_password ? '' : ' title="Inactif tant que l\'enseignant n\'a pas de mot de passe"';
     return (t.is_admin ? `<span class="right-tag admin${off}"${tip}>admin</span>` : '')
-        + (t.responsabilites || []).map(r => `<span class="right-tag${off}"${tip}>resp. ${esc(RESP_LABELS[r] || r)}</span>`).join('');
+        + (t.responsabilites || []).map(r => `<span class="right-tag${off}"${tip}>resp. ${esc(RESP_LABELS[r] || r)}</span>`).join('')
+        + (t.has_password ? ''
+            : t.password_allowed ? '<span class="right-tag mdp-attente" title="Autorisé : il doit créer son mot de passe sur l\'écran de connexion">mot de passe à créer</span>'
+            : '<span class="right-tag sans-acces" title="Ne peut pas se connecter : Éditer › Autoriser la création du mot de passe">sans accès</span>');
 }
 
 function renderTeachers() {
@@ -5382,7 +5390,7 @@ function openTeacherModal(id = null) {
     openModal('modal-teacher');
 }
 
-// Bloc « Accès Promotions » de la fiche : état + boutons selon la situation.
+// Bloc « Accès au site » de la fiche : état + boutons selon la situation.
 // Masqué pour un nouvel enseignant (enregistrer la fiche d'abord).
 function refreshTeacherPwdBlock(t) {
     const block = document.getElementById('teacher-pwd-block');
@@ -5462,7 +5470,7 @@ async function teacherPwdAction(action) {
     const id = document.getElementById('teacher-id').value;
     if (!id) return;
     if (action === 'reset' && !confirm('Supprimer le mot de passe actuel ?\nL\'enseignant devra en créer un nouveau sur l\'écran de connexion.')) return;
-    if (action === 'revoke' && !confirm('Révoquer l\'accès Promotions de cet enseignant ?\nSon mot de passe est supprimé et il ne pourra plus en créer.')) return;
+    if (action === 'revoke' && !confirm('Révoquer l\'accès au site de cet enseignant ?\nSon mot de passe est supprimé : il ne pourra plus se connecter ni en créer un autre.')) return;
     try {
         const r = await api('/teachers/' + id + '/password-access',
             { method: 'PUT', body: JSON.stringify({ action }) });
@@ -5475,7 +5483,7 @@ async function teacherPwdAction(action) {
         renderTeachers();
         toast(action === 'allow' ? 'Création du mot de passe autorisée'
             : action === 'reset' ? 'Mot de passe réinitialisé'
-            : 'Accès Promotions révoqué');
+            : 'Accès au site révoqué');
     } catch (e) { toast('Erreur : ' + e.message, 'error'); }
 }
 
