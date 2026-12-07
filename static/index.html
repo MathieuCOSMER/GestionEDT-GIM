@@ -988,6 +988,14 @@
         .right-tag.admin { background: #dcfce7; color: #166534; }
         .right-tag.sans-acces { background: #fee2e2; color: #991b1b; }
         .right-tag.mdp-attente { background: #fef3c7; color: #92400e; }
+        /* Filtres de la liste des enseignants : pastilles à cocher, avec leur effectif */
+        .ens-groupe { display: inline-flex; gap: 4px; align-items: center; padding-right: 8px; border-right: 1px solid #d1d5db; }
+        .ens-chip { padding: 5px 11px; border: 1px solid #d1d5db; border-radius: 999px; background: #fff; color: #374151;
+                    font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; }
+        .ens-chip b { margin-left: 3px; font-weight: 700; color: #6b7280; }
+        .ens-chip:hover { border-color: #a5b4fc; background: #eef2ff; }
+        .ens-chip[aria-pressed="true"] { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+        .ens-chip[aria-pressed="true"] b { color: #e0e7ff; }
         .right-tag.inactive { opacity: .55; outline: 1px dashed currentColor; outline-offset: -1px; }
         /* Onglet Salons : présents en pastilles, mois en intercalaire, salons passés estompés */
         .salon-chip { display: inline-block; margin: 1px 4px 1px 0; padding: 1px 7px; border-radius: 10px;
@@ -1313,6 +1321,13 @@
     <div class="toolbar">
         <h1>Enseignant</h1>
         <button class="btn btn-primary admin-only" id="teacher-add-btn" onclick="openTeacherModal()">+ Ajouter</button>
+    </div>
+    <!-- Filtres de la liste : le champ de recherche reste en place (curseur gardé), le
+         reste est redessiné avec ses effectifs (ensFiltresRendre) -->
+    <div class="filters" id="ens-filtres" style="margin-bottom:12px;display:none">
+        <input type="search" id="ens-recherche" placeholder="Nom, e-mail, structure…" aria-label="Rechercher un enseignant"
+               style="width:190px" oninput="ensFiltre('q', this.value)">
+        <div id="ens-filtres-choix" style="display:contents"></div>
     </div>
     <div id="teachers-table"><div class="spinner">Chargement…</div></div>
 </div>
@@ -5348,19 +5363,86 @@ function teacherRightTags(t) {
             : '<span class="right-tag sans-acces" title="Ne peut pas se connecter : Éditer › Autoriser la création du mot de passe">sans accès</span>');
 }
 
+// ----- Filtres de la liste -----
+// statut, acces : pastilles (aucune cochée = tous, plusieurs = l'une ou l'autre) ;
+// droits, corps, coord : listes ('' = tous). Accès et droits : superadmin seulement,
+// comme les étiquettes.
+const _ensF = { q: '', statut: new Set(), acces: new Set(), droits: '', corps: '', coord: '' };
+const _ENS_STATUTS = [['Titulaire', 'Titulaires'], ['Vacataire', 'Vacataires']];
+const _ENS_ACCES = [['ouvert', 'Accès ouvert', 'A créé son mot de passe'],
+                    ['creer', 'Mot de passe à créer', 'Autorisé : doit créer son mot de passe sur l\'écran de connexion'],
+                    ['sans', 'Sans accès', 'Création du mot de passe non autorisée']];
+const _ENS_SANS_CORPS = '-';
+const _ensAcces = t => t.has_password ? 'ouvert' : t.password_allowed ? 'creer' : 'sans';
+const _ensStatut = t => t.status || 'Titulaire';
+const _ensDroits = t => [...(t.is_admin ? ['admin'] : []), ...(t.responsabilites || [])];
+const _ensManque = { email: t => !(t.email || '').trim(), phone: t => !(t.phone || '').trim() };
+// Enseignant gardé par les filtres, sauf celui nommé (pour compter ses valeurs)
+function _ensGarde(t, sauf) {
+    const f = _ensF, droits = _ensDroits(t);
+    const mots = _grpNorm(f.q).split(/\s+/).filter(Boolean);
+    const texte = _grpNorm([t.name, t.email, t.phone, t.structure].join(' '));
+    return mots.every(m => texte.includes(m))
+        && (sauf === 'statut' || !f.statut.size || f.statut.has(_ensStatut(t)))
+        && (sauf === 'corps' || !f.corps || (t.corps_code || _ENS_SANS_CORPS) === f.corps)
+        && (sauf === 'coord' || !f.coord || _ensManque[f.coord](t))
+        && (!state.superadmin
+            || ((sauf === 'acces' || !f.acces.size || f.acces.has(_ensAcces(t)))
+                && (sauf === 'droits' || !f.droits || (f.droits === 'tous' ? droits.length > 0 : droits.includes(f.droits)))));
+}
+function ensFiltre(cle, v) {
+    if (_ensF[cle] instanceof Set) { if (!_ensF[cle].delete(v)) _ensF[cle].add(v); }
+    else _ensF[cle] = v;
+    renderTeachers();
+}
+function ensFiltresEffacer() {
+    Object.assign(_ensF, { q: '', droits: '', corps: '', coord: '' });
+    _ensF.statut.clear(); _ensF.acces.clear();
+    document.getElementById('ens-recherche').value = '';
+    renderTeachers();
+}
+function ensFiltresRendre(nb) {
+    const total = state.teachers.length;
+    document.getElementById('ens-filtres').style.display = total ? '' : 'none';
+    const compte = (cle, test) => state.teachers.filter(t => _ensGarde(t, cle) && test(t)).length;
+    const pastilles = (cle, lib, vals, val) => `<span class="ens-groupe" role="group" aria-label="${lib}">${vals.map(([v, l, tip]) =>
+        `<button type="button" class="ens-chip" aria-pressed="${_ensF[cle].has(v)}"${tip ? ` title="${esc(tip)}"` : ''}
+            onclick="ensFiltre('${cle}','${v}')">${esc(l)} <b>${compte(cle, t => val(t) === v)}</b></button>`).join('')}</span>`;
+    const liste = (cle, lib, tous, vals) => `<select aria-label="${lib}" title="${lib}" onchange="ensFiltre('${cle}',this.value)">
+        <option value="">${tous}</option>${vals.map(([v, l, test]) =>
+        `<option value="${esc(v)}"${_ensF[cle] === v ? ' selected' : ''}>${esc(l)} (${compte(cle, test)})</option>`).join('')}</select>`;
+    const corps = [...new Set(state.teachers.map(t => t.corps_code || _ENS_SANS_CORPS).concat(_ensF.corps || []))]
+        .sort((a, b) => (a === _ENS_SANS_CORPS) - (b === _ENS_SANS_CORPS) || a.localeCompare(b));
+    const actif = nb < total || _ensF.q || _ensF.statut.size || _ensF.acces.size || _ensF.droits || _ensF.corps || _ensF.coord;
+    document.getElementById('ens-filtres-choix').innerHTML =
+        pastilles('statut', 'Statut', _ENS_STATUTS, _ensStatut)
+        + (state.superadmin ? pastilles('acces', 'Accès au site', _ENS_ACCES, _ensAcces)
+            + liste('droits', 'Droits', 'Tous les droits', [['tous', 'Avec un droit', t => _ensDroits(t).length > 0],
+                ['admin', 'Admin', t => !!t.is_admin],
+                ...Object.keys(RESP_LABELS).map(k => [k, 'Resp. ' + RESP_LABELS[k], t => _ensDroits(t).includes(k)])]) : '')
+        + liste('corps', 'Corps', 'Tous les corps', corps.map(c => [c, c === _ENS_SANS_CORPS ? 'Sans corps' : c,
+                t => (t.corps_code || _ENS_SANS_CORPS) === c]))
+        + liste('coord', 'Coordonnées', 'Coordonnées', [['email', 'Sans e-mail', _ensManque.email], ['phone', 'Sans téléphone', _ensManque.phone]])
+        + `<span style="color:#6b7280;font-size:.85rem" aria-live="polite">${nb === total ? `${total} enseignants` : `${nb} sur ${total}`}</span>`
+        + (actif ? '<button type="button" class="btn btn-secondary btn-sm" onclick="ensFiltresEffacer()">Effacer les filtres</button>' : '');
+}
+
 function renderTeachers() {
     const el = document.getElementById('teachers-table');
+    const vus = state.teachers.filter(t => _ensGarde(t));
+    ensFiltresRendre(vus.length);
     // Session sans droit de modification (responsable) : pas d'ajout
     const addBtn = document.getElementById('teacher-add-btn');
     if (addBtn) addBtn.style.display = editUI('nav:enseignants') ? '' : 'none';
     if (!state.teachers.length) { el.innerHTML = '<div class="empty">Aucun enseignant</div>'; return; }
+    if (!vus.length) { el.innerHTML = '<div class="empty">Aucun enseignant ne correspond à ces filtres</div>'; return; }
     el.innerHTML = `<table>
         <thead><tr>
             <th>Nom</th><th>Email</th><th>Téléphone</th>
             <th title="Préférence de contact déclarée par l'enseignant dans son onglet Mon Compte">Contact préféré</th>
             <th>Structure</th><th>Corps</th><th>Statut</th>${editUI('nav:enseignants') ? '<th>Actions</th>' : ''}
         </tr></thead>
-        <tbody>${state.teachers.map(t => `<tr>
+        <tbody>${vus.map(t => `<tr>
             <td><strong>${esc(t.name)}</strong>${teacherRightTags(t)}</td>
             <td>${esc(t.email||'')}</td>
             <td>${esc(t.phone||'')}</td>

@@ -2448,7 +2448,7 @@ function _aideAdmin() {
     const R = 'admin';
     return [
     { id: 'enseignants', rub: R, titre: 'Les enseignants', chemin: 'Service › Enseignants', onglet: 'nav:enseignants', cible: 'enseignants',
-      mots: 'enseignant liste ajouter modifier supprimer corps statut titulaire vacataire mcf prag prce plp service statutaire contact',
+      mots: 'enseignant liste ajouter modifier supprimer corps statut titulaire vacataire mcf prag prce plp service statutaire contact filtre filtrer rechercher sans e-mail',
       html: () => `
         <p>La liste des enseignants de l'<b>année active</b> : coordonnées, contact préféré (déclaré par chacun dans son onglet Mon Compte),
         structure, corps et statut.${_aSiModif('nav:enseignants', ` ${_aUi('+ Ajouter')}, ${_aUi('Éditer')} et ${_aUi('Supprimer')} sur chaque ligne.`)}</p>
@@ -2457,6 +2457,9 @@ function _aideAdmin() {
             <li>Le <b>corps</b> fixe le service statutaire utilisé par le ${_aLien('bilan', 'Bilan Global')} : MCF 192 HETD, PRAG / PRCE / PLP 384 HETD.</li>
             <li>Le <b>statut</b> : titulaire ou vacataire (un vacataire voit moins d'informations dans la répartition, et n'a pas d'heures complémentaires calculées).</li>
         </ul>
+        <p><b>Filtrer</b> : la recherche (nom, e-mail, téléphone, structure), les pastilles ${_aUi('Titulaires')} ${_aUi('Vacataires')}${
+            _aSuper(` et ${_aUi('Accès ouvert')} ${_aUi('Mot de passe à créer')} ${_aUi('Sans accès')}`)}, puis les listes${_aSuper(' des droits,')} des corps et des
+        coordonnées manquantes. Aucune pastille cochée : tous ; plusieurs d'un même groupe : l'une ou l'autre. Les nombres tiennent compte des autres filtres.</p>
         ${_aTip(`la liste est propre à chaque année universitaire : un enseignant arrivé en cours de route s'ajoute dans l'année concernée.`)}` },
 
     { id: 'enseignants-acces', rub: R, titre: "Donner un accès à un enseignant", chemin: 'Service › Enseignants › Éditer › Accès au site',
