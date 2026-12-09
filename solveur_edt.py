@@ -37,6 +37,8 @@ Correspondance avec les contraintes de flop! :
   (règle du département)           espacement d'une matière pour les mêmes étudiants :
                                    pas deux séances le même jour, si possible pas deux
                                    jours de suite — idéal : 2 ou 3 jours d'écart
+  (règle du département)           matinée finie à 12 h 30, reprise à 13 h 30 ; cours dès
+                                   8 h seulement si la journée l'exige
 
 Les poids des préférences (POIDS_DEFAUT) se règlent dans la fenêtre « Générer
 l'EDT » (réglage du site « edt_poids », lu par app.py) ou dans la requête (poids).
@@ -121,6 +123,12 @@ POIDS_DEFAUT = {
     # TP de préférence après les CM / TD de la journée
     'cm_td_tard': 1.0,              # par 30 min de CM ou TD après reg.cm_td_fin (15 h)
     'tp_avant_cm_td': 0.5,          # par 30 min : TP d'un groupe commencé avant la fin d'un de ses CM / TD du jour
+    # Matinée finie à 12 h 30, reprise à 13 h 30 (demande du 2026-12-09) : un TP seul le matin
+    # se place de 9 h 30 à 12 h 30 plutôt qu'à 8 h, et s'il reste de la place l'après-midi,
+    # 9 h 30 → 12 h 30 puis l'après-midi plutôt que tout le matin dès 8 h et rien l'après-midi
+    'cale_midi': 2.0,               # par demi-journée d'un groupe : matin qui ne finit pas à 12 h 30,
+                                    # ou après-midi qui ne reprend pas à 13 h 30
+    'matin_tot': 1.0,               # par 30 min de cours avant reg.matin_debut (9 h 30)
     # Préférences de placement des promotions par type de séance (Contraintes ›
     # Promotions, demande du 2026-12-04) : par 30 min, niveau 2 = 1, 3 = 2, 4 = 3
     'pref_promo': 1.0,
@@ -155,6 +163,12 @@ POIDS_INFOS = [
      'Les CM et TD se placent le matin ou en début d’après-midi si possible.'),
     ('tp_avant_cm_td', 'TP avant les CM / TD de la journée', 'par 30 min',
      'Pour un même groupe d’étudiants, les TP se placent de préférence après ses CM et TD du jour.'),
+    ('cale_midi', 'Matinée finie avant 12 h 30 ou reprise après 13 h 30', 'par demi-journée',
+     'Pour un même groupe d’étudiants : ses cours du matin finissent à 12 h 30 (un TP seul le matin '
+     'de 9 h 30 à 12 h 30 plutôt qu’à 8 h), ceux de l’après-midi reprennent à 13 h 30.'),
+    ('matin_tot', 'Cours avant 9 h 30', 'par 30 min',
+     'Commencer à 8 h seulement si la journée l’exige : 9 h 30 → 12 h 30 puis l’après-midi '
+     'plutôt que tout le matin dès 8 h et rien l’après-midi.'),
     ('pref_promo', 'Créneau non préféré d’une promotion', 'par 30 min',
      'Grilles des CM, TD, TP et PT (Contraintes › Promotions) : « possible » 1, « si besoin » 2, '
      '« dernier recours » 3 ; « indisponible » est interdit.'),
@@ -238,6 +252,8 @@ class Reglages:
     samedi_fin: int = 12 * 60 + 30   # samedi : le matin seulement, 8 h → 12 h 30
     soiree: int = 18 * 60            # au-delà : créneau permis mais pénalisé (poids soir_samedi)
     cm_td_fin: int = 15 * 60         # CM / TD au-delà : pénalisés (poids cm_td_tard) — matin ou début d'après-midi
+    fin_matinee: int = 12 * 60 + 30  # fin souhaitée des cours du matin (poids cale_midi ; reprise : apres_midi)
+    matin_debut: int = 9 * 60 + 30   # cours avant : pénalisés (poids matin_tot)
     jeudi_ftp_libre: int | None = 12 * 60 + 30   # jeudi après-midi libre pour les FTP à partir de…
     feries: bool = True              # jours fériés et ponts fermés ; leur semaine rouvre le jeudi après-midi
     annee_universitaire: str = ''    # « 2026-2027 » : dates des semaines (jours fériés)
@@ -266,10 +282,11 @@ class Reglages:
         """Pas de début autorisés pour une séance de `lon` pas (CourseStartTimeConstraint de flop!).
 
         Par défaut, les séances d'une même durée s'enchaînent depuis le début de la
-        matinée, depuis le début de l'après-midi, ou à rebours depuis la fin de
-        journée ; une séance du matin finit au plus tard à l'heure qui laisse la
-        pause déjeuner libre. Restreindre les débuts rend le modèle bien plus
-        facile à résoudre qu'une grille où tout chevauche tout."""
+        matinée, à rebours depuis la fin souhaitée de la matinée (12 h 30 : un TP de
+        3 h peut aller de 9 h 30 à 12 h 30), depuis le début de l'après-midi, ou à
+        rebours depuis la fin de journée ; une séance du matin finit au plus tard à
+        l'heure qui laisse la pause déjeuner libre. Restreindre les débuts rend le
+        modèle bien plus facile à résoudre qu'une grille où tout chevauche tout."""
         U, dur = self.nb_pas, lon * self.pas
         if self.debuts is not None:
             return {u for u in range(U - lon + 1) if self.debut + u * self.pas in self.debuts}
@@ -282,6 +299,11 @@ class Reglages:
         while m + dur <= fin_matin:
             minutes.add(m)
             m += dur
+        if self.fin_matinee <= fin_matin:
+            m = self.fin_matinee - dur
+            while m >= self.debut:
+                minutes.add(m)
+                m -= dur
         m = self.apres_midi
         while m + dur <= self.fin:
             minutes.add(m)
@@ -330,6 +352,8 @@ def lire_reglages(data):
         reg.samedi_fin = _minutes(g('samedi_fin', defaut='12:30'))
         reg.soiree = _minutes(g('soiree', defaut='18:00'))
         reg.cm_td_fin = _minutes(g('cm_td_fin', defaut='15:00'))
+        reg.fin_matinee = _minutes(g('fin_matinee', defaut='12:30'))
+        reg.matin_debut = _minutes(g('matin_debut', defaut='09:30'))
         jeudi = data.get('jeudi_ftp_libre', '12:30')
         reg.jeudi_ftp_libre = None if jeudi in (None, False, '') else _minutes('12:30' if jeudi is True else jeudi)
         reg.feries = bool(g('feries', defaut=True))
@@ -1348,6 +1372,11 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
     espacement = _espacement_matieres(evts, maximaux)
     coupure = (reg.dejeuner[0] + reg.dejeuner[1]) // 2 if reg.dejeuner else 13 * 60
     b = max(0, min(U, math.ceil((coupure - reg.debut) / reg.pas)))
+    # Bords du midi (poids cale_midi) : dernier pas du matin (12 h → 12 h 30) et premier pas de
+    # l'après-midi (13 h 30 → 14 h) ; une séance qui commence au plus tard à 12 h est « du matin »
+    w_fm = (reg.fin_matinee - reg.debut) // reg.pas - 1
+    w_pm = (reg.apres_midi - reg.debut) // reg.pas
+    bords_midi = (w_fm, w_pm) if 0 <= w_fm < w_pm < U else None
 
     # Préférences de placement des promotions (Contraintes) : coûts par pas de
     # chaque séance non figée, une table par promotion qu'elle touche (la pire compte)
@@ -1535,6 +1564,44 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
                         prob += deb_tp <= pulp.lpSum(u * v for u, v in l) + U * (1 - pulp.lpSum(v for _, v in l))
                     prob += avance >= fin_cmtd - deb_tp
                     cout['tp_avant_cm_td'].append(P['tp_avant_cm_td'] * avance)
+
+        # Matinée finie à 12 h 30, reprise à 13 h 30 (demande du 2026-12-09) : pour chaque partie
+        # d'effectif et chaque jour, des cours le matin alors que sa dernière demi-heure (12 h →
+        # 12 h 30) reste libre coûtent une fois ; de même l'après-midi si sa première demi-heure
+        # (13 h 30 → 14 h) reste libre. a ≥ chaque séance placée de ce côté (présence), puis
+        # h ≥ a − (bord occupé) : le bord ne l'est qu'une fois au plus (pas de chevauchement),
+        # h vaut donc 0 s'il l'est, 1 sinon. La somme du bord n'est écrite qu'une fois (modèle
+        # creux : sinon les voisinages du calcul n'aboutissent plus en 20 s, vu sur S14).
+        if P.get('cale_midi') and bords_midi:
+            for k, membres in par_atome.items():
+                for d in J:
+                    for cote, bord in zip(('cmA', 'cmP'), bords_midi):
+                        du_cote = [[v for dd, u, v in vars_de[e.idx] if dd == d and (u <= w_fm) == (cote == 'cmA')]
+                                   for e in membres]
+                        du_cote = [vs for vs in du_cote if vs]
+                        if not du_cote:
+                            continue
+                        occupe = pulp.lpSum(v for e in membres for dd, u, v in vars_de[e.idx]
+                                            if dd == d and u <= bord < u + e.lon)
+                        if len(du_cote) == 1:
+                            present = pulp.lpSum(du_cote[0])
+                        else:
+                            present = pulp.LpVariable(f'{cote}a_{k}_{d}', lowBound=0, upBound=1)
+                            for vs in du_cote:
+                                prob += present >= pulp.lpSum(vs)
+                        h = pulp.LpVariable(f'{cote}_{k}_{d}', lowBound=0, upBound=1)
+                        prob += h >= present - occupe
+                        cout['cale_midi'].append(P['cale_midi'] * h)
+
+        # Cours avant 9 h 30 : chaque 30 min coûte — 8 h seulement si la journée l'exige
+        if P.get('matin_tot'):
+            for e in evts:
+                if e.fixe:
+                    continue
+                for d, u, v in vars_de[e.idx]:
+                    n = sum(1 for w in range(u, u + e.lon) if reg.debut + w * reg.pas < reg.matin_debut)
+                    if n:
+                        cout['matin_tot'].append(P['matin_tot'] * n * v)
 
         # Demi-journées de présence (MinTutorsHalfDays / MinGroupsHalfDays)
         def demis(e, u):
@@ -1736,7 +1803,14 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
                         tard = (P['soir_samedi'] * (e.lon if d == 5 else sum(1 for m in heures if m >= reg.soiree))
                                 + (P.get('cm_td_tard', 0) * sum(1 for m in heures if m >= reg.cm_td_fin)
                                    if e.type in ('CM', 'TD') else 0)
-                                + P.get('pref_promo', 0) * cout_promo(e, d, u))
+                                + P.get('pref_promo', 0) * cout_promo(e, d, u)
+                                + P.get('matin_tot', 0) * sum(1 for m in heures if m < reg.matin_debut))
+                        # matinée finie à 12 h 30, reprise à 13 h 30 : la séance ne touche pas le
+                        # bord de son côté et un de ses groupes l'a encore libre
+                        if P.get('cale_midi') and bords_midi:
+                            bord = w_fm if u <= w_fm else w_pm
+                            if not u <= bord < u + e.lon and any(occ[(('A', k), d, bord)] == 0 for k in ats):
+                                tard += P['cale_midi']
                         score = (meme, voisin, tard, max(charge[(c, d)] for c in cles) if cles else 0,
                                  -u if e.type.startswith('TP') else u)
                         if meilleur is None or score < meilleur[0]:
