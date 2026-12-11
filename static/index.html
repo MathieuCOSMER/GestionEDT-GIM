@@ -450,7 +450,9 @@
         .dsp-sem.hp::before { content: ''; position: absolute; left: 3px; right: 3px; top: 1px; height: 2px; border-radius: 1px; background: #7c3aed; }
         /* Jour férié ou pont de toutes les semaines choisies : colonne pâlie, hachurée ambre ;
            férié certaines semaines seulement : signalé dans l'en-tête du jour */
-        .dsp-grid td.dsp-c.dsp-fer { background-image: repeating-linear-gradient(45deg, rgba(180,83,9,.55) 0 2px, transparent 2px 7px); opacity: .55; }
+        /* aucun niveau montré ces jours-là : le seul symbole férié (hachures ambre) */
+        .dsp-grid td.dsp-c.dsp-fer { background-color: #fff;
+            background-image: repeating-linear-gradient(45deg, rgba(180,83,9,.55) 0 2px, transparent 2px 7px); opacity: .7; }
         .dsp-grid th.dsp-th-fer { background: #fef3c7; border-radius: 4px; }
         span.dsp-fer-leg { background-color: #fff7ed; color: #92400e; border-color: #fcd34d;
                            background-image: repeating-linear-gradient(45deg, rgba(180,83,9,.25) 0 2px, transparent 2px 7px); }
@@ -6461,10 +6463,11 @@ function _dspMajEcarts(id) {
 }
 
 // Grille que l'import seul donne à la semaine w : semaine type, rouge d'Hyperplanning
-// par-dessus (null : semaine sans indisponibilité importée)
+// par-dessus, et son rouge libre dans Hyperplanning passé en vert (« préféré »)
+// (null : semaine que l'import ne couvre pas)
 function _dspAttendue(g, w) {
-    const h = g.hp && g.hp.get(w);
-    return h ? g.type.map((c, k) => (c !== null && h[k] === '0' ? 0 : c)) : null;
+    const h = g.hpCouv && g.hpCouv.get(w);
+    return h ? g.type.map((c, k) => (c === null || h[k] === '.' ? c : h[k] === '0' ? 0 : c === 0 ? 1 : c)) : null;
 }
 // Semaine à grille propre, peinte à la main (pas seulement par l'import d'Hyperplanning)
 function _dspPropre(g, w) {

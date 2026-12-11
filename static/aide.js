@@ -1268,7 +1268,9 @@ function _aideService() {
         <p>L'onglet ${_aOng('Contraintes')} du Service a trois sous-onglets : ${_aUi('Enseignants')} (les dispos et contraintes de
         chacun), ${_aUi('Matière')} (${_aLien('contraintes-matiere', 'fiche à part')}) et ${_aUi('Promotions')} (horaires, pause repas et
         créneaux préférés de chaque promotion, voir plus bas) ; le bouton ${_aUi('Contraintes')} rouvre le dernier visité. Dans toutes les grilles, les <b>jours fériés et ponts</b> du
-        Calendrier des semaines choisies sont marqués en ambre (« Férié », « Pont » au-dessus du jour) : pas de cours ces jours-là.</p>
+        Calendrier des semaines choisies sont marqués en ambre (« Férié », « Pont » au-dessus du jour) : pas de cours ces jours-là.
+        Un jour férié ou un pont de toutes les semaines choisies, comme une semaine de vacances, ne montre aucune couleur dans la
+        grille : seules les hachures ambre du férié.</p>
         <p>Chaque enseignant y indique ses <b>indisponibilités et préférences</b> pour l'année affichée dans le Service :</p>
         <ul>
             <li>la <b>grille de ses disponibilités</b>, pour toutes les semaines ou semaine par semaine (voir plus bas) : c'est elle que
@@ -1347,17 +1349,19 @@ function _aideService() {
         rapproche chaque nom du fichier d'un enseignant de l'année ; un nom non reconnu, ou deux noms pour un même enseignant (« M. »
         et « Mme » du même nom), se rattachent à la main, ou s'ignorent. <b>Rien n'est écrit avant</b> ${_aUi('Importer')}.</p>
         <p>L'import <b>peint en rouge</b> (${_aCode('Indisponible', 'background:#fca5a5;color:#7f1d1d')}) les indisponibilités
-        d'Hyperplanning dans la grille de chaque semaine qu'il couvre : sous les hachures, rien d'autre que du rouge. Elles sont
+        d'Hyperplanning dans la grille de chaque semaine qu'il couvre, quelle que soit la couleur d'avant : sous les hachures, rien
+        d'autre que du rouge. Sur ces semaines, une case <b>libre</b> dans Hyperplanning qui était rouge passe en
+        ${_aCode('vert', 'background:#86efac;color:#14532d')} (« préféré ») ; d'une autre couleur, elle la garde. Elles sont
         aussi <b>hachurées en violet</b> par-dessus (et dans la barre des semaines), pour l'enseignant comme pour l'administration ;
         la case ${_aUi('Hachures Hyperplanning')} les montre ou les masque (les cases restent rouges). Quand plusieurs semaines sont choisies (toutes, pour
         la semaine type), une case indisponible dans Hyperplanning pour au moins l'une d'elles s'affiche aussi <b>en rouge</b> :
         hachures pleines si c'est le cas de toutes, fines sinon, et l'infobulle donne le niveau des autres semaines. Ces zones
         rouges <b>se repeignent</b> comme les autres, par l'enseignant comme par l'administration, pour une semaine ou pour toutes
         (semaine type) : la grille s'écarte alors d'Hyperplanning (voir ci-dessous), et c'est <b>elle</b> que suit le calcul de
-        l'emploi du temps. ${_aUi('Revenir à la semaine type')} et ${_aUi('Supprimer toutes les grilles')} remettent le rouge importé.
+        l'emploi du temps. ${_aUi('Revenir à la semaine type')} et ${_aUi('Supprimer toutes les grilles')} remettent la grille de l'import.
         Une semaine que l'import seul a peinte ne compte pas comme grille saisie (ni point rouge, ni ✓, et l'enseignant reçoit
-        toujours les rappels de contraintes). Un nouvel import remplace les semaines que le fichier couvre et laisse les autres (une
-        case qu'il ne marque plus reprend le niveau de la semaine type) ; ${_aUi('Retirer l\'import Hyperplanning')} les efface pour
+        toujours les rappels de contraintes). Un nouvel import remplace les semaines que le fichier couvre et laisse les autres (même
+        règle : rouge là où Hyperplanning est indisponible, rouge devenu libre passé en vert) ; ${_aUi('Retirer l\'import Hyperplanning')} les efface pour
         l'enseignant affiché, et leur rouge avec. Dans la liste des enseignants, « HP n sem. » compte les semaines qui en ont.</p>
         <p><b>Écarts avec Hyperplanning</b> : si l'enseignant ou l'administration repeint ensuite la grille, une case peut être rouge
         d'un côté et pas de l'autre (indisponibilité levée sur le site, ou ajoutée sans être saisie dans Hyperplanning). Ces semaines

@@ -4941,6 +4941,8 @@ def _dispos_marquer_maj(teacher_id):
 # ----- Import Hyperplanning et grille peinte -----
 # L'import d'Hyperplanning peint en rouge (« indisponible ») ses indisponibilités dans la
 # grille de chaque semaine qu'il couvre : sous les hachures, rien d'autre que du rouge.
+# Ailleurs dans ces semaines (libre dans Hyperplanning), une case rouge passe en vert
+# (« préféré ») et une case d'une autre couleur la garde.
 # Si l'enseignant ou l'administration modifie ensuite la grille, elle peut s'en écarter
 # (case rouge d'un côté, pas de l'autre) : l'écart se voit dans l'onglet (cases, barre
 # des semaines, « Semaines avec différence ») et l'administration est prévenue
@@ -4958,13 +4960,14 @@ def _dispos_propres_db(db, teacher_id):
     return {r[0]: r[1] for r in db.execute(
         'SELECT week_number, grille FROM teacher_availability_weeks WHERE teacher_id = ?', (teacher_id,))}
 
-def _dispos_hp_peindre(db, teacher_id, hp, avant=None):
+def _dispos_hp_peindre(db, teacher_id, hp, avant=None, liberer=False):
     """Peint en rouge, dans la grille de chaque semaine de `hp` ({semaine: grille
-    importée}), les cases indisponibles dans Hyperplanning. Une case rouge que l'import
-    précédent (`avant`, même format) avait posée et que le nouveau ne marque plus reprend
-    le niveau de la semaine type. Une semaine qui redevient la semaine type perd sa
-    grille propre. Pas de commit.
-    Renvoie le nombre de semaines modifiées."""
+    importée}), les cases indisponibles dans Hyperplanning, quelle que soit leur couleur.
+    Case libre dans Hyperplanning : avec `liberer` (import), une case rouge devient verte
+    (« préféré ») et une autre couleur reste ; sans (retrait de l'import), une case rouge
+    que l'import précédent (`avant`, même format) avait posée reprend le niveau de la
+    semaine type. Une semaine qui redevient la semaine type perd sa grille propre.
+    Pas de commit. Renvoie le nombre de semaines modifiées."""
     typ = _dispos_type_db(db, teacher_id)
     propres = _dispos_propres_db(db, teacher_id)
     n = 0
@@ -4972,11 +4975,13 @@ def _dispos_hp_peindre(db, teacher_id, hp, avant=None):
         actuelle = propres.get(w) or typ
         p, prec = list(actuelle), (avant or {}).get(w) or ''
         for k, c in enumerate(h[:len(p)]):
-            if p[k] == '.':
+            if p[k] == '.' or c == '.':
                 continue
             if c == '0':
                 p[k] = '0'
-            elif k < len(prec) and prec[k] == '0' and p[k] == '0':
+            elif p[k] == '0' and liberer:
+                p[k] = '1'
+            elif p[k] == '0' and k < len(prec) and prec[k] == '0':
                 p[k] = typ[k]
         g = ''.join(p)
         if g == actuelle:
@@ -4991,9 +4996,15 @@ def _dispos_hp_peindre(db, teacher_id, hp, avant=None):
     return n
 
 def _dispos_hp_attendue(typ, h):
-    """Semaine type `typ` avec les indisponibilités importées `h` peintes en rouge :
-    la grille que l'import seul donne à cette semaine."""
-    return ''.join('0' if (k < len(h) and h[k] == '0' and c != '.') else c for k, c in enumerate(typ))
+    """Semaine type `typ` avec les indisponibilités importées `h` peintes en rouge (et
+    son rouge, libre dans Hyperplanning, passé en vert) : la grille que l'import seul
+    donne à cette semaine."""
+    def case(k, c):
+        a = h[k] if k < len(h) else '.'
+        if c == '.' or a == '.':
+            return c
+        return '0' if a == '0' else '1' if c == '0' else c
+    return ''.join(case(k, c) for k, c in enumerate(typ))
 
 def _dispos_semaines_saisies(db, teacher_id):
     """Nombre de semaines dont la grille a été peinte à la main : celles qu'il suffit
@@ -5821,8 +5832,9 @@ def hp_importer():
                        [(tid, w) for w in sems])
         db.executemany('''INSERT INTO teacher_availability_hp (teacher_id, week_number, grille, source, imported_at)
                           VALUES (?,?,?,?,?)''', [(tid, w, g, source, maintenant) for w, g in sems.items()])
-        # ses indisponibilités peintes en rouge dans la grille de chaque semaine couverte
-        peintes += _dispos_hp_peindre(db, tid, sems, avant)
+        # grille de chaque semaine couverte : indisponible dans Hyperplanning -> rouge ;
+        # libre -> une case rouge passe en vert, une autre couleur reste
+        peintes += _dispos_hp_peindre(db, tid, sems, avant, liberer=True)
     db.commit()
     for tid, av in revoir.items():
         _edt_revoir_signaler(tid, av, "par l'import d'Hyperplanning")
