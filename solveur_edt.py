@@ -37,8 +37,10 @@ Correspondance avec les contraintes de flop! :
   (règle du département)           espacement d'une matière pour les mêmes étudiants :
                                    pas deux séances le même jour, si possible pas deux
                                    jours de suite — idéal : 2 ou 3 jours d'écart
-  (règle du département)           matinée finie à 12 h 30, reprise à 13 h 30 ; cours dès
-                                   8 h seulement si la journée l'exige
+  (règle du département)           matinée finie à 12 h 30, reprise à 13 h 30 ; TP et PT
+                                   dès 8 h seulement si la journée l'exige ; CM et TD le
+                                   matin, dès 8 h s'il le faut (pas l'après-midi)
+  (règle du département)           PT placés en dernier (resoudre_semaine)
 
 Les poids des préférences (POIDS_DEFAUT) se règlent dans la fenêtre « Générer
 l'EDT » (réglage du site « edt_poids », lu par app.py) ou dans la requête (poids).
@@ -68,6 +70,8 @@ Conventions de données (celles d'app.py) :
 Résolution, semaine par semaine, en deux phases : (1) modèle réduit aux contraintes
 dures, qui place le plus d'heures possible ; (2) modèle complet, ce niveau de
 placement imposé, qui optimise les préférences en partant de la solution (1).
+Une semaine qui a des PT est résolue deux fois (resoudre_semaine) : PT « muets »
+(placés après tout le reste, sans préférence), puis CM / TD / TP imposés et PT seuls.
 Environ 20 s par semaine chargée avec HiGHS ; une requête s'arrête à `temps_total`
 (100 s, gunicorn coupe à 120 s) et renvoie les `semaines_restantes` à relancer.
 
@@ -122,13 +126,19 @@ POIDS_DEFAUT = {
     # Heures de la journée (demande du 2026-12-03) : CM et TD le matin ou en début d'après-midi,
     # TP de préférence après les CM / TD de la journée
     'cm_td_tard': 1.0,              # par 30 min de CM ou TD après reg.cm_td_fin (15 h)
+    # Toujours favoriser les CM et TD le matin, dès 8 h (demande du 2026-12-11 : des CM finissaient
+    # le soir alors que 8 h était libre) : par 30 min de CM ou TD l'après-midi (dès reg.fin_matinee,
+    # 12 h 30) ET par partie d'effectif touchée — un CM de toute la promotion pèse autant que les
+    # demi-journées et le calage du midi de tous ses groupes, que le matin ne doit plus perdre
+    'cm_td_apres_midi': 3.0,
     'tp_avant_cm_td': 0.5,          # par 30 min : TP d'un groupe commencé avant la fin d'un de ses CM / TD du jour
     # Matinée finie à 12 h 30, reprise à 13 h 30 (demande du 2026-12-09) : un TP seul le matin
     # se place de 9 h 30 à 12 h 30 plutôt qu'à 8 h, et s'il reste de la place l'après-midi,
     # 9 h 30 → 12 h 30 puis l'après-midi plutôt que tout le matin dès 8 h et rien l'après-midi
     'cale_midi': 2.0,               # par demi-journée d'un groupe : matin qui ne finit pas à 12 h 30,
                                     # ou après-midi qui ne reprend pas à 13 h 30
-    'matin_tot': 1.0,               # par 30 min de cours avant reg.matin_debut (9 h 30)
+    'matin_tot': 1.0,               # par 30 min de TP ou PT avant reg.matin_debut (9 h 30) ; les CM et
+                                    # TD en sont exemptés depuis le 2026-12-11 (cm_td_apres_midi)
     # Préférences de placement des promotions par type de séance (Contraintes ›
     # Promotions, demande du 2026-12-04) : par 30 min, niveau 2 = 1, 3 = 2, 4 = 3
     'pref_promo': 1.0,
@@ -159,16 +169,19 @@ POIDS_INFOS = [
     ('ordre_cm_td_tp', 'Ordre CM → TD → TP non respecté', 'par paire', 'TD placé un jour avant son CM, TP avant son TD.'),
     ('salle_info_mobile', 'Salle info mobile plutôt que fixe', 'par 30 min', ''),
     ('soir_samedi', 'Cours après 18 h ou le samedi', 'par 30 min', 'Permis, mais à éviter : pris en dernier.'),
+    ('cm_td_apres_midi', 'CM ou TD l’après-midi', 'par 30 min après 12 h 30 et par groupe',
+     'Les CM et TD se placent le matin, dès 8 h s’il le faut. Compté pour chaque groupe d’étudiants '
+     'de la séance : un CM de toute la promotion pèse plus que le confort de chacun de ses groupes.'),
     ('cm_td_tard', 'CM ou TD en fin d’après-midi', 'par 30 min après 15 h',
-     'Les CM et TD se placent le matin ou en début d’après-midi si possible.'),
+     'En plus du précédent : à défaut du matin, le début d’après-midi.'),
     ('tp_avant_cm_td', 'TP avant les CM / TD de la journée', 'par 30 min',
      'Pour un même groupe d’étudiants, les TP se placent de préférence après ses CM et TD du jour.'),
     ('cale_midi', 'Matinée finie avant 12 h 30 ou reprise après 13 h 30', 'par demi-journée',
      'Pour un même groupe d’étudiants : ses cours du matin finissent à 12 h 30 (un TP seul le matin '
      'de 9 h 30 à 12 h 30 plutôt qu’à 8 h), ceux de l’après-midi reprennent à 13 h 30.'),
-    ('matin_tot', 'Cours avant 9 h 30', 'par 30 min',
+    ('matin_tot', 'TP ou PT avant 9 h 30', 'par 30 min',
      'Commencer à 8 h seulement si la journée l’exige : 9 h 30 → 12 h 30 puis l’après-midi '
-     'plutôt que tout le matin dès 8 h et rien l’après-midi.'),
+     'plutôt que tout le matin dès 8 h et rien l’après-midi. Pas pour les CM et TD, favorisés le matin.'),
     ('pref_promo', 'Créneau non préféré d’une promotion', 'par 30 min',
      'Grilles des CM, TD, TP et PT (Contraintes › Promotions) : « possible » 1, « si besoin » 2, '
      '« dernier recours » 3 ; « indisponible » est interdit.'),
@@ -1268,8 +1281,84 @@ def _statut(prob, statut):
             -1: 'infaisable', -2: 'non borné'}.get(sol, pulp.LpStatus.get(statut, str(statut)))
 
 
+def _est_pt_libre(e):
+    """PT (projet tutoré) à placer : passe après les autres séances (resoudre_semaine)."""
+    return e.type.startswith('PT') and not e.fixe
+
+
+# Coûts que le calcul ne compte pas pour un cours figé (constants pour lui) : le second
+# temps de resoudre_semaine fige les CM / TD / TP, ils sont donc repris du premier
+CATS_HORS_FIGES = ('cm_td_apres_midi', 'cm_td_tard', 'matin_tot', 'pref_promo')
+
+
 def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calendrier=None):
+    """Résout une semaine, les PT en dernier (demande du 2026-12-11 : un PT peut être mal
+    placé, un CM / TD / TP non). Retourne (placements, non placés, infos).
+
+    Premier temps : toutes les séances, mais les PT y sont « muets » — ils ne passent
+    qu'après les autres pour la place (aucun CM / TD / TP n'est laissé dehors pour un PT ;
+    à CM / TD / TP égaux, le plus d'heures de PT) et ne comptent dans aucune préférence :
+    CM, TD et TP se placent comme si les PT pouvaient aller n'importe où. Second temps :
+    CM, TD et TP imposés à leur place (figés pour le calcul), les PT replacés au mieux
+    dans ce qui reste, avec toutes les règles (dispos, pause déjeuner, demi-journées…), en
+    partant de leur place du premier temps. Semaine sans PT (ou sans rien d'autre) : un
+    seul calcul."""
+    pts = frozenset(e.idx for e in evts if _est_pt_libre(e))
+    if not pts or len(pts) == len(evts):
+        return _resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calendrier)
+    t0 = time.monotonic()
+    calendrier = calendrier or calendrier_semaine(don, semaine)
+    pl1, np1, inf1 = _resoudre_semaine(semaine, evts, don, fixes, max(5.0, temps * 0.85),
+                                       nom_solveur, avert, calendrier, muets=pts)
+    if pl1 is None:
+        inf1['duree_s'] = round(time.monotonic() - t0, 1)
+        return pl1, np1, inf1
+    gardes = [(e, d, u) for e, d, u in pl1 if e.idx not in pts]
+    place_pt = {e.idx: (d, u) for e, d, u in pl1 if e.idx in pts}
+    # _resoudre_semaine lit evts[e.idx] : le second calcul est renuméroté (src : séance d'origine)
+    src = [e for e, _, _ in gardes] + [e for e in evts if e.idx in pts]
+    second = [e if e.fixe else replace(e, fixe=(d, u)) for e, d, u in gardes] + src[len(gardes):]
+    second = [replace(e, idx=k) for k, e in enumerate(second)]
+    indice = {k: place_pt[e.idx] for k, e in enumerate(src) if e.idx in place_pt}
+    avert2 = []                           # les avertissements des PT sont déjà donnés au premier temps
+    pl2, np2, inf2 = _resoudre_semaine(semaine, second, don, fixes, max(3.0, temps - (time.monotonic() - t0)),
+                                       nom_solveur, avert2, calendrier, indice=indice,
+                                       imposes=frozenset(range(len(gardes))))
+    avert.extend(a for a in avert2 if a not in avert)
+    if pl2 is None or len(pl2) < len(pl1):   # second temps moins bon : le premier reste
+        placements, non_places, infos = list(pl1), list(np1), dict(inf1)
+    else:
+        placements = [(src[e.idx], d, u) for e, d, u in pl2]
+        non_places = [e for e in np1 if e.idx not in pts] + [src[e.idx] for e in np2]
+        infos = dict(inf2)
+        # coûts que le second calcul ne compte pas pour les CM / TD / TP qu'il a figés
+        pen = dict(inf2.get('penalites') or {})
+        for cat in CATS_HORS_FIGES:
+            val = round(pen.get(cat, 0) + (inf1.get('penalites') or {}).get(cat, 0), 1)
+            if val:
+                pen[cat] = val
+        infos['penalites'] = pen
+        infos['cout_preferences'] = round(sum(pen.values()), 1)
+    placements.sort(key=lambda p: p[0].idx)
+    non_places.sort(key=lambda e: e.idx)
+    st1, st2 = inf1.get('statut'), inf2.get('statut')
+    infos.update({
+        'statut': st1 if pl2 is None or st2 == st1 else f'{st1} ; PT : {st2}',
+        'duree_s': round(time.monotonic() - t0, 1),
+        'variables': inf1.get('variables', 0) + inf2.get('variables', 0),
+        'contraintes': inf1.get('contraintes', 0) + inf2.get('contraintes', 0),
+        'voisinages_calcules': inf1.get('voisinages_calcules', 0) + inf2.get('voisinages_calcules', 0),
+        'pt_en_dernier': {'pt': len(pts), 'non_places': sum(1 for e in non_places if e.idx in pts)}})
+    return placements, non_places, infos
+
+
+def _resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calendrier=None,
+                      muets=frozenset(), indice=None, imposes=frozenset()):
     """Construit et résout le PLNE d'une semaine. Retourne (placements, non placés, infos).
+
+    muets : idx des séances placées en dernier (après toutes les autres) et qui ne comptent
+    dans aucune préférence ; indice : {idx: (jour, pas)}, placement connu essayé comme
+    solution de départ ; imposes : idx des séances (figées) qui doivent être placées.
 
     calendrier = calendrier_semaine(don, semaine) : créneaux fermés à tous (samedi
     après-midi, jours fériés et ponts) et présence d'un tel jour dans la semaine."""
@@ -1390,6 +1479,18 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
         cs = couts_promo.get(e.idx)
         return sum(max(c.get((d, w), 0.0) for c in cs) for w in range(u, u + e.lon)) if cs else 0.0
 
+    def cout_cm_td(e, u):
+        """(après-midi, fin d'après-midi) d'un CM / TD commencé au pas u : 30 min après
+        reg.fin_matinee (12 h 30) × parties d'effectif touchées × poids cm_td_apres_midi,
+        30 min après reg.cm_td_fin (15 h) × poids cm_td_tard ; (0, 0) pour un autre type."""
+        if e.type not in ('CM', 'TD'):
+            return 0.0, 0.0
+        heures = [reg.debut + w * reg.pas for w in range(u, u + e.lon)]
+        am = sum(1 for m in heures if m >= reg.fin_matinee)
+        tard = sum(1 for m in heures if m >= reg.cm_td_fin)
+        return (P.get('cm_td_apres_midi', 0) * am * max(1, len(atomes_de[e.idx])),
+                P.get('cm_td_tard', 0) * tard)
+
     def dejeuner_atome(k):
         """Pause repas des étudiants d'un atome : celle de leur promotion (Contraintes)."""
         an, face = atomes[maximaux[k]][:2]
@@ -1406,6 +1507,8 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
         return any(a1 == a2 and f1 == f2 and l1 < h2 and l2 < h1
                    for a1, f1, l1, h1 in e1.public for a2, f2, l2, h2 in e2.public)
 
+    eps = 1.0 / (1 + sum(e.lon for e in evts if e.idx in muets))
+
     def construire(souple):
         """PLNE de la semaine : contraintes dures seules (souple=False) ou avec préférences."""
         prob = pulp.LpProblem(f'EDT_S{semaine}', pulp.LpMinimize)
@@ -1420,9 +1523,15 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
         # ScheduleAllCourses : au plus une fois, non placé = forte pénalité
         for e in evts:
             if vars_de[e.idx]:
+                if e.idx in imposes:          # placée à coup sûr (second temps de resoudre_semaine)
+                    prob += place[e.idx] == 1, f'imposee_{e.idx}'
+                    continue
                 prob += place[e.idx] <= 1, f'une_fois_{e.idx}'
-                # un cours figé pèse bien plus : il n'est jamais sacrifié tant que sa place est possible
-                cout['placement'].append(-P['non_place'] * e.lon * (100 if e.fixe else 1) * place[e.idx])
+                # un cours figé pèse bien plus : il n'est jamais sacrifié tant que sa place est possible ;
+                # une séance muette (PT) bien moins : toutes ensemble, elles pèsent moins que 30 min
+                # d'une autre séance, qui n'est donc jamais laissée dehors pour elles
+                cout['placement'].append(-P['non_place'] * e.lon * (100 if e.fixe else eps if e.idx in muets else 1)
+                                         * place[e.idx])
 
         # Occupation par ressource : (ressource, jour, pas) -> variables
         occ = defaultdict(list)
@@ -1497,8 +1606,14 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
         if not souple:
             return prob, x, vars_de, cout
 
+        # Séances « muettes » (les PT au premier temps de resoudre_semaine) : elles prennent
+        # leur place (contraintes dures ci-dessus) mais ne comptent dans aucune préférence
+        evp = [e for e in evts if e.idx not in muets]
+        ens_p = {t: l for t, es in par_ens.items() if (l := [e for e in es if e.idx not in muets])}
+        atome_p = {k: l for k, es in par_atome.items() if (l := [e for e in es if e.idx not in muets])}
+
         # MinNonPreferredTutorsSlot
-        for tid, es in par_ens.items():
+        for tid, es in ens_p.items():
             c_ens = don.dispos_de(tid, semaine)[1]
             if not c_ens:
                 continue
@@ -1510,7 +1625,7 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
 
         # Préférences de placement des promotions par type de séance (Contraintes)
         if P.get('pref_promo'):
-            for e in evts:
+            for e in evp:
                 if not couts_promo.get(e.idx):
                     continue
                 for d, u, v in vars_de[e.idx]:
@@ -1520,30 +1635,32 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
 
         # Soirées (après reg.soiree) et samedi : permis, mais pris en dernier
         if P['soir_samedi']:
-            for e in evts:
+            for e in evp:
                 for d, u, v in vars_de[e.idx]:
                     n = e.lon if d == 5 else sum(1 for w in range(u, u + e.lon)
                                                  if reg.debut + w * reg.pas >= reg.soiree)
                     if n:
                         cout['soir_samedi'].append(P['soir_samedi'] * n * v)
 
-        # CM et TD le matin ou en début d'après-midi si possible : chaque 30 min au-delà de
-        # reg.cm_td_fin (15 h) coûte (demande du 2026-12-03)
-        if P.get('cm_td_tard'):
-            for e in evts:
-                if e.type not in ('CM', 'TD') or e.fixe:
-                    continue
-                for d, u, v in vars_de[e.idx]:
-                    n = sum(1 for w in range(u, u + e.lon) if reg.debut + w * reg.pas >= reg.cm_td_fin)
-                    if n:
-                        cout['cm_td_tard'].append(P['cm_td_tard'] * n * v)
+        # CM et TD le matin, dès 8 h (demande du 2026-12-11) : chaque 30 min l'après-midi coûte,
+        # pour chaque partie d'effectif touchée ; puis, à défaut du matin, le début d'après-midi :
+        # chaque 30 min au-delà de reg.cm_td_fin (15 h) coûte encore (demande du 2026-12-03)
+        for e in evp:
+            if e.type not in ('CM', 'TD') or e.fixe:
+                continue
+            for d, u, v in vars_de[e.idx]:
+                am, tard = cout_cm_td(e, u)
+                if am:
+                    cout['cm_td_apres_midi'].append(am * v)
+                if tard:
+                    cout['cm_td_tard'].append(tard * v)
 
         # TP de préférence après les CM / TD de la journée, pour un même groupe d'étudiants :
         # pour chaque partie d'effectif et chaque jour, fin du dernier CM / TD (L) et début du
         # premier TP (F) ; chaque 30 min de L au-delà de F coûte (TP commencé avant la fin d'un
         # CM / TD du même jour). Sans TP ou sans CM / TD ce jour-là : rien.
         if P.get('tp_avant_cm_td'):
-            for k, membres in par_atome.items():
+            for k, membres in atome_p.items():
                 cmtd = [e for e in membres if e.type in ('CM', 'TD')]
                 tps = [e for e in membres if e.type.startswith('TP')]
                 if not cmtd or not tps:
@@ -1573,7 +1690,7 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
         # h vaut donc 0 s'il l'est, 1 sinon. La somme du bord n'est écrite qu'une fois (modèle
         # creux : sinon les voisinages du calcul n'aboutissent plus en 20 s, vu sur S14).
         if P.get('cale_midi') and bords_midi:
-            for k, membres in par_atome.items():
+            for k, membres in atome_p.items():
                 for d in J:
                     for cote, bord in zip(('cmA', 'cmP'), bords_midi):
                         du_cote = [[v for dd, u, v in vars_de[e.idx] if dd == d and (u <= w_fm) == (cote == 'cmA')]
@@ -1593,10 +1710,11 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
                         prob += h >= present - occupe
                         cout['cale_midi'].append(P['cale_midi'] * h)
 
-        # Cours avant 9 h 30 : chaque 30 min coûte — 8 h seulement si la journée l'exige
+        # TP et PT avant 9 h 30 : chaque 30 min coûte — 8 h seulement si la journée l'exige ;
+        # pas les CM et TD, favorisés le matin dès 8 h (demande du 2026-12-11)
         if P.get('matin_tot'):
-            for e in evts:
-                if e.fixe:
+            for e in evp:
+                if e.fixe or e.type in ('CM', 'TD'):
                     continue
                 for d, u, v in vars_de[e.idx]:
                     n = sum(1 for w in range(u, u + e.lon) if reg.debut + w * reg.pas < reg.matin_debut)
@@ -1624,8 +1742,8 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
                             cout[cat].append(poids * hd[dh])
                         prob.addConstraint(hd[dh] >= pulp.lpSum(vs))
 
-        demi_journees(par_ens, 'demi_journee_enseignant', 'hdE')
-        demi_journees(par_atome, 'demi_journee_groupe', 'hdG')
+        demi_journees(ens_p, 'demi_journee_enseignant', 'hdE')
+        demi_journees(atome_p, 'demi_journee_groupe', 'hdG')
 
         # Pause déjeuner (TutorsLunchBreak / GroupsLunchBreak) : celle du calcul pour les
         # enseignants, celle de leur promotion pour les étudiants (Contraintes)
@@ -1638,8 +1756,8 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
             return (w0, w1, libre) if w1 > w0 and libre > 0 else None
 
         if P['dejeuner']:
-            pauses = [('dejE', cle, es, fenetre(reg.dejeuner)) for cle, es in par_ens.items()]
-            pauses += [('dejG', k, es, fenetre(dejeuner_atome(k))) for k, es in par_atome.items()]
+            pauses = [('dejE', cle, es, fenetre(reg.dejeuner)) for cle, es in ens_p.items()]
+            pauses += [('dejG', k, es, fenetre(dejeuner_atome(k))) for k, es in atome_p.items()]
             for prefixe, cle, es, fen in pauses:
                 if not fen:
                     continue
@@ -1665,7 +1783,7 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
         # z[d] = la matière a cours ce jour-là (exact : borné par le haut et par le bas).
         p_mj, p_ld, p_lg = P['matiere_meme_jour'], P['matiere_lendemain'], P['matiere_ecart_long']
         for n, ens in enumerate(espacement):
-            es = [evts[i] for i in sorted(ens) if vars_de[i]]
+            es = [evts[i] for i in sorted(ens) if vars_de[i] and i not in muets]
             if len(es) < 2:
                 continue
             z = {}
@@ -1756,9 +1874,10 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
         matj = defaultdict(int)    # (atome, matière, jour) -> séances déjà posées
         cap_std = lambda d, w: don.nb_std - salle_reduite[(('STD',), d, w)]   # noqa: E731
         choisi = {}
-        # les cours figés (une seule place possible) passent en premier
+        # les cours figés (une seule place possible) passent en premier, les séances muettes (PT) en dernier
         ordre = sorted(list(chaines.values()) + seuls_figes,
-                       key=lambda es: (not es[0].fixe, min(len(debuts[e.idx]) for e in es), -sum(e.lon for e in es)))
+                       key=lambda es: (not es[0].fixe, es[0].idx in muets, min(len(debuts[e.idx]) for e in es),
+                                       -sum(e.lon for e in es)))
         for es in ordre:
             fin_prec = 0
             for e in es:
@@ -1798,13 +1917,13 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
                         meme = max((matj[(k, e.course_id, d)] for k in ats), default=0)
                         voisin = max((matj[(k, e.course_id, d - 1)] + matj[(k, e.course_id, d + 1)]
                                       for k in ats), default=0)
-                        # heures de la journée : soirée à éviter, CM / TD tôt, TP plutôt l'après-midi
+                        # heures de la journée : soirée à éviter, CM / TD le matin, TP plutôt l'après-midi
                         heures = [reg.debut + w * reg.pas for w in range(u, u + e.lon)]
                         tard = (P['soir_samedi'] * (e.lon if d == 5 else sum(1 for m in heures if m >= reg.soiree))
-                                + (P.get('cm_td_tard', 0) * sum(1 for m in heures if m >= reg.cm_td_fin)
-                                   if e.type in ('CM', 'TD') else 0)
+                                + sum(cout_cm_td(e, u))
                                 + P.get('pref_promo', 0) * cout_promo(e, d, u)
-                                + P.get('matin_tot', 0) * sum(1 for m in heures if m < reg.matin_debut))
+                                + (P.get('matin_tot', 0) * sum(1 for m in heures if m < reg.matin_debut)
+                                   if e.type not in ('CM', 'TD') else 0))
                         # matinée finie à 12 h 30, reprise à 13 h 30 : la séance ne touche pas le
                         # bord de son côté et un de ses groupes l'a encore libre
                         if P.get('cale_midi') and bords_midi:
@@ -1919,6 +2038,15 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
     depart = glouton()
     prob, x, vars_de, cout = construire(False)
     obj1 = pulp.lpSum(cout['placement'])
+    if indice:
+        # placement connu (les PT du premier temps de resoudre_semaine), cours figés à leur
+        # place : il devient le départ s'il place plus que le glouton
+        connu = {f'x_{e.idx}_{d}_{u}' for e in evts
+                 for d, u in ([e.fixe] if e.fixe else [indice[e.idx]] if e.idx in indice else [])
+                 if (d, u) in debuts[e.idx]}
+        connu = {v.name: 1 if v.name in connu else 0 for v in x.values()}
+        if niveau_de(obj1, connu) < niveau_de(obj1, depart) - 1e-6:
+            depart = connu
     prob.setObjective(obj1)
     statut = prob.solve(_solveur(nom_solveur, max(3.0, temps * 0.5), min(reg.ecart, 0.001)))
     sol1 = {v.name: round(v.varValue) for v in x.values() if v.varValue is not None}
@@ -1933,7 +2061,8 @@ def resoudre_semaine(semaine, evts, don, fixes, temps, nom_solveur, avert, calen
     if temps - (time.monotonic() - t0) > 3:
         prob2, x2, vars_de2, cout2 = construire(True)
         obj2 = pulp.lpSum(cout2['placement'])
-        prob2 += obj2 <= niveau_de(obj2, depart) + 1e-6, 'niveau_placement'
+        if cout2['placement']:            # rien à placer (tout est imposé) : pas de niveau à tenir
+            prob2 += obj2 <= niveau_de(obj2, depart) + 1e-6, 'niveau_placement'
         prob2.setObjective(pulp.lpSum(t for cat, termes in cout2.items() if cat != 'placement' for t in termes))
         statut2, tours = ameliorer(prob2, x2, depart, t0 + temps)
         if statut2 is not None:
@@ -2214,6 +2343,9 @@ def generer(db, data, etudiants=None):
                              'hours': (e.exact[1] - e.exact[0]) / 60 if e.exact else e.lon * reg.pas / 60,
                              'reason': ('Cours figé : sa place n\'est plus possible' if e.fixe
                                         else 'Semaine de vacances' if don.en_vacances(e.public, w)
+                                        else 'PT placé en dernier : plus de créneau compatible (enseignant, '
+                                             'groupe ou salle) une fois les CM, TD et TP placés'
+                                        if _est_pt_libre(e) and infos.get('pt_en_dernier')
                                         else 'Aucun créneau compatible (enseignant, groupe ou salle)')})
         infos.update({'places': len(placements), 'non_places': len(non_places),
                       'figes': sum(1 for e, _, _ in placements if e.fixe)})
