@@ -315,6 +315,9 @@
         .pl-filtres select.actif { border-color: #6366f1; background: #eef2ff; color: #3730a3; font-weight: 600; }
         .pl-cours .pl-c4 { color: #6b21a8; font-weight: 600; }
         .pl-cours .pl-grp { font-weight: 700; color: hsl(var(--pl-t) 55% 28%); }
+        /* Séance commune FTP + ALT d'un semestre qui n'est pas mutualisé */
+        .pl-mut, .pl-ap .pl-mut { display: inline-block; font-size: .62rem; font-weight: 700; color: #6b21a8; background: #f3e8ff;
+                  border: 1px solid #d8b4fe; border-radius: 3px; padding: 0 3px; line-height: 1; }
         /* Planning : cours repris d'Hyperplanning et laissés libres, état de l'import */
         .pl-hp-libre { display: inline-block; font-size: .62rem; font-weight: 700; color: #0f766e; background: #ccfbf1;
                        border: 1px solid #5eead4; border-radius: 3px; padding: 0 3px; line-height: 1.3; }
@@ -22994,6 +22997,15 @@ function plPromoLib(s) {
     return Object.keys(par).sort().map(a => `${a}A ${par[a].size > 1 ? 'MUT' : [...par[a]][0]}`).join(', ');
 }
 
+// Séance suivie par les FTP et les ALT ensemble alors que leur semestre n'est pas mutualisé
+// (matière mutualisée dans sa fiche) : signalée, car elle figure dans les deux grilles. Pas un
+// groupe qui ne compte que des FTP ou que des ALT, ni un semestre mutualisé, où tout est commun.
+function plMutualise(s) {
+    if (s.form_type !== 2 || s.sem_mut == null || s.sem_mut) return false;
+    return !(Array.isArray(s.publics) && s.publics.length) || new Set(s.publics.map(p => p[1])).size > 1;
+}
+const _PL_MUT = '<span class="pl-mut">Mutualisé</span>';
+
 // Groupes d'un cours d'Hyperplanning sans séance (« TD_1, TD_2 », « FTP »), sinon « promo »
 function _plGroupesHp(h) {
     const g = [...new Set((h.unites || []).map(u => u[1]).filter(Boolean))];
@@ -23047,6 +23059,7 @@ function _plBloc(x, o = {}) {
         `${s.course_code || ''}${s.course_name ? ' — ' + s.course_name : ''}`,
         `${groupe} · ${plPromoLib(s)} · ${s.start_time}–${s.end_time}`, s.teacher_name || 'sans enseignant',
         s.room_name ? 'Salle ' + s.room_name : 'salle à choisir',
+        ...(plMutualise(s) ? ['Mutualisé : FTP et ALT ensemble'] : []),
         ...(s.origine === 'hp' ? ['Repris d\'Hyperplanning' + (s.hp ? ` (« ${s.hp.matiere || ''}${s.hp.type_hp ? ' · ' + s.hp.type_hp : ''} »${
             s.hp.nature === 'matiere' ? ', défini dans le Planning' : ''})` : '')
             + (s.fige ? '' : ' : libre, « Optimiser l\'EDT » peut le déplacer')] : []),
@@ -23069,7 +23082,7 @@ function _plBloc(x, o = {}) {
         ${s.hp && s.hp.memo ? `<div class="pl-memo">📝 ${esc(s.hp.memo)}</div>` : ''}
         ${o.tous ? `<div class="pl-c4">${esc(plPromoLib(s))}</div>` : ''}
         ${s.course_name ? `<div class="pl-c2">${esc(s.course_name)}</div>` : ''}
-        <div class="pl-grp">${esc(groupe)}</div>
+        <div class="pl-grp">${esc(groupe)}${plMutualise(s) ? ' ' + _PL_MUT : ''}</div>
         <div class="pl-c3">${esc(s.teacher_name || '—')}</div>
         <div class="pl-c3">${esc(s.room_name || '')}</div></div>`;
 }
@@ -23482,13 +23495,14 @@ function _plBandeAPlacer(items, modif) {
         const sel = _plSel && _plSel.ref === i;
         const t = [`${x.course_code}${x.course_name ? ' — ' + x.course_name : ''}`, `${x.lib} · ${plPromoLib(x)} · ${_plDuree(x.lon)}`,
             x.teacher_name || 'sans enseignant', x.n > 1 ? `${x.n} séances à positionner` : '1 séance à positionner',
+            ...(plMutualise(x) ? ['Mutualisé : FTP et ALT ensemble'] : []),
             x.listes ? 'Conflits d\'étudiants vérifiés d\'après les listes de groupes (Promotions › Groupes)'
                      : 'Pas de liste de groupes complète : conflits d\'étudiants d\'après l\'emboîtement des groupes',
             ...(modif ? ['Clic : afficher ses places dans la grille, puis clic dans la grille pour le poser · ou le glisser dans la grille'] : [])
         ].join('\n');
         return `<div class="pl-ap${sel ? ' sel' : ''}${modif ? ' pl-clic' : ''}" style="--pl-t:${_plTeinte(x.course_code)}" title="${esc(t)}"${
             modif ? ` onpointerdown="plTirer(event, 'ap', ${i})" onclick="plApChoisir(${i})"` : ''}>
-            <b>${esc(x.course_code)}</b> ${esc(x.lib)} <span>${_plDuree(x.lon)} · ${esc(x.teacher_name || '—')}</span>${
+            <b>${esc(x.course_code)}</b> ${esc(x.lib)}${plMutualise(x) ? ' ' + _PL_MUT : ''} <span>${_plDuree(x.lon)} · ${esc(x.teacher_name || '—')}</span>${
             x.n > 1 ? ` <i>×${x.n}</i>` : ''}</div>`;
     }).join('');
     return `<div class="pl-aps"><span class="pl-aps-t" title="Séances que prévoit la Répartition Calendaire cette semaine et qu'aucun cours de l'EDT ne fait encore (cours d'Hyperplanning importés compris)">À positionner</span>${chips}</div>`;

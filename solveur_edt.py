@@ -2327,6 +2327,7 @@ def generer(db, data, etudiants=None):
                 # mêmes champs que GET /api/timetable/week (affichage de l'aperçu)
                 'libelle': e.libelle, 'course_code': e.code, 'teaching_type': e.type,
                 'form_type': e.formation, 'year_group': e.annee, 'semester_code': e.semestre,
+                'sem_mut': 1 if e.semestre in don.mut else 0,
                 'teacher_name': nom_ens(e.enseignant), 'room_name': nom_salle.get(rid),
                 'course_name': noms_cours.get(e.course_id),
                 # promotions concernées (vue Planning) : [[année, 'FTP'|'ALT'], …]
