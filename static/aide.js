@@ -1749,7 +1749,7 @@ function _aidePromotions() {
 
     { id: 'promo-bulletins', rub: R, titre: 'Bulletins (notes et moyennes)', chemin: 'Promotions › Bulletins',
       onglet: 'promo:notes', cible: 'promotions/notes',
-      mots: 'bulletins statistiques stats taux réussite admis ajournés nombre notes moyennes ue semestre acquise compensée bonus pénalité assiduité absences abi neutralisée n vaq validation acquis mobilité import apogée pv export supprimer origine calculée importée écart incomplète redoublant sae entreprise alternants responsable alt',
+      mots: 'bulletins statistiques stats taux réussite admis ajournés nombre notes moyennes ue semestre acquise compensée bonus pénalité assiduité absences abi neutralisée n vaq validation acquis mobilité import apogée pv export fichier officiel liste comparaison comparer inscrits scolarité supprimer origine calculée importée écart incomplète redoublant sae entreprise alternants responsable alt',
       html: () => `
         <p>Pour une sous-cohorte et un semestre : les notes de chaque matière, les moyennes d'UE du semestre et le bilan de l'année.
         C'est la grille de référence avant le jury. <b>FTP+ALT</b> affiche les deux sous-cohortes ensemble, par ordre alphabétique,
@@ -1810,7 +1810,11 @@ function _aidePromotions() {
             <li>${_aUi('Importer les notes')} : fichier <b>Apogée</b> ou <b>PV de jury</b> (détecté), feuille à choisir si le classeur en a plusieurs ; rapprochement par
                 n° Apogée ; bonus et pénalité convertis depuis les points du PV. Trois modes : <b>tout écraser</b> (les matières passent en 📥), <b>préserver</b> les matières
                 dont la saisie enseignante est définitive, ou ne remplir que les <b>cases vides</b>. ${_aUi('🔎 Analyser le fichier')} d'abord, puis ${_aUi('Importer')}.</li>
-            <li>${_aUi('⬇ Exporter (.xlsx)')} : les notes du semestre au format Apogée.</li>
+            <li>${_aUi('⬇ Exporter (.xlsx)')} : les notes de la sous-cohorte affichée (en FTP+ALT : de toute la promotion), disposées comme dans Apogée, sans les macros.</li>
+            <li>${_aUi('🎓 Fichiers officiels Apogée')} : déposez les classeurs exportés d'Apogée (un par semestre et par formation, plusieurs à la fois).
+                La fenêtre compare leur liste d'étudiants à celle du site — absents d'un côté ou de l'autre, nom, prénom, n° étudiant, naissance,
+                sous-cohorte ou statut différents — et ${_aUi('⬇ Fichier rempli')} rend le même classeur, macros comprises, avec les notes enregistrées.
+                Une matière neutralisée (N) y reste vide ; rien ne change sur le site.</li>
             <li>${_aUi('🗑 Supprimer les notes')} : toutes celles du semestre pour la sous-cohorte (en FTP+ALT : pour toute la promotion) ; le 🗑 d'une ligne ne vide que celles d'un étudiant.</li>
         </ul>`)}` },
 

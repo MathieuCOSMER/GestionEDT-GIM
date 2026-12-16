@@ -1891,6 +1891,24 @@ def _apply_promotions_migrations(db):
             FOREIGN KEY (student_id) REFERENCES promotion_students(id) ON DELETE CASCADE
         )
     ''')
+    # Bulletins : le fichier officiel d'Apogée (classeur à macros exporté par la
+    # scolarité) d'une promotion, pour un semestre et une sous-cohorte. Sa liste
+    # d'étudiants se compare à celle du site, et ses colonnes Note reçoivent les notes
+    # des Bulletins. `lecture` : ce qu'il contient (JSON, cf _apogee_lire).
+    db.execute('''
+        CREATE TABLE IF NOT EXISTS apogee_officiels (
+            promotion_id  INTEGER NOT NULL,
+            semester      TEXT NOT NULL CHECK (semester IN ('S1', 'S2', 'S3', 'S4', 'S5', 'S6')),
+            formation     TEXT NOT NULL CHECK (formation IN ('FTP', 'ALT')),
+            nom           TEXT NOT NULL,
+            data          BLOB NOT NULL,
+            lecture       TEXT NOT NULL,
+            auteur        TEXT,
+            updated_at    TEXT DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (promotion_id, semester, formation),
+            FOREIGN KEY (promotion_id) REFERENCES promotions(id) ON DELETE CASCADE
+        )
+    ''')
     # Date limite de dépôt des fiches d'évaluation, par année universitaire et par
     # parité de semestre (impair : S1/S3/S5 ; pair : S2/S4/S6), AAAA-MM-JJ.
     db.execute('''
@@ -2147,7 +2165,8 @@ def _merge_formation_promotions(db):
 # notification, dépôt d'un fichier) ; une table nouvelle est couverte d'office.
 _JETON_TABLES_EXCLUES = {'cache_jeton', 'notifications', 'notification_targets',
                          'notification_reads', 'student_photos',
-                         'alternance_documents', 'alternance_depots', 'stage_fiches_poste'}
+                         'alternance_documents', 'alternance_depots', 'stage_fiches_poste',
+                         'apogee_officiels'}
 
 def _poser_jeton_cache(db):
     """Crée la table du jeton et les déclencheurs manquants. Idempotent : rappelé à
@@ -4014,6 +4033,7 @@ _WRITE_TAB_RULES = [(_re.compile(rx), keys, opts) for rx, keys, opts in [
     (r'^/api/promotions/\d+/notes/S[1-6]/entreprise$', ['promo:notes', 'nav:alternance'], 'strict'),
     (r'^/api/promotions/\d+/notes/', ['promo:notes'], ''),
     (r'^/api/notes/import/sheets$', ['promo:notes'], ''),
+    (r'^/api/notes/apogee$', ['promo:notes'], ''),
     (r'^/api/promotions/\d+/(effectif/|students)', ['promo:effectif'], ''),
     (r'^/api/students/(\d+(/photo)?|trombi/(analyse|import))$', ['etu:liste'], ''),
     # Le handler distingue : commentaire / signalement (etu:suivi), entretien (etu:convoquer)
@@ -18159,7 +18179,10 @@ _NOTES_KIND_FILL = {'SAE': 'DBEAFE', 'RES': 'DCFCE7', 'PORT': 'FEF3C7',
 @app.route('/api/promotions/<int:pid>/notes/<semester>/export', methods=['GET'])
 def export_promotion_notes(pid, semester):
     """Exporte les notes d'une promo/semestre en .xlsx (disposition type Apogée :
-    Numéro / Nom / Prénom / Naissance + une colonne par matière)."""
+    Numéro / Nom / Prénom / Naissance + une colonne par matière). ?formation=FTP|ALT :
+    les étudiants de cette sous-cohorte au semestre, comme les fichiers d'Apogée (un par
+    formation) ; sinon toutes les fiches de la promotion. Sans macros : pour le classeur
+    d'origine rempli, cf export_apogee_officiel."""
     err = _require_admin()
     if err:
         return err
@@ -18169,9 +18192,10 @@ def export_promotion_notes(pid, semester):
     from openpyxl.styles import Font, PatternFill, Alignment
     from openpyxl.utils import get_column_letter
     pdb = get_promotions_db()
-    promo = pdb.execute('SELECT id, name, formation FROM promotions WHERE id=?', (pid,)).fetchone()
+    promo = pdb.execute('SELECT id, name, formation, start_year FROM promotions WHERE id=?', (pid,)).fetchone()
     if not promo:
         return error_response('Promotion introuvable', 404)
+    face = (request.args.get('formation') or '').strip().upper()
 
     ref = (_promo_coeffs(pdb, pid) or {}).get(semester) or {}
     # Matières sans coefficient dans le programme (Aide à la réussite, Portfolio impair…)
@@ -18181,6 +18205,9 @@ def export_promotion_notes(pid, semester):
         '''SELECT s.id, %s FROM promotion_students s %s WHERE s.promotion_id=?
            ORDER BY e.nom COLLATE NOCASE, e.prenom COLLATE NOCASE'''
         % (_person_sql(_PERSON_IDENT), _FICHE_JOIN), (pid,)).fetchall()
+    if face in _SUBCOHORTS:
+        du_semestre = {s['id'] for s in _semester_roster(pdb, pid, semester, face)[0]}
+        students = [s for s in students if s['id'] in du_semestre]
     marks = {}
     # with_mentions : ABI, VAQ et N sont écrits tels quels dans la colonne Note —
     # une case vide ne dirait pas si la matière est non notée, validée par acquis
@@ -18188,10 +18215,11 @@ def export_promotion_notes(pid, semester):
     for r in _marks_rows(pdb, pid, semester, with_mentions=True):
         marks[(r['student_id'], r['matiere_code'])] = r['mention'] if r['mention'] else r['note']
 
-    formation = (promo['formation'] or '').upper()
-    year = get_current_year() or ''
-    year_start = year[:4] if len(year) >= 4 and year[:4].isdigit() else ''
-    year_slash = year.replace('-', '/')
+    formation = {'FTP': 'FI', 'ALT': 'APP'}.get(face) or (promo['formation'] or '').upper()
+    # Année universitaire du semestre DANS cette promotion, pas celle qu'on consulte
+    year_start = promo['start_year'] + _sem_year(semester) - 1
+    year, year_slash = f'{year_start}-{year_start + 1}', f'{year_start}/{year_start + 1}'
+    version, diplome = _APOGEE_VERSIONS[_sem_year(semester)]
 
     # Disposition reproduite à l'identique de la feuille `imp_exp` du fichier
     # d'import Apogée (lignes apoL_*/ELP/Code/Type Rés./libellés, étudiants à
@@ -18204,15 +18232,14 @@ def export_promotion_notes(pid, semester):
     bold = Font(bold=True)
 
     n = len(components)
-    last_bareme_col = 4 + 2 * n   # barème de la dernière matière
 
     # --- Métadonnées (lignes 1-4) ---
     ws.cell(1, 5, 'Apogée')
     ws.cell(3, 1, ' Fichier :')
     ws.cell(3, 2, f"t3gim{semester}{formation}{year}.txt".lower())
     ws.cell(3, 5, 'Version de diplôme :')
-    ws.cell(3, 7, 'T3GIM'); ws.cell(3, 8, 840)
-    ws.cell(3, 9, 'BUT TER GIM ISP')
+    ws.cell(3, 7, 'T3GIM'); ws.cell(3, 8, version)
+    ws.cell(3, 9, diplome)
     ws.cell(4, 5, f"{semester} {formation} {year}")
     ws.cell(4, 12, ' Année :'); ws.cell(4, 13, year_slash)
 
@@ -18236,10 +18263,9 @@ def export_promotion_notes(pid, semester):
         kind_fill = PatternFill('solid', fgColor=_NOTES_KIND_FILL.get(m.get('kind'), 'F3F4F6'))
         ws.cell(6, nc, f"apoL_c{2 * i + 1:04d}"); ws.cell(6, bc, f"apoL_c{2 * i + 2:04d}")
         ws.cell(7, nc, 'ELP')
-        ws.cell(7, bc, 'APO_COL_VAL_FIN' if bc == last_bareme_col else 'ELP')
+        ws.cell(7, bc, 'ELP')
         ws.cell(8, nc, apo); ws.cell(8, bc, apo)
-        if year_start:
-            ws.cell(10, nc, int(year_start)); ws.cell(10, bc, int(year_start))
+        ws.cell(10, nc, year_start); ws.cell(10, bc, year_start)
         ws.cell(11, nc, 0); ws.cell(11, bc, 0)
         ws.cell(12, nc, 1); ws.cell(12, bc, 1)
         ws.cell(13, nc, 'N'); ws.cell(13, bc, 'B')
@@ -18248,6 +18274,8 @@ def export_promotion_notes(pid, semester):
         lab.font = Font(bold=True, size=9); lab.alignment = center; lab.fill = kind_fill
         ws.cell(17, nc, 'Note').font = bold
         ws.cell(17, bc, 'Barème').font = bold
+    # Fin des colonnes : dans la colonne qui suit le dernier barème, comme Apogée
+    ws.cell(6, 5 + 2 * n, f"apoL_c{2 * n + 1:04d}"); ws.cell(7, 5 + 2 * n, 'APO_COL_VAL_FIN')
 
     # --- Étudiants (ligne 18+) : notes dans les colonnes Note, barème = 20 partout ---
     row = 18
@@ -18280,6 +18308,405 @@ def export_promotion_notes(pid, semester):
            promo=pid, semester=semester)
     return send_file(bio, as_attachment=True, download_name=fname,
                      mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+# ---- Fichier officiel d'Apogée : liste des inscrits et format d'export des Bulletins ----
+# Pour chaque semestre et chaque formation (FI, APP), la scolarité exporte d'Apogée un
+# classeur à macros (t3gims3app.xlsm) : la liste officielle des étudiants, et une colonne
+# Note par matière. Déposé ici, il sert deux fois : sa liste se compare à celle du site,
+# et les notes des Bulletins s'écrivent dans ses colonnes, dans le classeur d'origine
+# (cf apogee_xlsm), prêt à repartir vers Apogée.
+
+_APOGEE_CODE_RE = re.compile(r'^T3I[SR]([1-6])\d', re.I)
+_APOGEE_VERSIONS = {1: (830, 'BUT 1 GIM'), 2: (820, 'BUT INT GIM ISP'), 3: (840, 'BUT TER GIM ISP')}
+
+def _apogee_date(v):
+    """Date de naissance en JJ/MM/AAAA, quelle que soit son écriture ; '' si illisible."""
+    if hasattr(v, 'strftime'):
+        return v.strftime('%d/%m/%Y')
+    m = re.search(r'(\d{1,4})\D(\d{1,2})\D(\d{1,4})', _cell_txt(v))
+    if not m:
+        return ''
+    a, mois, b = m.groups()
+    jour, annee = (b, a) if len(a) == 4 else (a, b)
+    return f'{int(jour):02d}/{int(mois):02d}/{annee}'
+
+def _apogee_lire(data):
+    """Contenu d'un fichier officiel d'Apogée : année universitaire (celle où elle
+    commence), semestre, matières et leurs colonnes, étudiants et leur ligne.
+    ValueError, avec un message à montrer, si ce n'en est pas un."""
+    import openpyxl
+    try:
+        wb = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
+    except Exception:
+        raise ValueError('classeur illisible') from None
+    ws = next((w for w in wb.worksheets if _is_apogee_ws(w) and not _is_apogee_import_ws(w)), None)
+    if ws is None:
+        raise ValueError("ce n'est pas un export d'Apogée (feuille « imp_exp » attendue)")
+    elps = []
+    for e in _apogee_marks_ws(ws)[0]:
+        col = e['note_col']
+        titre = _cell_txt(ws.cell(14, col).value)
+        elps.append({'col': col, 'bareme': col + 1 if ws.cell(13, col + 1).value == 'B' else None,
+                     'code': e['code'].upper(), 'kind': e['kind'],
+                     'titre': re.sub(r'^%s\s*-\s*' % re.escape(e['code']), '', titre)})
+    semestres = [m.group(1) for m in (_APOGEE_CODE_RE.match(e['code']) for e in elps) if m]
+    if not semestres:
+        raise ValueError('aucune matière du BUT GIM (codes T3IS…, T3IR…) dans ce fichier')
+    etudiants = []
+    for r in range(18, ws.max_row + 1):
+        num = _pv_num(ws.cell(r, 1).value)
+        if not num:
+            break
+        etudiants.append({'ligne': r, 'numero': num, 'nom': _cell_txt(ws.cell(r, 2).value),
+                          'prenom': _cell_txt(ws.cell(r, 3).value),
+                          'naissance': _apogee_date(ws.cell(r, 4).value)})
+    if not etudiants:
+        raise ValueError('aucun étudiant dans ce fichier')
+    entete = ' '.join(_cell_txt(c.value) for ligne in ws.iter_rows(min_row=1, max_row=4, max_col=40)
+                      for c in ligne)
+    annee = re.search(r'\b(20\d\d)\s*/\s*20\d\d\b', entete)
+    export = re.search(r'Export Apogée du (\d{2}/\d{2}/\d{4}(?: à \d{1,2}:\d{2})?)', entete)
+    return {'feuille': ws.title, 'fichier': _cell_txt(ws.cell(3, 2).value),
+            'semestre': 'S' + max(set(semestres), key=semestres.count),
+            'annee': int(annee.group(1)) if annee else None,
+            'export_le': export.group(1) if export else None,
+            'elps': elps, 'etudiants': etudiants}
+
+def _apogee_face(*noms):
+    """Sous-cohorte qu'annonce un nom de fichier (t3gims3app, T3GIMS5FI…), sinon None."""
+    for nom in noms:
+        texte = os.path.splitext(nom or '')[0].upper()
+        m = (re.search(r'S[1-6][\s_-]*(APP|ALT|FA|FI|FTP)', texte)
+             or re.search(r'(APP|ALT|FTP|FI)', texte))
+        if m:
+            return 'FTP' if m.group(1) in ('FI', 'FTP') else 'ALT'
+    return None
+
+def _apogee_fiches(pdb, pid, semester):
+    """Fiches de la promotion face au semestre : `dans` = présente dans les Bulletins du
+    semestre, `formation` = sous-cohorte de l'année, `raison` = pourquoi elle n'y est pas.
+    Celles du semestre d'abord."""
+    year = _sem_year(semester)
+    roster, comp = _semester_roster(pdb, pid, semester)
+    dans = {s['id'] for s in roster}
+    fm = _year_formation_map(pdb, pid, year)
+    manuels = {r['student_id']: r['action'] for r in pdb.execute(
+        'SELECT student_id, action FROM promotion_year_override WHERE promotion_id=? AND year=?',
+        (pid, year))}
+    devenirs = _devenir_last(pdb, pid)
+    out = []
+    for r in pdb.execute('''SELECT s.id, s.statut, s.abandon_semaine, s.abandon_annee, s.entry_year,
+                                   s.cesure_year, %s FROM promotion_students s %s
+                            WHERE s.promotion_id=?
+                            ORDER BY e.nom COLLATE NOCASE, e.prenom COLLATE NOCASE'''
+                         % (_person_sql(_PERSON_IDENT), _FICHE_JOIN), (pid,)):
+        f = {'id': r['id'], 'statut': r['statut'], 'dans': r['id'] in dans,
+             'formation': fm.get(r['id'], 'FTP'), 'numero': _cell_txt(r['numero']),
+             'nom': _cell_txt(r['nom']), 'prenom': _cell_txt(r['prenom']),
+             'naissance': _apogee_date(r['naissance'])}
+        # Parti AVANT ou PENDANT l'année : Apogée peut ne plus le lister
+        f['parti'] = r['statut'] in _STUDENT_LEFT_STATUSES and (r['abandon_annee'] or year) <= year
+        f['raison'] = ('' if f['dans'] else _hors_annee_raison(
+            r, year, comp, manuels.get(r['id']), devenirs.get(r['id']))[1])
+        if f['parti'] and f['dans']:
+            f['raison'] = ('abandon ' + _abandon_libelle(r)).strip()
+        out.append(f)
+    return sorted(out, key=lambda f: not f['dans'])
+
+def _apogee_rapprocher(etudiants, fiches):
+    """{ligne du fichier: fiche du site}. Le n° étudiant fait foi ; à défaut l'identité,
+    puis le nom seul si la date de naissance ne le contredit pas, puis le prénom et la
+    date de naissance (nom d'usage, nom composé abrégé). Hors du n°, un rapprochement ne
+    vaut que s'il ne désigne qu'une fiche."""
+    libres, liens = {f['id']: f for f in fiches}, {}
+    nom, prenom = (lambda e: _profile_key(e['nom'])), (lambda e: _profile_key(e['prenom']))
+    passes = (
+        (lambda e: (e['numero'].lower(),) if e['numero'] else None, False),
+        (lambda e: (nom(e), prenom(e), e['naissance']) if e['naissance'] else None, True),
+        (lambda e: (nom(e), prenom(e)), True),
+        (lambda e: (prenom(e), e['naissance']) if e['naissance'] and prenom(e) else None, True))
+    for cle, unique in passes:
+        index = {}
+        for f in libres.values():
+            index.setdefault(cle(f), []).append(f)
+        index.pop(None, None)
+        for e in etudiants:
+            if e['ligne'] in liens:
+                continue
+            cands = [f for f in index.get(cle(e), []) if f['id'] in libres]
+            if not cands or (unique and len(cands) > 1):
+                continue
+            f = cands[0]
+            if unique and e['naissance'] and f['naissance'] and e['naissance'] != f['naissance']:
+                continue
+            liens[e['ligne']] = libres.pop(f['id'])
+    return liens
+
+def _apogee_ecarts(e, f, formation):
+    """Ce qui diffère entre la ligne officielle `e` et la fiche `f` du site. Casse, accents
+    et ponctuation des noms ne comptent pas ; une case vide du site, si."""
+    diff = [{'champ': libelle, 'officiel': e[champ], 'site': f[champ]}
+            for champ, libelle in (('numero', 'N° étudiant'), ('nom', 'Nom'), ('prenom', 'Prénom'))
+            if _profile_key(e[champ]) != _profile_key(f[champ])]
+    if (_profile_key(e['nom']), _profile_key(e['prenom'])) == (_profile_key(f['prenom']), _profile_key(f['nom'])) \
+            and len(diff) > 1:
+        diff = [d for d in diff if d['champ'] == 'N° étudiant']
+        diff.append({'champ': 'Nom et prénom inversés', 'officiel': f"{e['nom']} {e['prenom']}",
+                     'site': f"{f['nom']} {f['prenom']}"})
+    out = diff
+    # Date de naissance absente du site : fréquent, et sans conséquence sur l'export
+    if e['naissance'] and f['naissance'] and e['naissance'] != f['naissance']:
+        out.append({'champ': 'Naissance', 'officiel': e['naissance'], 'site': f['naissance']})
+    if f['dans'] and f['formation'] != formation:
+        out.append({'champ': 'Sous-cohorte', 'officiel': formation, 'site': f['formation']})
+    if f['dans'] and f['parti']:
+        out.append({'champ': 'Statut', 'officiel': 'inscrit', 'site': f['raison']})
+    return out
+
+def _apogee_notes(pdb, pid, semester, lecture, liens):
+    """Notes des Bulletins à écrire dans le fichier officiel : {(ligne, colonne): valeur},
+    et leur bilan. Les matières se reconnaissent à leur code Apogée. ABI s'écrit tel
+    quel ; une matière neutralisée (N) reste vide, Apogée n'ayant pas ce code. Bonus et
+    malus ne partent que si le fichier a leur colonne, en points comme Apogée les attend."""
+    ref = (_promo_coeffs(pdb, pid) or {}).get(semester) or {}
+    components = ref.get('components', [])
+    visibles = {c['code'] for c in _visible_note_components(components, ref.get('competences', []))
+                if c.get('kind') not in _SPECIAL_KINDS}
+    par_code = {c['apogee_code'].upper(): c['code'] for c in components
+                if c.get('apogee_code') and c.get('kind') not in _SPECIAL_KINDS}
+    speciaux = {c['kind']: c['code'] for c in components if c.get('kind') in _SPECIAL_KINDS}
+    marks = {(r['student_id'], r['matiere_code']): (r['note'], r['mention'])
+             for r in _marks_rows(pdb, pid, semester, with_mentions=True)}
+    mobilite = _mobility_map(pdb, pid, semester)
+    # Moyennes de saisie auxquelles il manque une sous-note : écrites, mais signalées
+    partielles = _partial_matiere_marks(pdb, pid, semester,
+                                        [{'id': f['id'], 'formation': f['formation']} for f in liens.values()])
+
+    def points(kind, note):
+        return _penalty_points(note) if kind == 'PEN' else _bonus_points(note)
+    valeurs, manque, incompletes, inconnues, colonnes = {}, {}, {}, [], set()
+    ecrites = attendues = neutralisees = 0
+    for elp in lecture['elps']:
+        special = elp['kind'] in _SPECIAL_KINDS
+        code = speciaux.get(elp['kind']) if special else par_code.get(elp['code'])
+        if not code:
+            inconnues.append(elp['code'])
+            continue
+        colonnes.add(code)
+        for ligne, f in liens.items():
+            note, mention = marks.get((f['id'], code), (None, None))
+            attendue = code in visibles and not f['parti'] and f['id'] not in mobilite
+            attendues += attendue
+            if mention == 'ABI':
+                valeurs[(ligne, elp['col'])] = 'ABI'
+            elif mention:
+                neutralisees += 1
+                continue
+            elif note is None:
+                if attendue:
+                    manque[code] = manque.get(code, 0) + 1
+                continue
+            else:
+                v = round(points(elp['kind'], note) if special else float(note), 3)
+                valeurs[(ligne, elp['col'])] = int(v) if v == int(v) else v
+                if elp['bareme'] and not special:      # les notes du site sont sur 20
+                    valeurs[(ligne, elp['bareme'])] = 20
+            ecrites += 1
+            if (f['id'], code) in partielles:
+                incompletes[code] = incompletes.get(code, 0) + 1
+
+    def par_matiere(comptes):
+        return [{'code': c['code'], 'n': comptes[c['code']]} for c in components if c['code'] in comptes]
+    ids = {f['id'] for f in liens.values()}
+    return valeurs, {
+        'ecrites': ecrites, 'attendues': attendues, 'neutralisees': neutralisees,
+        'manquantes': par_matiere(manque), 'incompletes': par_matiere(incompletes),
+        'inconnues': inconnues,
+        'absentes': [c['code'] for c in components if c['code'] in visibles - colonnes],
+        # Étudiants qui ont un bonus ou un malus que ce fichier ne peut pas porter
+        'sans_colonne': {k: n for k, n in (
+            (k, sum(1 for (sid, code), (note, _m) in marks.items()
+                    if code == c and sid in ids and note is not None and points(k, note) > 0))
+            for k, c in speciaux.items() if c not in colonnes) if n}}
+
+def _apogee_fichiers(pdb, where='', args=()):
+    """Fichiers officiels déposés, sans leur contenu binaire."""
+    out = []
+    for r in pdb.execute('''SELECT a.promotion_id, a.semester, a.formation, a.nom, a.lecture, a.auteur,
+                                   a.updated_at, p.name AS promotion, p.start_year
+                            FROM apogee_officiels a JOIN promotions p ON p.id = a.promotion_id %s
+                            ORDER BY a.semester, a.formation DESC''' % where, args):
+        d = dict(r, lecture=json.loads(r['lecture']))
+        d['annee'] = d.pop('start_year') + _sem_year(r['semester']) - 1
+        out.append(d)
+    return out
+
+def _apogee_comparaison(pdb, f, fiches, liens, autre):
+    """Compte rendu d'un fichier officiel face au site. `autre` : {id de fiche} retrouvées
+    dans le fichier de l'autre sous-cohorte, s'il est déposé."""
+    lecture, face = f['lecture'], f['formation']
+    lignes, registre = [], None
+    for e in lecture['etudiants']:
+        fiche = liens.get(e['ligne'])
+        d = {k: e[k] for k in ('numero', 'nom', 'prenom', 'naissance')}
+        if fiche is None:
+            # Ailleurs sur le site ? Son inscription manque peut-être à cette promotion
+            registre = registre or _person_index(pdb)
+            pers = _person_match(registre, e)
+            promos = [r['name'] for r in pdb.execute(
+                '''SELECT DISTINCT p.name FROM promotion_students s JOIN promotions p ON p.id = s.promotion_id
+                   WHERE s.person_id=? ORDER BY p.name''', (pers,))] if pers else []
+            d.update(etat='absent', detail=('inscrit sur le site en ' + ', '.join(promos)
+                                            if promos else 'inconnu du site'))
+        else:
+            d.update(ecarts=_apogee_ecarts(e, fiche, face), id=fiche['id'])
+            d['etat'] = 'ecart' if d['ecarts'] else 'ok'
+            if not fiche['dans']:
+                d.update(etat='absent', detail='dans la promotion, hors des Bulletins : ' + fiche['raison'])
+        lignes.append(d)
+    trouves = {x['id'] for x in liens.values()}
+    site = [x for x in fiches if x['dans'] and x['formation'] == face]
+    seuls = [dict({k: x[k] for k in ('id', 'numero', 'nom', 'prenom', 'naissance', 'statut')},
+                  parti=x['parti'],
+                  detail=('dans la liste officielle ' + ('ALT' if face == 'FTP' else 'FTP') if x['id'] in autre
+                          else x['raison'] if x['parti'] else 'actif sur le site, absent de la liste officielle'))
+             for x in site if x['id'] not in trouves]
+    _, notes = _apogee_notes(pdb, f['promotion_id'], f['semester'], lecture, liens)
+    return {'pid': f['promotion_id'], 'promotion': f['promotion'], 'semestre': f['semester'],
+            'formation': face, 'nom': f['nom'], 'export_le': lecture['export_le'],
+            'auteur': f['auteur'], 'depose_le': f['updated_at'],
+            'officiel': len(lignes), 'site': len(site), 'lignes': lignes, 'site_seul': seuls, 'notes': notes}
+
+def _apogee_payload(pdb, annee=None):
+    """Fichiers officiels d'une année universitaire, chacun comparé à la liste du site.
+    `annee` sans fichier : la plus récente qui en a."""
+    tous = _apogee_fichiers(pdb)
+    annees = sorted({f['annee'] for f in tous}, reverse=True)
+    if annee not in annees and annees:
+        annee = annees[0]
+    groupes = {}
+    for f in tous:
+        if f['annee'] == annee:
+            groupes.setdefault((f['promotion_id'], f['semester']), []).append(f)
+    out = []
+    for (pid, sem), fichiers in groupes.items():
+        fiches = _apogee_fiches(pdb, pid, sem)
+        liens = {f['formation']: _apogee_rapprocher(f['lecture']['etudiants'], fiches) for f in fichiers}
+        for f in fichiers:
+            autre = {x['id'] for face, l in liens.items() if face != f['formation'] for x in l.values()}
+            out.append(_apogee_comparaison(pdb, f, fiches, liens[f['formation']], autre))
+    return {'annee': annee, 'annees': annees, 'fichiers': out}
+
+@app.route('/api/notes/apogee', methods=['GET'])
+def get_apogee_officiels():
+    """Fichiers officiels déposés pour l'année universitaire ?annee=2026 et leur
+    comparaison avec la liste du site."""
+    err = _require_admin()
+    if err:
+        return err
+    return jsonify(_apogee_payload(get_promotions_db(), request.args.get('annee', type=int)))
+
+def _apogee_deposer(pdb, nom, data):
+    """Range un fichier officiel à sa place : promotion, semestre et sous-cohorte se
+    lisent dans le fichier. Un fichier déjà déposé au même endroit est remplacé."""
+    lecture = _apogee_lire(data)
+    if not lecture['annee']:
+        raise ValueError("année universitaire introuvable dans l'en-tête du fichier")
+    sem, depart = lecture['semestre'], lecture['annee'] - _sem_year(lecture['semestre']) + 1
+    promo = pdb.execute('SELECT id, name FROM promotions WHERE start_year=? ORDER BY id LIMIT 1',
+                        (depart,)).fetchone()
+    if not promo:
+        raise ValueError(f'{sem} de {lecture["annee"]}/{lecture["annee"] + 1} : la promotion '
+                         f'{_promotion_name(depart)} n\'existe pas sur le site')
+    face = _apogee_face(lecture['fichier'], nom)
+    if not face:        # nom muet : la sous-cohorte où se trouvent la plupart des étudiants
+        liens = _apogee_rapprocher(lecture['etudiants'], _apogee_fiches(pdb, promo['id'], sem))
+        faces = [f['formation'] for f in liens.values()]
+        if not faces:
+            raise ValueError('formation introuvable : le nom du fichier doit contenir FI ou APP')
+        face = max(_SUBCOHORTS, key=faces.count)
+    cle = (promo['id'], sem, face)
+    remplace = pdb.execute('''SELECT 1 FROM apogee_officiels
+                              WHERE promotion_id=? AND semester=? AND formation=?''', cle).fetchone()
+    pdb.execute('''INSERT INTO apogee_officiels (promotion_id, semester, formation, nom, data, lecture, auteur)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT (promotion_id, semester, formation) DO UPDATE SET nom = excluded.nom,
+                       data = excluded.data, lecture = excluded.lecture, auteur = excluded.auteur,
+                       updated_at = CURRENT_TIMESTAMP''',
+                cle + (nom, sqlite3.Binary(data), json.dumps(lecture, ensure_ascii=False), session.get('user')))
+    return {'pid': promo['id'], 'promotion': promo['name'], 'semestre': sem, 'formation': face,
+            'annee': lecture['annee'], 'remplace': bool(remplace)}
+
+@app.route('/api/notes/apogee', methods=['POST'])
+def post_apogee_officiels():
+    """Dépose un ou plusieurs fichiers officiels (champ « files »). Un fichier refusé
+    n'empêche pas les autres : `depots` dit ce qu'il est advenu de chacun."""
+    err = _require_admin()
+    if err:
+        return err
+    recus = [f for f in request.files.getlist('files') if f.filename]
+    if not recus:
+        return error_response('Aucun fichier reçu', 400)
+    pdb = get_promotions_db()
+    depots = []
+    for f in recus:
+        nom = ''.join(c for c in re.split(r'[\\/]', f.filename)[-1] if c.isprintable()).strip()
+        d = {'nom': nom}
+        try:
+            if os.path.splitext(nom)[1].lower() not in _ALLOWED_GRADE_EXT:
+                raise ValueError('type de fichier non autorisé (.xlsm ou .xlsx)')
+            data = f.read(_MAX_GRADE_FILE + 1)
+            if len(data) > _MAX_GRADE_FILE:
+                raise ValueError('fichier trop volumineux (15 Mo au plus)')
+            d.update(_apogee_deposer(pdb, nom, data))
+        except ValueError as e:
+            d['erreur'] = str(e)
+        depots.append(d)
+    pdb.commit()
+    faits = [d for d in depots if 'erreur' not in d]
+    annee = faits[-1]['annee'] if faits else request.form.get('annee', type=int)
+    return jsonify(dict(_apogee_payload(pdb, annee), depots=depots))
+
+@app.route('/api/promotions/<int:pid>/notes/<semester>/apogee/<formation>', methods=['GET'])
+def export_apogee_officiel(pid, semester, formation):
+    """Le fichier officiel déposé, rempli des notes des Bulletins : même classeur, mêmes
+    macros, mêmes étudiants dans le même ordre."""
+    err = _require_admin()
+    if err:
+        return err
+    pdb = get_promotions_db()
+    cle = (pid, semester, formation)
+    r = pdb.execute('''SELECT nom, data, lecture FROM apogee_officiels
+                       WHERE promotion_id=? AND semester=? AND formation=?''', cle).fetchone()
+    if not r:
+        return error_response('Aucun fichier officiel déposé pour ce semestre et cette sous-cohorte', 404)
+    import apogee_xlsm
+    lecture = json.loads(r['lecture'])
+    liens = _apogee_rapprocher(lecture['etudiants'], _apogee_fiches(pdb, pid, semester))
+    valeurs, notes = _apogee_notes(pdb, pid, semester, lecture, liens)
+    try:
+        data = apogee_xlsm.remplir(r['data'], lecture['feuille'], valeurs)
+    except (ValueError, KeyError, zipfile.BadZipFile) as e:
+        return error_response(f'Remplissage du fichier impossible : {e}', 500)
+    _audit('NOTES_EXPORT', ip=_client_ip(), user=session.get('user'), promo=pid, semester=semester,
+           formation=formation, apogee=r['nom'], notes=notes['ecrites'])
+    return send_file(io.BytesIO(data), as_attachment=True, download_name=r['nom'],
+                     mimetype=('application/vnd.ms-excel.sheet.macroEnabled.12'
+                               if r['nom'].lower().endswith('.xlsm') else
+                               'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'))
+
+@app.route('/api/promotions/<int:pid>/notes/<semester>/apogee/<formation>', methods=['DELETE'])
+def delete_apogee_officiel(pid, semester, formation):
+    """Retire un fichier officiel déposé. Aucune note ni fiche n'est touchée."""
+    err = _require_admin()
+    if err:
+        return err
+    pdb = get_promotions_db()
+    pdb.execute('DELETE FROM apogee_officiels WHERE promotion_id=? AND semester=? AND formation=?',
+                (pid, semester, formation))
+    pdb.commit()
+    return jsonify(_apogee_payload(pdb, request.args.get('annee', type=int)))
+
 
 # ======================= STATIC FILES =======================
 

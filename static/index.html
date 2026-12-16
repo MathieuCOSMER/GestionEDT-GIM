@@ -186,6 +186,14 @@
         .modal-backdrop.open { display: flex; }
         .modal { background: #fff; border-radius: 10px; padding: 24px; width: 100%; max-width: 460px; box-shadow: 0 10px 40px rgba(0,0,0,.2); margin: auto; }
         .modal.modal-wide { max-width: 600px; }
+        /* Fichiers officiels d'Apogée (Bulletins) : tableaux serrés, ligne choisie surlignée */
+        .apo-table { box-shadow: none; border: 1px solid #e5e7eb; margin: 6px 0 0; }
+        .apo-table th { padding: 6px 8px; font-size: .7rem; }
+        .apo-table td { padding: 5px 8px; font-size: .84rem; }
+        .apo-table td.n, .apo-table th.n { text-align: right; white-space: nowrap; }
+        .apo-table tr.sel td { background: #eef2ff; }
+        .apo-bloc { margin-top: 14px; }
+        .apo-bloc h4 { margin: 0; font-size: .9rem; }
         /* Optimiser l'EDT (Planning) : options, bilan, grille de la semaine */
         .modal.modal-edtgen { max-width: 1120px; }
         .edtg-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px 18px; margin-bottom: 6px; }
@@ -1788,7 +1796,10 @@
                 </select>
                 <button class="btn btn-primary btn-sm" style="margin-left:14px" id="notes-save-btn" onclick="saveNotesMarks()" disabled>💾 Enregistrer les notes</button>
                 <button class="btn btn-secondary btn-sm" id="notes-import-btn" onclick="openNotesImport()" disabled>Importer les notes</button>
-                <button class="btn btn-secondary btn-sm" id="notes-export-btn" onclick="exportNotes()" disabled>⬇ Exporter (.xlsx)</button>
+                <button class="btn btn-secondary btn-sm" id="notes-export-btn" onclick="exportNotes()" disabled
+                        title="Les notes de la sous-cohorte affichée dans un classeur sans macros, disposé comme celui d'Apogée">⬇ Exporter (.xlsx)</button>
+                <button class="btn btn-secondary btn-sm" id="notes-apogee-btn" onclick="openApogee()"
+                        title="Déposer les fichiers officiels d'Apogée, comparer leurs étudiants à ceux du site, et les récupérer remplis des notes">🎓 Fichiers officiels Apogée</button>
                 <button class="btn btn-secondary btn-sm" id="notes-delete-btn" onclick="deleteSemesterNotes()" disabled style="color:#b91c1c">🗑 Supprimer les notes</button>
             </div>
         </div>
@@ -3112,6 +3123,25 @@
             <button type="button" class="btn btn-secondary" onclick="verifierGroupes()">↻ Vérifier à nouveau</button>
             <button type="button" class="btn btn-primary" onclick="closeModal('modal-grp-verif')">Fermer</button>
         </div>
+    </div>
+</div>
+
+<!-- ===== MODAL FICHIERS OFFICIELS D'APOGÉE ===== -->
+<div class="modal-backdrop" id="modal-apogee">
+    <div class="modal" style="max-width:1080px">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
+            <h2 style="margin:0">Fichiers officiels d'Apogée <span id="apo-annee"></span></h2>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('modal-apogee')">Fermer</button>
+        </div>
+        <p style="color:#6b7280;font-size:.88rem;margin:6px 0 12px">
+            Déposez les classeurs exportés d'Apogée (<code>t3gims3fi.xlsm</code>, <code>t3gims3app.xlsm</code>…), plusieurs à la fois si
+            vous voulez : promotion, semestre et formation se lisent dans le fichier. Leur liste d'étudiants est comparée à celle des
+            Bulletins, et vous récupérez le même classeur, macros comprises, avec les notes enregistrées ici.
+        </p>
+        <input type="file" id="apo-files" accept=".xlsm,.xlsx" multiple style="display:none" onchange="deposerApogee(this)">
+        <button type="button" class="btn btn-primary btn-sm" id="apo-depot-btn" onclick="document.getElementById('apo-files').click()">Déposer des fichiers…</button>
+        <div id="apo-depots"></div>
+        <div id="apo-content"></div>
     </div>
 </div>
 
@@ -8268,7 +8298,7 @@ function applyPromoReadOnly() {
         el.querySelectorAll('button').forEach(b => b.style.display = 'none');
     });
     ['eff-report-btn', 'eff-ps-btn', 'notes-save-btn', 'notes-import-btn', 'notes-export-btn',
-     'notes-delete-btn', 'jury-save-btn'].forEach(id => {
+     'notes-apogee-btn', 'notes-delete-btn', 'jury-save-btn'].forEach(id => {
         const b = document.getElementById(id);
         if (b) b.style.display = 'none';
     });
@@ -15701,12 +15731,173 @@ async function loadNotesGrid() {
     renderNotesGrid();
 }
 
-// Télécharge les notes de la promo/semestre au format Apogée (.xlsx)
+// Télécharge les notes de la sous-cohorte affichée, disposées comme un fichier
+// d'Apogée (.xlsx, sans macros) ; grille FTP+ALT : toute la promotion
 function exportNotes() {
     const pid = document.getElementById('promo-select').value;
     const sem = document.getElementById('notes-sem-select').value;
+    const sub = (document.getElementById('notes-sub-select') || {}).value || 'FTP';
     if (!pid || !sem) { toast('Choisissez une promotion et un semestre', 'error'); return; }
-    window.location = `/api/promotions/${pid}/notes/${sem}/export`;
+    window.location = `/api/promotions/${pid}/notes/${sem}/export` + (sub === SUB_MIX ? '' : `?formation=${sub}`);
+}
+
+// ===== Fichiers officiels d'Apogée (Bulletins) =====
+// Un fichier par promotion × semestre × formation, déposé par l'administration. On
+// compare sa liste d'étudiants à celle du site, et on le récupère rempli des notes.
+let _apo = null, _apoSel = null;     // réponse du serveur ; clé du fichier détaillé
+
+const _apoCle = f => `${f.pid}|${f.semestre}|${f.formation}`;
+// Étudiants à regarder : absents d'un côté (hors abandons) ou décrits autrement
+const _apoEcarts = f => f.lignes.filter(l => l.etat !== 'ok').length + f.site_seul.filter(s => !s.parti).length;
+
+async function openApogee(annee) {
+    const promo = (_promoData || {}).promotion, sem = document.getElementById('notes-sem-select').value;
+    if (!annee && promo && sem) annee = Number(promo.start_year) + Math.ceil(Number(sem.slice(1)) / 2) - 1;
+    document.getElementById('apo-depots').innerHTML = '';
+    document.getElementById('apo-content').innerHTML = '<div class="spinner">Chargement…</div>';
+    openModal('modal-apogee');
+    try { _apoRecu(await api('/notes/apogee' + (annee ? `?annee=${annee}` : ''))); }
+    catch (e) { document.getElementById('apo-content').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+
+// Nouvelle liste du serveur : garde le fichier détaillé, sinon celui de la grille
+// affichée, sinon le premier qui a des écarts
+function _apoRecu(d) {
+    _apo = d;
+    const cles = d.fichiers.map(_apoCle);
+    const sub = (document.getElementById('notes-sub-select') || {}).value;
+    const grille = [document.getElementById('promo-select').value, document.getElementById('notes-sem-select').value, sub].join('|');
+    if (!cles.includes(_apoSel)) {
+        const ecart = d.fichiers.find(_apoEcarts) || d.fichiers[0];
+        _apoSel = cles.includes(grille) ? grille : (ecart ? _apoCle(ecart) : null);
+    }
+    renderApogee();
+}
+
+function choisirApogee(cle) { _apoSel = cle; renderApogee(); }
+
+async function deposerApogee(input) {
+    const fichiers = [...input.files];
+    input.value = '';
+    if (!fichiers.length) return;
+    const btn = document.getElementById('apo-depot-btn'), out = document.getElementById('apo-depots');
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Lecture des fichiers…';
+    try {
+        const fd = new FormData();
+        fichiers.forEach(f => fd.append('files', f));
+        if (_apo && _apo.annee) fd.append('annee', _apo.annee);
+        const r = await fetch('/api/notes/apogee', { method: 'POST', body: fd });
+        if (r.status === 401) { showLogin(); return; }
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || ('erreur ' + r.status));
+        const faits = d.depots.filter(x => !x.erreur), refus = d.depots.filter(x => x.erreur);
+        _apoSel = faits.length === 1 ? _apoCle(faits[0]) : null;
+        out.innerHTML = refus.length ? `<div style="margin-top:8px;padding:8px 12px;border:1px solid #fecaca;background:#fef2f2;border-radius:8px;font-size:.84rem;color:#991b1b">
+            ${refus.map(x => `<div><strong>${esc(x.nom)}</strong> n'a pas été déposé : ${esc(x.erreur)}.</div>`).join('')}</div>` : '';
+        _apoRecu(d);
+        const maj = faits.filter(x => x.remplace).length;
+        if (faits.length) toast(`${faits.length} fichier(s) déposé(s)` + (maj ? `, dont ${maj} remplacé(s)` : ''));
+    } catch (e) { toast('Dépôt impossible : ' + e.message, 'error'); }
+    finally { btn.disabled = false; btn.textContent = label; }
+}
+
+async function supprimerApogee(cle) {
+    const f = _apo.fichiers.find(x => _apoCle(x) === cle);
+    if (!f || !confirm(`Retirer le fichier ${f.nom} (${f.promotion} ${f.semestre} ${f.formation}) ?\nLes notes et les fiches du site ne changent pas.`)) return;
+    try {
+        _apoRecu(await api(`/promotions/${f.pid}/notes/${f.semestre}/apogee/${f.formation}?annee=${_apo.annee}`, { method: 'DELETE' }));
+        toast('Fichier retiré');
+    } catch (e) { toast('Erreur : ' + e.message, 'error'); }
+}
+
+// Le classeur d'origine, rempli des notes enregistrées
+async function exporterApogee(cle) {
+    const f = _apo.fichiers.find(x => _apoCle(x) === cle);
+    if (!f) return;
+    try {
+        const r = await fetch(`/api/promotions/${f.pid}/notes/${f.semestre}/apogee/${f.formation}`);
+        if (r.status === 401) { showLogin(); return; }
+        if (!r.ok) throw new Error(((await r.json().catch(() => ({}))).error) || ('erreur ' + r.status));
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(await r.blob());
+        a.download = f.nom;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        toast(`${f.nom} : ${f.notes.ecrites} note(s) écrite(s)`);
+    } catch (e) { toast('Export impossible : ' + e.message, 'error'); }
+}
+
+function _apoBloc(titre, couleur, html, aide = '') {
+    return `<div class="apo-bloc"><h4 style="color:${couleur}">${titre}</h4>
+        ${aide ? `<div style="font-size:.8rem;color:#6b7280">${aide}</div>` : ''}${html}</div>`;
+}
+// Tableau d'étudiants : n°, nom, prénom, puis une colonne de texte
+function _apoListe(rows, col, texte) {
+    return `<table class="apo-table"><thead><tr><th style="width:110px">N° étudiant</th><th>Nom</th><th>Prénom</th>${col ? `<th>${col}</th>` : ''}</tr></thead><tbody>
+        ${rows.map(r => `<tr><td>${esc(r.numero || '—')}</td><td>${esc(r.nom)}</td><td>${esc(r.prenom)}</td>${col ? `<td>${esc(texte(r))}</td>` : ''}</tr>`).join('')}</tbody></table>`;
+}
+
+function _apoDetail(f) {
+    const absents = f.lignes.filter(l => l.etat === 'absent'), ecarts = f.lignes.filter(l => l.etat === 'ecart');
+    const ok = f.lignes.filter(l => l.etat === 'ok');
+    const enTrop = f.site_seul.filter(s => !s.parti), partis = f.site_seul.filter(s => s.parti);
+    const n = f.notes, blocs = [];
+    if (absents.length) blocs.push(_apoBloc(`Dans la liste officielle, pas dans les Bulletins (${absents.length})`, '#b91c1c',
+        _apoListe(absents, 'Sur le site', l => l.detail), 'Leurs lignes resteront sans note dans le fichier rempli. Un étudiant manquant s\'ajoute dans Promotions › Effectifs.'));
+    if (enTrop.length) blocs.push(_apoBloc(`Dans les Bulletins, pas dans la liste officielle (${enTrop.length})`, '#b45309',
+        _apoListe(enTrop, 'Remarque', s => s.detail), 'Leurs notes ne partiront pas dans ce fichier : inscription à vérifier auprès de la scolarité, ou départ à noter sur le site.'));
+    if (ecarts.length) blocs.push(_apoBloc(`Étudiants décrits autrement (${ecarts.length})`, '#b45309',
+        `<table class="apo-table"><thead><tr><th style="width:110px">N° étudiant</th><th>Étudiant (Apogée)</th><th>Différence</th><th>Liste officielle</th><th>Site</th></tr></thead><tbody>
+        ${ecarts.map(l => l.ecarts.map((e, i) => `<tr>${i ? '<td></td><td></td>' : `<td>${esc(l.numero)}</td><td>${esc(l.nom)} ${esc(l.prenom)}</td>`}
+            <td>${esc(e.champ)}</td><td>${esc(e.officiel || '—')}</td><td>${esc(e.site || '(vide)')}</td></tr>`).join('')).join('')}</tbody></table>`,
+        'Ils sont bien reconnus : leurs notes partiront dans le fichier.'));
+    if (!blocs.length) blocs.push(`<div class="apo-bloc" style="color:#166534;font-weight:600">Les deux listes sont identiques${partis.length ? ', abandons mis à part' : ''}.</div>`);
+    const replie = (titre, rows, col, texte) => rows.length ? `<details style="margin-top:12px"><summary style="cursor:pointer;font-size:.86rem;color:#374151">${titre} (${rows.length})</summary>${_apoListe(rows, col, texte)}</details>` : '';
+    const parMatiere = l => l.map(m => `${esc(m.code)} (${m.n})`).join(', ');
+    const manque = parMatiere(n.manquantes);
+    const notes = [`<strong>${n.ecrites}</strong> note(s) à écrire.`];
+    if (n.incompletes.length) notes.push(`<span style="color:#b45309">Parmi elles, des moyennes encore incomplètes (une sous-note manque), avec le nombre d'étudiants : ${parMatiere(n.incompletes)}.</span>`);
+    if (manque) notes.push(`Encore sans note, avec le nombre d'étudiants : ${manque}.`);
+    if (n.neutralisees) notes.push(`${n.neutralisees} case(s) resteront vides : matière neutralisée (N), un code qu'Apogée n'a pas.`);
+    if (n.absentes.length) notes.push(`Matière(s) du site sans colonne dans ce fichier : ${n.absentes.map(esc).join(', ')}.`);
+    if (n.inconnues.length) notes.push(`Colonne(s) du fichier sans matière sur le site : ${n.inconnues.map(esc).join(', ')}.`);
+    const sc = n.sans_colonne || {}, sans = [sc.BONUS ? `bonus (${sc.BONUS} étudiant(s))` : '', sc.PEN ? `pénalité d'assiduité (${sc.PEN} étudiant(s))` : ''].filter(Boolean);
+    if (sans.length) notes.push(`<span style="color:#b45309">Ce fichier n'a pas de colonne pour : ${sans.join(' et ')}. Ces points n'y figureront pas.</span>`);
+    return `<h3 style="margin:18px 0 0;font-size:1rem">${esc(f.promotion)} · ${esc(f.semestre)} · ${esc(f.formation)}
+            <span style="font-weight:400;color:#6b7280;font-size:.84rem">${esc(f.nom)}${f.export_le ? `, exporté d'Apogée le ${esc(f.export_le)}` : ''}</span></h3>
+        ${blocs.join('')}
+        ${replie('Abandons du site, absents de la liste officielle', partis, 'Site', s => s.detail)}
+        ${replie('Étudiants identiques des deux côtés', ok)}
+        <div class="apo-bloc" style="font-size:.86rem;line-height:1.5"><h4>Notes</h4>${notes.map(x => `<div>${x}</div>`).join('')}</div>`;
+}
+
+function renderApogee() {
+    const d = _apo, el = document.getElementById('apo-content');
+    document.getElementById('apo-annee').innerHTML = !d.annee ? '' : d.annees.length > 1
+        ? `<select onchange="openApogee(this.value)" style="font-size:.9rem;padding:3px 6px">${d.annees.map(a => `<option value="${a}" ${a === d.annee ? 'selected' : ''}>${a}/${a + 1}</option>`).join('')}</select>`
+        : `<span style="font-weight:400;color:#6b7280">${d.annee}/${d.annee + 1}</span>`;
+    if (!d.fichiers.length) { el.innerHTML = '<div class="empty">Aucun fichier officiel déposé pour le moment.</div>'; return; }
+    const rows = d.fichiers.map(f => {
+        const cle = _apoCle(f), k = _apoEcarts(f);
+        return `<tr class="${cle === _apoSel ? 'sel' : ''}">
+            <td><strong>${esc(f.promotion)}</strong></td><td>${esc(f.semestre)}</td>
+            <td><span class="badge badge-${f.formation.toLowerCase()}">${esc(f.formation)}</span></td>
+            <td title="Déposé${f.auteur ? ' par ' + esc(f.auteur) : ''}">${esc(f.nom)}</td>
+            <td class="n">${f.officiel}</td><td class="n">${f.site}</td>
+            <td>${k ? `<strong style="color:#b45309">${k} à vérifier</strong>` : '<span style="color:#166534">identiques</span>'}</td>
+            <td class="n">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="choisirApogee('${cle}')">Comparer</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="exporterApogee('${cle}')" title="Le classeur d'Apogée rempli des ${f.notes.ecrites} note(s) enregistrées">⬇ Fichier rempli</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="supprimerApogee('${cle}')" title="Retirer ce fichier" aria-label="Retirer ${esc(f.nom)}">🗑</button></td></tr>`;
+    }).join('');
+    const sel = d.fichiers.find(f => _apoCle(f) === _apoSel);
+    el.innerHTML = `${_dirtyZones['notes-content'] ? `<div style="margin-top:10px;padding:8px 12px;border:1px solid #fcd34d;background:#fef3c7;border-radius:8px;font-size:.84rem;color:#92400e">
+            Des notes de la grille ne sont pas enregistrées : elles ne seront pas dans les fichiers remplis.</div>` : ''}
+        <div style="overflow-x:auto"><table class="apo-table" style="margin-top:12px"><thead><tr><th>Promotion</th><th>Semestre</th><th>Formation</th><th>Fichier</th>
+            <th class="n">Apogée</th><th class="n">Site</th><th>Listes</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+        ${sel ? _apoDetail(sel) : ''}
+        <p style="color:#6b7280;font-size:.8rem;margin:14px 0 0">Si Excel bloque les macros du fichier téléchargé : clic droit sur le fichier, Propriétés, puis cochez « Débloquer ».</p>`;
 }
 
 function openNotesImport() {
