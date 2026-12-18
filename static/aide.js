@@ -1913,7 +1913,10 @@ function _aideEtudiants() {
         <h3>Chercher et filtrer</h3>
         <ul>
             <li>La recherche porte sur le nom, le prénom et le n° Apogée, sans accents ni majuscules : « dup lea » trouve DUPONT Léa, « 2260 » les numéros qui contiennent 2260.</li>
-            <li>Les filtres ${_aUi('Cohorte')}, ${_aUi('FTP + ALT')}, ${_aUi('Année')}, ${_aUi('Statut')}, ${_aUi('Sexe')}, ${_aUi('Recrutement')} et ${_aUi('Jury')} se combinent ; ${_aUi('Réinitialiser')} les efface.</li>
+            <li>Les filtres ${_aUi('Cohorte')}, ${_aUi('FTP + ALT')}, ${_aUi('Année')}, ${_aUi('Statut')}, ${_aUi('Sexe')}, ${_aUi('Recrutement')}${
+                _aSi('etu:suivi', `, ${_aUi('Jury')}, ${_aUi('Commentaires')} (${_aUi('💬 Avec commentaire')} : ceux dont le suivi en contient au moins un)
+                et ${_aUi('Signalements')} (avec signalement, ou seulement ceux qui en ont un ${_aUi('⚠ Non traité')})`)
+                || ` et ${_aUi('Jury')}`} se combinent ; ${_aUi('Réinitialiser')} les efface.</li>
             <li>Avec une cohorte choisie, les filtres lisent le <b>parcours</b> : « 26-29, année 1 » rend l'effectif de cette année-là, comme l'onglet Effectifs.
                 Sans cohorte, ils portent sur la situation <b>actuelle</b> de l'étudiant : ${_aUi('Année 2')} seule donne les étudiants en 2e année cette année, toutes cohortes confondues.</li>
         </ul>
@@ -1921,7 +1924,10 @@ function _aideEtudiants() {
         <p>Nom (avec ${_aCode('2 cohortes', 'background:#ddd6fe')} quand il en a connu plusieurs), prénom, Apogée, sexe, bac, recrutement, rang ParcourSup,
         dernière cohorte, FTP/ALT, <b>année</b> (un point gris devant : sa cohorte est sortie ou il l'a quittée — c'est sa dernière année suivie), statut,
         dernière décision de jury, dernière moyenne annuelle, nombre de notes${_aSi('etu:suivi', `, et ${_aUi('Comm.')} : le nombre de <b>commentaires</b> écrits dans son ${_aLien('etu-suivi', 'suivi')}
-        (la date du dernier au survol). Un clic sur cet en-tête met les plus commentés en tête ; ceux qui n'en ont aucun restent toujours en bas`)}. Un clic sur un en-tête trie ; un clic sur une ligne ouvre la ${_aLien('etu-fiche', 'fiche')}.</p>
+        (la date du dernier au survol). Un clic sur cet en-tête met les plus commentés en tête ; ceux qui n'en ont aucun restent toujours en bas.
+        ${_aUi('Sign.')} donne de même le nombre de <b>signalements</b> : pastille <b style="color:#b91c1c">rouge</b> s'il en reste un
+        <b>non traité</b>, grise s'ils sont tous traités (le détail au survol) ; son tri met d'abord les étudiants
+        qui en ont de non traités, puis les plus signalés`)}. Un clic sur un en-tête trie ; un clic sur une ligne ouvre la ${_aLien('etu-fiche', 'fiche')}.</p>
         <p>${_aUi('Exporter (CSV)')} télécharge exactement ce qui est affiché (filtres et tri compris), lisible par Excel.</p>
         <p>Les boutons ${_aUi('Liste')} / ${_aUi('Trombinoscope')} changent de vue : voir ${_aLien('etu-photos', 'photos et trombinoscope')}.${
             _aSi('etu:convoquer', ` ${_aUi('À convoquer')} dresse la liste des étudiants à recevoir : voir ${_aLien('etu-convoquer', 'les étudiants à convoquer')}.`)}${

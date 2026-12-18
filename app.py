@@ -9685,17 +9685,24 @@ def list_students():
         return err
     pdb = get_promotions_db()
     students = _students_list(pdb)
-    # Commentaires du journal de suivi (ni signalements ni entretiens, qui ont
-    # leurs vues) : comptés pour qui voit le suivi, pour trier la liste dessus.
+    # Commentaires et signalements du journal de suivi (pas les entretiens,
+    # réservés à la direction) : comptés pour qui voit le suivi, pour filtrer et
+    # trier la liste dessus. None plutôt que 0 : la case vide finit en bas du tri.
     suivi = _tab_voit('etu:suivi')
     if suivi:
-        comm = {r['person_id']: r for r in pdb.execute(
-            '''SELECT person_id, COUNT(*) AS n, MAX(date_fait) AS dernier FROM student_suivi
-               WHERE kind='COMMENT' GROUP BY person_id''')}
+        jr = {r['person_id']: r for r in pdb.execute(
+            '''SELECT person_id,
+                      SUM(kind='COMMENT') AS nc, MAX(CASE WHEN kind='COMMENT' THEN date_fait END) AS dc,
+                      SUM(kind='SIGNAL') AS ns, SUM(kind='SIGNAL' AND statut='OUVERT') AS so,
+                      MAX(CASE WHEN kind='SIGNAL' THEN date_fait END) AS ds
+               FROM student_suivi WHERE kind IN ('COMMENT', 'SIGNAL') GROUP BY person_id''')}
         for s in students:
-            c = comm.get(s['id'])
-            s['nb_comments'] = c['n'] if c else None
-            s['dernier_comment'] = c['dernier'] if c else None
+            r = jr.get(s['id'])
+            s['nb_comments'] = (r['nc'] or None) if r else None
+            s['dernier_comment'] = r['dc'] if r else None
+            s['nb_signal'] = (r['ns'] or None) if r else None
+            s['signal_ouverts'] = (r['so'] or 0) if r else 0
+            s['dernier_signal'] = r['ds'] if r else None
     return jsonify({
         'students': students,
         'suivi': suivi,

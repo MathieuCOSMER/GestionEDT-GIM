@@ -740,6 +740,8 @@
         /* Tableau Enseignant / PN dans l'onglet Contenu des matières */
         .pn-table { table-layout: fixed; margin-bottom: 20px; }
         .pn-table th, .pn-table td { border: 1px solid #e5e7eb; vertical-align: top; padding: 8px 10px; }
+        /* Registre des étudiants : 17 colonnes dans la largeur de la page */
+        .pn-table.etu-table th, .pn-table.etu-table td { padding: 8px 6px; }
         /* Trait leger entre sous-ressources, trait marque entre modules (fin de groupe) */
         .pn-table tbody td { border-bottom: 1px solid #e5e7eb; }
         .pn-table tbody tr.group-end td { border-bottom: 3px solid #475569; }
@@ -2270,6 +2272,10 @@
             <select id="etu-sexe" onchange="renderEtudiants()"></select>
             <select id="etu-recrut" onchange="renderEtudiants()" title="Voie de recrutement"></select>
             <select id="etu-decision" onchange="renderEtudiants()" title="Dernière décision de jury"></select>
+            <select id="etu-comm" onchange="renderEtudiants()" style="display:none"
+                    title="Étudiants ayant au moins un commentaire dans leur suivi (lus dans Suivi de la fiche)"></select>
+            <select id="etu-sig" onchange="renderEtudiants()" style="display:none"
+                    title="Étudiants ayant au moins un signalement, ou un signalement encore non traité"></select>
             <button type="button" class="btn btn-secondary btn-sm" onclick="resetEtuFiltres()">Réinitialiser</button>
         </div>
     </div>
@@ -12575,11 +12581,60 @@ function remplirEtuFiltres() {
     opts('etu-recrut', 'Recrutement', ((d.profile_options || {}).recrutement || []).map(
         v => [v, v + ' — ' + (((d.profile_labels || {}).recrutement || {})[v] || v)]));
     opts('etu-decision', 'Tout jury', (d.decisions || []).map(v => [v, _JURY_LIB[v] || v]));
+    _etuSuiviFiltres();
+}
+
+// Filtres Commentaires et Signalements, pour qui voit le suivi seulement ; leurs
+// compteurs sont relus à chaque écriture du journal (_etuSuiviMaj, _etuSignalMaj).
+function _etuSuiviFiltres() {
+    const d = _etuData || {}, ss = d.students || [];
+    const nb = test => ss.filter(test).length;
+    [['etu-comm', [['', 'Commentaires : tous'], ['avec', `💬 Avec commentaire (${nb(e => e.nb_comments)})`],
+                   ['sans', 'Sans commentaire']]],
+     ['etu-sig', [['', 'Signalements : tous'], ['avec', `⚠ Avec signalement (${nb(e => e.nb_signal)})`],
+                  ['ouvert', `⚠ Non traité (${nb(e => e.signal_ouverts)})`], ['sans', 'Sans signalement']]]
+    ].forEach(([id, options]) => {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+        const garde = d.suivi ? sel.value : '';
+        sel.innerHTML = options.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('');
+        sel.value = garde;
+        sel.style.display = d.suivi ? '' : 'none';
+    });
+}
+
+// La ligne d'un étudiant suit son journal (renvoyé par chaque écriture de la fiche) :
+// la liste reste juste au retour, sans relire tout le registre.
+function _etuSuiviMaj(pid, journal) {
+    const e = ((_etuData || {}).students || []).find(x => x.id === pid);
+    if (!e || !Array.isArray(journal)) return;
+    const de = kind => journal.filter(j => j.kind === kind);
+    const dernier = l => l.reduce((m, j) => (j.date_fait > m ? j.date_fait : m), '') || null;
+    const comm = de('COMMENT'), sig = de('SIGNAL');
+    Object.assign(e, { nb_comments: comm.length || null, dernier_comment: dernier(comm),
+                       nb_signal: sig.length || null, signal_ouverts: sig.filter(j => j.statut === 'OUVERT').length,
+                       dernier_signal: dernier(sig) });
+    _etuSuiviFiltres();
+}
+
+// Les signalements de tous, relus (vue Signalements, retour de fiche) : la colonne
+// Sign. de chaque étudiant en est recalculée.
+function _etuSignalMaj() {
+    if (!_etuData || !_etuData.suivi || !_sigData) return;
+    const par = {};
+    (_sigData.signalements || []).forEach(s => (par[s.person_id] = par[s.person_id] || []).push(s));
+    (_etuData.students || []).forEach(e => {
+        const l = par[e.id] || [];
+        e.nb_signal = l.length || null;
+        e.signal_ouverts = l.filter(s => s.statut === 'OUVERT').length;
+        e.dernier_signal = l.reduce((m, s) => (s.date_fait > m ? s.date_fait : m), '') || null;
+    });
+    _etuSuiviFiltres();
 }
 
 function resetEtuFiltres() {
     ['etu-q', 'etu-promo', 'etu-formation', 'etu-annee', 'etu-statut', 'etu-sexe',
-     'etu-recrut', 'etu-decision'].forEach(id => {
+     'etu-recrut', 'etu-decision', 'etu-comm', 'etu-sig'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = '';
     });
@@ -12598,7 +12653,7 @@ function _etuFiltres() {
     const v = id => (document.getElementById(id) || {}).value || '';
     return { q: _sansAccent(v('etu-q')).trim(), promo: v('etu-promo'), formation: v('etu-formation'),
              annee: v('etu-annee'), statut: v('etu-statut'), sexe: v('etu-sexe'),
-             recrut: v('etu-recrut'), decision: v('etu-decision') };
+             recrut: v('etu-recrut'), decision: v('etu-decision'), comm: v('etu-comm'), sig: v('etu-sig') };
 }
 
 function _etuListe() {
@@ -12611,6 +12666,8 @@ function _etuListe() {
         // Sexe et recrutement décrivent la personne : ils se lisent sur elle.
         if (f.sexe && e.sexe !== f.sexe) return false;
         if (f.recrut && e.recrutement !== f.recrut) return false;
+        if (f.comm && !!e.nb_comments !== (f.comm === 'avec')) return false;
+        if (f.sig && !(f.sig === 'ouvert' ? e.signal_ouverts : !!e.nb_signal === (f.sig === 'avec'))) return false;
         if (f.promo && !(e.promos || []).includes(f.promo)) return false;
         // Une cohorte choisie, année, sous-cohorte, statut et jury se lisent sur le
         // PARCOURS et non sur « où il en est aujourd'hui » : « 23-26, année 1 » doit
@@ -12638,8 +12695,9 @@ function _etuListe() {
 }
 
 function triEtudiants(col) {
-    // Commentaires : les plus commentés d'abord au premier clic
-    _etuSort = { col, dir: (_etuSort.col === col ? -_etuSort.dir : (col === 'nb_comments' ? -1 : 1)) };
+    // Commentaires, signalements : les plus nombreux d'abord au premier clic
+    _etuSort = { col, dir: (_etuSort.col === col ? -_etuSort.dir
+                            : (['nb_comments', 'nb_signal'].includes(col) ? -1 : 1)) };
     renderEtudiants();
 }
 
@@ -12662,7 +12720,8 @@ function renderEtudiants() {
     const { col, dir } = _etuSort;
     // Tri : les cases vides finissent toujours en bas, dans un sens comme dans l'autre.
     const cle = e => {
-        const v = e[col];
+        // Signalements : ceux qui en ont de non traités d'abord, puis par nombre
+        const v = col === 'nb_signal' && e.nb_signal ? (e.signal_ouverts || 0) * 1000 + e.nb_signal : e[col];
         if (v === null || v === undefined || v === '') return null;
         return typeof v === 'number' ? v : _sansAccent(v);
     };
@@ -12720,6 +12779,13 @@ function renderEtudiants() {
             + (e.dernier_comment ? ' — dernier du ' + e.dernier_comment.split('-').reverse().join('/') : '')
             + ' : à lire dans Suivi de sa fiche')}"` : ''}>${e.nb_comments
             ? pill('💬 ' + e.nb_comments, '#e0f2fe') : '<span style="color:#d1d5db">—</span>'}</td>` : ''}
+        ${_etuData.suivi ? `<td style="text-align:center;white-space:nowrap"${e.nb_signal ? ` title="${esc(e.nb_signal + ' signalement(s)'
+            + (e.signal_ouverts ? ', dont ' + e.signal_ouverts + ' non traité(s)' : ', tous traités')
+            + (e.dernier_signal ? ' — dernier du ' + e.dernier_signal.split('-').reverse().join('/') : ''))}"` : ''}>${e.nb_signal
+            // Pastille rouge : au moins un non traité ; grise : tous traités
+            ? `<span style="display:inline-block;padding:1px 7px;border-radius:6px;font-size:.7rem;font-weight:700;${e.signal_ouverts
+                ? 'background:#fee2e2;color:#b91c1c' : 'background:#f3f4f6;color:#6b7280'}">⚠ ${e.nb_signal}</span>`
+            : '<span style="color:#d1d5db">—</span>'}</td>` : ''}
     </tr>`).join('');
     const total = (_etuData.students || []).length;
     const trombi = _etuVue === 'trombi';
@@ -12741,7 +12807,7 @@ function renderEtudiants() {
         ${!liste.length ? '<div class="empty">Aucun étudiant ne correspond à ces critères.</div>'
           : trombi ? trombiGrille(liste, f)
           : `<div style="overflow:auto;max-height:70vh;border:1px solid #e5e7eb;border-radius:8px">
-            <table class="pn-table" style="table-layout:auto;width:100%">
+            <table class="pn-table etu-table" style="table-layout:auto;width:100%">
                 <thead><tr><th style="width:38px">#</th>
                     ${th('nom', 'Nom')}${th('prenom', 'Prénom')}${th('numero', 'Apogée', 'Trier par n° Apogée')}
                     ${th('sexe', 'Sexe')}${th('bac', 'Bac', 'Série du baccalauréat')}
@@ -12753,7 +12819,8 @@ function renderEtudiants() {
                     ${th('statut', 'Statut')}${th('decision', 'Jury', 'Dernière décision de jury')}
                     ${th('gim', 'Moyenne', 'Dernière moyenne générale annuelle connue')}
                     ${th('nb_notes', 'Notes', 'Nombre de notes saisies')}${_etuData.suivi
-                        ? th('nb_comments', 'Comm.', 'Commentaires du suivi — un clic met les plus commentés en tête') : ''}</tr></thead>
+                        ? th('nb_comments', 'Comm.', 'Commentaires du suivi — un clic met les plus commentés en tête')
+                          + th('nb_signal', 'Sign.', 'Signalements (en rouge : au moins un non traité) — un clic met en tête ceux qui en ont de non traités, puis les plus signalés') : ''}</tr></thead>
                 <tbody>${rows}</tbody></table></div>`}`;
 }
 
@@ -12846,7 +12913,9 @@ function exportEtudiants() {
                   ['ps_classement', 'Rang PS'], ['ps_note', 'Note PS'], ['promotion', 'Cohorte'],
                   ['formation', 'FTP/ALT'], ['annee', 'Année'], ['statut', 'Statut'],
                   ['decision', 'Jury'], ['gim', 'Moyenne'], ['nb_notes', 'Notes']]
-        .concat((_etuData || {}).suivi ? [['nb_comments', 'Commentaires'], ['dernier_comment', 'Dernier commentaire']] : []);
+        .concat((_etuData || {}).suivi ? [['nb_comments', 'Commentaires'], ['dernier_comment', 'Dernier commentaire'],
+                                          ['nb_signal', 'Signalements'], ['signal_ouverts', 'Signalements non traités'],
+                                          ['dernier_signal', 'Dernier signalement']] : []);
     _etuCsv('etudiants.csv', [cols.map(c => c[1])].concat(_etuListe().map(e => cols.map(c => e[c[0]]))));
 }
 
@@ -13289,6 +13358,7 @@ async function loadSuiviFiche(force) {
     try {
         const d = await api(`/students/${pid}/suivi`);
         if (_etuSelected === pid) _etuSuivi = Object.assign(d, { _pid: pid });
+        _etuSuiviMaj(pid, d.journal);
     } catch (e) {
         if (_etuSelected === pid) _etuSuivi = { _pid: pid, _erreur: e.message };
     } finally {
@@ -13826,6 +13896,7 @@ async function _spEcrire(url, options, message, apres) {
         const d = await api(url, options);
         if (_etuSelected !== pid) return true;      // une autre fiche a été ouverte entre-temps
         _etuSuivi = Object.assign(d, { _pid: pid });
+        _etuSuiviMaj(pid, d.journal);
         _convPerime = true;
         _sigPerime = true;
         if (apres) apres();
@@ -14065,6 +14136,7 @@ let _sigFiltres = { q: '', etat: 'OUVERT', motif: '', promo: '', face: '', auteu
 async function _sigCharger() {
     _sigData = await api('/suivi/signalements');
     _sigPerime = false;
+    _etuSignalMaj();
 }
 
 async function loadSignalements() {
