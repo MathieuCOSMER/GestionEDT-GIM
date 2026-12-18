@@ -2387,6 +2387,7 @@
             <select id="notif-filtre-type" onchange="_notifSel.clear();renderNotifications()" title="Type de notification">
                 <option value="">Tous les types</option>
                 <option value="signalement">Signalements</option>
+                <option value="commentaire">Commentaires sur un étudiant</option>
                 <option value="saisie">Saisies de notes</option>
                 <option value="depot_alternance">Fiches d'évaluation déposées</option>
                 <option value="rappel_contraintes">Rappels : contraintes</option>
@@ -4435,7 +4436,8 @@ function logout() {
 
 // ===== NOTIFICATIONS =====
 // Ce que le site signale à chacun, à la place de mails (connexions avec mot de
-// passe) : signalements déposés (direction), saisies de notes (référent de la
+// passe) : signalements déposés (direction), commentaires sur un étudiant (admin,
+// responsable FTP ou ALT selon l'étudiant), saisies de notes (référent de la
 // matière, administration des Bulletins), rappels de l'administration (contraintes,
 // notes à saisir). La pastille de l'onglet est relue toutes les 2 minutes et au
 // retour sur la fenêtre ; la lecture est propre à chacun (serveur).
@@ -4443,6 +4445,7 @@ let _notifData = null;        // payload /notifications
 let _notifTimer = null;
 const NOTIF_TYPES = {
     signalement:        ['⚠', 'Signalement', '#fef3c7', '#b45309'],
+    commentaire:        ['💬', 'Commentaire', '#ecfeff', '#0e7490'],
     saisie:             ['✎', 'Saisie de notes', '#e0e7ff', '#4338ca'],
     rappel_contraintes: ['🗓', 'Rappel · contraintes', '#dcfce7', '#15803d'],
     rappel_notes:       ['🔔', 'Rappel · notes à saisir', '#fee2e2', '#b91c1c'],
@@ -12635,7 +12638,8 @@ function _etuListe() {
 }
 
 function triEtudiants(col) {
-    _etuSort = { col, dir: (_etuSort.col === col ? -_etuSort.dir : 1) };
+    // Commentaires : les plus commentés d'abord au premier clic
+    _etuSort = { col, dir: (_etuSort.col === col ? -_etuSort.dir : (col === 'nb_comments' ? -1 : 1)) };
     renderEtudiants();
 }
 
@@ -12712,6 +12716,10 @@ function renderEtudiants() {
         <td style="text-align:center;font-weight:600">${e.gim == null ? '<span style="color:#d1d5db">—</span>'
             : e.gim.toFixed(2)}</td>
         <td style="text-align:center;color:#9ca3af">${e.nb_notes || 0}</td>
+        ${_etuData.suivi ? `<td style="text-align:center"${e.nb_comments ? ` title="${esc(e.nb_comments + ' commentaire(s)'
+            + (e.dernier_comment ? ' — dernier du ' + e.dernier_comment.split('-').reverse().join('/') : '')
+            + ' : à lire dans Suivi de sa fiche')}"` : ''}>${e.nb_comments
+            ? pill('💬 ' + e.nb_comments, '#e0f2fe') : '<span style="color:#d1d5db">—</span>'}</td>` : ''}
     </tr>`).join('');
     const total = (_etuData.students || []).length;
     const trombi = _etuVue === 'trombi';
@@ -12744,7 +12752,8 @@ function renderEtudiants() {
                         : "Année d'étude où il en est")}
                     ${th('statut', 'Statut')}${th('decision', 'Jury', 'Dernière décision de jury')}
                     ${th('gim', 'Moyenne', 'Dernière moyenne générale annuelle connue')}
-                    ${th('nb_notes', 'Notes', 'Nombre de notes saisies')}</tr></thead>
+                    ${th('nb_notes', 'Notes', 'Nombre de notes saisies')}${_etuData.suivi
+                        ? th('nb_comments', 'Comm.', 'Commentaires du suivi — un clic met les plus commentés en tête') : ''}</tr></thead>
                 <tbody>${rows}</tbody></table></div>`}`;
 }
 
@@ -12836,7 +12845,8 @@ function exportEtudiants() {
                   ['sexe', 'Sexe'], ['bac', 'Bac'], ['cursus', 'Cursus'], ['recrutement', 'Recrutement'],
                   ['ps_classement', 'Rang PS'], ['ps_note', 'Note PS'], ['promotion', 'Cohorte'],
                   ['formation', 'FTP/ALT'], ['annee', 'Année'], ['statut', 'Statut'],
-                  ['decision', 'Jury'], ['gim', 'Moyenne'], ['nb_notes', 'Notes']];
+                  ['decision', 'Jury'], ['gim', 'Moyenne'], ['nb_notes', 'Notes']]
+        .concat((_etuData || {}).suivi ? [['nb_comments', 'Commentaires'], ['dernier_comment', 'Dernier commentaire']] : []);
     _etuCsv('etudiants.csv', [cols.map(c => c[1])].concat(_etuListe().map(e => cols.map(c => e[c[0]]))));
 }
 

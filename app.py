@@ -7289,6 +7289,9 @@ def planning_hp_definir():
 #                          enseignants de l'année sans contraintes déposées ;
 #   • rappel_notes       — envoyé par l'admin à chaque enseignant à qui il reste des
 #                          notes à saisir (colonnes non définitives) ;
+#   • commentaire        — un commentaire écrit sur une fiche étudiant → l'admin et
+#                          le responsable FTP ou ALT selon la sous-cohorte actuelle
+#                          de l'étudiant ;
 #   • depot_alternance   — une fiche d'évaluation déposée dans Alternance ›
 #                          Évaluation entreprise →
 #                          l'admin, le responsable ALT et le responsable FTP ;
@@ -7623,6 +7626,58 @@ def _notif_signalement(pdb, person_id, eid, f):
                  [('droit', 'etu:convoquer')],
                  lien={'page': 'etudiants', 'person_id': person_id, 'onglet': 'suivi'},
                  data={'suivi_id': eid}, groupe=f'signalement:{eid}')
+
+def _sp_face_actuelle(pdb, person_id):
+    """(sous-cohorte FTP/ALT, nom de la promotion) de l'étudiant aujourd'hui : dans
+    sa dernière cohorte, l'année d'étude qu'elle suit pendant l'année active (la
+    1re si elle n'a pas commencé, la 3e si elle est sortie) ; changements de
+    sous-cohorte en cours de cursus compris. (None, None) s'il n'est inscrit nulle part."""
+    f = pdb.execute('''SELECT ps.id, ps.formation, p.id AS pid, p.name, p.start_year
+                       FROM promotion_students ps JOIN promotions p ON p.id = ps.promotion_id
+                       WHERE ps.person_id=? ORDER BY p.start_year DESC, p.name DESC LIMIT 1''',
+                    (person_id,)).fetchone()
+    if not f:
+        return None, None
+    y = _annee_en_cours(f['start_year'])
+    if y is None:
+        try:
+            debut = int((get_current_year() or '').split('-')[0])
+        except ValueError:
+            debut = None
+        y = 3 if debut and f['start_year'] and debut > f['start_year'] else 1
+    return _year_formation_map(pdb, f['pid'], y).get(f['id']) or _face(f['formation']), f['name']
+
+def _notif_commentaire_contenu(pdb, person_id, f):
+    """(titre, corps, cibles) de la notification d'un commentaire : l'admin, et le
+    responsable FTP ou ALT selon la sous-cohorte actuelle de l'étudiant (les deux
+    s'il n'est inscrit dans aucune cohorte)."""
+    s = pdb.execute('SELECT nom, prenom FROM students WHERE id=?', (person_id,)).fetchone()
+    qui = ' '.join(x for x in ((s['nom'] or '').upper(), s['prenom'] or '') if x) if s else ''
+    face, promo = _sp_face_actuelle(pdb, person_id)
+    texte = f.get('texte') or ''
+    if len(texte) > 220:
+        texte = texte[:217].rstrip() + '…'
+    entete = ' · '.join(x for x in (f'Promotion {promo}' if promo else '', face or '',
+                                    f"Matière : {f['matiere']}" if f.get('matiere') else '',
+                                    f"du {_notif_date_fr(f.get('date_fait'))}") if x)
+    resp = {'FTP': ['ftp'], 'ALT': ['alt']}.get(face, ['ftp', 'alt'])
+    cibles = [('droit', 'role:admin')] + [('droit', 'role:resp_' + r) for r in resp]
+    return 'Commentaire — ' + (qui or 'étudiant'), entete + '\n' + texte, cibles
+
+def _notif_commentaire(pdb, person_id, eid, f):
+    """Nouveau commentaire sur une fiche : l'admin et le responsable de la
+    sous-cohorte de l'étudiant (FTP ou ALT) sont prévenus."""
+    titre, corps, cibles = _notif_commentaire_contenu(pdb, person_id, f)
+    _notif_poser(pdb, 'commentaire', titre, corps, cibles,
+                 lien={'page': 'etudiants', 'person_id': person_id, 'onglet': 'suivi'},
+                 data={'suivi_id': eid}, groupe=f'commentaire:{eid}')
+
+def _notif_commentaire_modifie(pdb, person_id, eid, f):
+    """Commentaire corrigé : sa notification en reprend le texte, sans redevenir
+    non lue (une faute reprise ne mérite pas d'être relue)."""
+    titre, corps, _c = _notif_commentaire_contenu(pdb, person_id, f)
+    pdb.execute('UPDATE notifications SET title=?, body=? WHERE group_key=?',
+                (titre, corps, f'commentaire:{eid}'))
 
 def _notif_saisie(pdb, pid, semester, formation, groupes, changes):
     """Saisie Notes enregistrée : pour chaque matière touchée, le référent de la
@@ -9629,8 +9684,21 @@ def list_students():
     if err:
         return err
     pdb = get_promotions_db()
+    students = _students_list(pdb)
+    # Commentaires du journal de suivi (ni signalements ni entretiens, qui ont
+    # leurs vues) : comptés pour qui voit le suivi, pour trier la liste dessus.
+    suivi = _tab_voit('etu:suivi')
+    if suivi:
+        comm = {r['person_id']: r for r in pdb.execute(
+            '''SELECT person_id, COUNT(*) AS n, MAX(date_fait) AS dernier FROM student_suivi
+               WHERE kind='COMMENT' GROUP BY person_id''')}
+        for s in students:
+            c = comm.get(s['id'])
+            s['nb_comments'] = c['n'] if c else None
+            s['dernier_comment'] = c['dernier'] if c else None
     return jsonify({
-        'students': _students_list(pdb),
+        'students': students,
+        'suivi': suivi,
         'promotions': [dict(r) for r in pdb.execute(
             'SELECT id, name, start_year FROM promotions ORDER BY start_year DESC, name')],
         'statuses': list(_STUDENT_STATUSES),
@@ -10572,6 +10640,8 @@ def add_student_suivi(person_id):
     pdb.commit()
     if kind == 'SIGNAL':
         _notif_sur(_notif_signalement, person_id, eid, f)
+    elif kind == 'COMMENT':
+        _notif_sur(_notif_commentaire, person_id, eid, f)
     return jsonify(_sp_payload(pdb, person_id))
 
 @app.route('/api/students/<int:person_id>/suivi/<int:eid>', methods=['PUT', 'DELETE'])
@@ -10589,8 +10659,9 @@ def edit_student_suivi(person_id, eid):
         return error_response('Seuls son auteur et la direction peuvent la modifier', 403)
     if request.method == 'DELETE':
         pdb.execute('DELETE FROM student_suivi WHERE id=?', (eid,))
-        if r['kind'] == 'SIGNAL':   # sa notification n'a plus d'objet
-            pdb.execute('DELETE FROM notifications WHERE group_key=?', (f'signalement:{eid}',))
+        if r['kind'] in ('SIGNAL', 'COMMENT'):   # sa notification n'a plus d'objet
+            pdb.execute('DELETE FROM notifications WHERE group_key=?',
+                        (('signalement:%d' if r['kind'] == 'SIGNAL' else 'commentaire:%d') % eid,))
     else:
         data = request.get_json(silent=True) or {}
         if set(data) == {'statut'}:
@@ -10607,6 +10678,9 @@ def edit_student_suivi(person_id, eid):
                 return error_response(err, 400)
             pdb.execute('UPDATE student_suivi SET %s, updated_at=CURRENT_TIMESTAMP WHERE id=?'
                         % ', '.join('%s=?' % c for c in f), list(f.values()) + [eid])
+            if r['kind'] == 'COMMENT':
+                pdb.commit()
+                _notif_sur(_notif_commentaire_modifie, person_id, eid, f)
     pdb.commit()
     return jsonify(_sp_payload(pdb, person_id))
 

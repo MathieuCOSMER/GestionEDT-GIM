@@ -575,7 +575,7 @@ function _aideDemarrer() {
             ['nav:programme', _aUi('Programme'), `Le programme national : coefficients, matières, volumes, contenus. ${_aLien('prog-vue', 'En savoir plus')}`],
             ['nav:statistiques', _aUi('Statistiques'), `Le tableau de bord du département. ${_aLien('stats-apercu', 'En savoir plus')}`],
             ['nav:salons', _aUi('Salons'), `Les salons étudiants, forums et portes ouvertes de l'année : qui tient le stand, le compte rendu, le bilan. ${_aLien('salons-vue', 'En savoir plus')}`],
-            ['nav:notifications', _aUi('🔔'), `Notifications : ce que le site vous signale (signalements, saisies de notes, rappels). ${_aLien('notifications', 'En savoir plus')}`],
+            ['nav:notifications', _aUi('🔔'), `Notifications : ce que le site vous signale (signalements, commentaires, saisies de notes, rappels). ${_aLien('notifications', 'En savoir plus')}`],
             ['nav:mon-compte', _aUi('👤'), `Mon Compte : vos coordonnées et vos heures hors GIM. ${_aLien('mon-compte', 'En savoir plus')}`],
             [['nav:journal', 'nav:parametres'], _aUi('⚙'), `${[_aSi('nav:parametres', 'Paramètres'), _aSi('nav:journal', 'Journal')].filter(Boolean).join(' et ')} : sauvegardes et réglages du site. ${_aLien('parametres', 'En savoir plus')}`],
             ['nav:aide', _aUi('?'), `Aide : ce mode d'emploi.`],
@@ -1920,7 +1920,8 @@ function _aideEtudiants() {
         <h3>Les colonnes</h3>
         <p>Nom (avec ${_aCode('2 cohortes', 'background:#ddd6fe')} quand il en a connu plusieurs), prénom, Apogée, sexe, bac, recrutement, rang ParcourSup,
         dernière cohorte, FTP/ALT, <b>année</b> (un point gris devant : sa cohorte est sortie ou il l'a quittée — c'est sa dernière année suivie), statut,
-        dernière décision de jury, dernière moyenne annuelle, nombre de notes. Un clic sur un en-tête trie ; un clic sur une ligne ouvre la ${_aLien('etu-fiche', 'fiche')}.</p>
+        dernière décision de jury, dernière moyenne annuelle, nombre de notes${_aSi('etu:suivi', `, et ${_aUi('Comm.')} : le nombre de <b>commentaires</b> écrits dans son ${_aLien('etu-suivi', 'suivi')}
+        (la date du dernier au survol). Un clic sur cet en-tête met les plus commentés en tête ; ceux qui n'en ont aucun restent toujours en bas`)}. Un clic sur un en-tête trie ; un clic sur une ligne ouvre la ${_aLien('etu-fiche', 'fiche')}.</p>
         <p>${_aUi('Exporter (CSV)')} télécharge exactement ce qui est affiché (filtres et tri compris), lisible par Excel.</p>
         <p>Les boutons ${_aUi('Liste')} / ${_aUi('Trombinoscope')} changent de vue : voir ${_aLien('etu-photos', 'photos et trombinoscope')}.${
             _aSi('etu:convoquer', ` ${_aUi('À convoquer')} dresse la liste des étudiants à recevoir : voir ${_aLien('etu-convoquer', 'les étudiants à convoquer')}.`)}${
@@ -1985,6 +1986,8 @@ function _aideEtudiants() {
             <li>en tête, choisir ${_aUi('Ajouter un commentaire')} — une observation, rattachée si besoin à une matière — ou
                 ${_aUi('Signaler un problème')} — la date des faits, un motif (absences, retards, travail non rendu, comportement, fraude,
                 difficultés…), la description. Passer de l'un à l'autre garde ce qui est déjà tapé, comme changer de sous-onglet ;</li>
+            <li>chaque enregistrement prévient par une ${_aLien('notifications', 'notification')} : un commentaire, l'administrateur et le
+                responsable FTP ou de l'alternance selon la sous-cohorte actuelle de l'étudiant ; un signalement, la direction ;</li>
             <li>un signalement reste <b>non traité</b> tant que son auteur ou la direction ne l'a pas marqué traité ; un signalement de
                 <b>comportement</b> ou de <b>fraude</b> non traité met l'étudiant dans la liste à convoquer ;</li>
             <li>dessous, la liste de ce que vous pouvez reprendre${_aSi('etu:convoquer', ' (les vôtres ; tous pour la direction)')} :
@@ -2577,6 +2580,9 @@ function _aideAdmin() {
         <ul>
             <li><b>Signalement</b> : un enseignant a signalé un problème sur une fiche étudiant. Pour la direction (droit de modifier
                 la liste ${_aOng('Étudiants › À convoquer')}). La carte indique s'il est déjà <b>traité</b>.</li>
+            <li><b>Commentaire</b> : un enseignant a écrit un commentaire sur une fiche étudiant. Pour l'administrateur et le
+                <b>responsable FTP</b> ou le <b>responsable de l'alternance</b>, selon la sous-cohorte actuelle de l'étudiant.
+                Un commentaire corrigé met à jour le texte de la notification sans la rendre non lue ; supprimé, il la retire.</li>
             <li><b>Saisie de notes</b> : des notes ajoutées, modifiées ou effacées dans ${_aOng('Saisie Notes')}, une colonne passée en
                 définitif ou repassée en provisoire. Pour le <b>référent</b> de la matière et l'administration des Bulletins. Les
                 enregistrements d'une même personne sur une matière en moins de 12 h se cumulent dans une seule notification.</li>
