@@ -9432,6 +9432,7 @@ def _student_parcours(pdb, person_id):
                            'kind': c.get('kind'),
                            'note': (notes.get(c['code']) or {}).get('note'),
                            'mention': (notes.get(c['code']) or {}).get('mention'),
+                           'abandon': bool((notes.get(c['code']) or {}).get('auto')),
                            'incomplete': partiel.get(c['code'])}
                           for c in comps_sem]
                 # Le bulletin du semestre : ce qui compose chaque UE — les matières
@@ -10182,10 +10183,12 @@ def _sp_promo(pdb, pid, cache):
     for y in (1, 2, 3):
         for sem in ('S%d' % (2 * y - 1), 'S%d' % (2 * y)):
             moy_sem = comp['sem_avgs'].get(sem, {})
+            abandons = _abi_abandons(pdb, pid, sem)
             for sid in rosters.get(y, set()):
                 ues = {u: v for u, v in (moy_sem.get(str(sid)) or {}).items() if v is not None}
                 ns = notes.get((sid, sem), [])
-                if not ues and not ns:
+                # Rien que des ABI automatiques (abandon) : pas un semestre noté
+                if not ns and (not ues or sid in abandons):
                     continue
                 vals = {'ue:%d' % u: v for u, v in ues.items()}
                 if ues:
@@ -15268,9 +15271,56 @@ def _origin_links(pdb, pid, reason=None):
         out[r['id']] = (r['origin_student_id'], r['origin_promotion_id'], r['entry_year'] or 1)
     return out
 
+def _abi_abandons(pdb, pid, semester):
+    """{student_id: {codes}} — matières du semestre comptées ABI parce que l'étudiant a
+    ABANDONNÉ dans l'année et n'y a ni note ni mention. Ressources et SAÉ (stage et
+    portfolio compris) ; jamais le bonus ni la pénalité d'assiduité.
+
+    Rien n'est enregistré : la règle se relit à chaque calcul, si bien qu'une note saisie
+    ensuite la remplace et qu'un retour en « Actif » la retire. Les deux semestres de
+    l'année d'abandon sont concernés, jamais les années d'avant ; l'année inconnue, c'est
+    celle de sa dernière note. Un départ décidé APRÈS le jury (onglet Devenir) pose lui
+    aussi le statut « Abandon », mais sur une année faite et jugée : on n'y touche pas,
+    un zéro de plus y changerait une décision déjà prise."""
+    year = _sem_year(semester)
+    partis = []
+    for r in pdb.execute("""SELECT s.id, s.abandon_annee, s.entry_year,
+                                   CASE WHEN s.abandon_annee IS NULL THEN
+                                       (SELECT MAX(m.semester) FROM student_marks m
+                                        WHERE m.promotion_id = s.promotion_id AND m.student_id = s.id
+                                          AND m.note IS NOT NULL) END AS dernier
+                            FROM promotion_students s
+                            WHERE s.promotion_id = ? AND s.statut = 'Abandon'
+                              AND NOT EXISTS (SELECT 1 FROM promotion_devenir d
+                                              WHERE d.promotion_id = s.promotion_id
+                                                AND d.student_id = s.id AND d.year = ?)
+                              AND NOT EXISTS (SELECT 1 FROM promotion_red_transfer t
+                                              WHERE t.promotion_id = s.promotion_id
+                                                AND t.student_id = s.id)""", (pid, year)):
+        annee = r['abandon_annee'] or (_sem_year(r['dernier']) if r['dernier'] else r['entry_year'] or 1)
+        if annee == year:
+            partis.append(r['id'])
+    if partis:
+        mobilite = _mobility_map(pdb, pid, semester)      # semestre validé sans note
+        partis = [sid for sid in partis if sid not in mobilite]
+    if not partis:
+        return {}
+    ref = (_promo_coeffs(pdb, pid) or {}).get(semester) or {}
+    codes = {c['code'] for c in _visible_note_components(ref.get('components', []), ref.get('competences', []))
+             if c.get('kind') not in _SPECIAL_KINDS}
+    vides = {sid: set(codes) for sid in partis}
+    for r in pdb.execute("""SELECT student_id, matiere_code FROM student_marks
+                            WHERE promotion_id=? AND semester=?
+                              AND (note IS NOT NULL OR mention IS NOT NULL)""", (pid, semester)):
+        if r['student_id'] in vides:
+            vides[r['student_id']].discard(r['matiere_code'])
+    return {sid: cs for sid, cs in vides.items() if cs}
+
 def _marks_rows(pdb, pid, semester, with_mentions=False):
     """Notes d'un semestre pour une promotion, sous forme de dicts
-    {student_id, matiere_code, note, mention}.
+    {student_id, matiere_code, note, mention}. Les ABI automatiques d'un étudiant en
+    abandon (_abi_abandons) en font partie, avec `auto` à vrai : elles ne sont pas
+    dans la base.
 
     Par défaut, seules les lignes PORTANT UNE NOTE sont rendues : c'est ce que
     consomment tous les calculs de moyenne. Une matière validée par acquis (VAQ)
@@ -15292,6 +15342,8 @@ def _marks_rows(pdb, pid, semester, with_mentions=False):
                                     FROM student_marks
                                     WHERE promotion_id=? AND semester=? AND %s""" % garde,
                                  (pid, semester))]
+    rows += [{'student_id': sid, 'matiere_code': code, 'note': 0.0, 'mention': 'ABI', 'auto': True}
+             for sid, codes in _abi_abandons(pdb, pid, semester).items() for code in sorted(codes)]
     links = _origin_links(pdb, pid)
     if not links:
         return rows
@@ -16564,9 +16616,11 @@ def _promo_notes_payload(pdb, pid, semester, formation=None):
     # Matières sans coefficient dans le programme (Aide à la réussite, Portfolio impair…)
     # → masquées de la grille de notes.
     components = _visible_note_components(ref.get('components', []), competences)
-    marks = {}
+    marks, abi_abandon = {}, []
     for r in _marks_rows(pdb, pid, semester, with_mentions=True):
         marks[f"{r['student_id']}_{r['matiere_code']}"] = r['mention'] if r['mention'] else r['note']
+        if r.get('auto'):
+            abi_abandon.append(f"{r['student_id']}_{r['matiere_code']}")
     red_kept = {}
     averages = _semester_competence_averages(pdb, pid, semester, competences, components,
                                              kept_out=red_kept)
@@ -16672,6 +16726,8 @@ def _promo_notes_payload(pdb, pid, semester, formation=None):
             # UE validées par acquis ce semestre : {sid: [rangs de compétence]}
             'ue_vaq': ue_vaq,
             'students': students, 'marks': marks, 'averages': averages, 'previous': previous,
+            # Cases ABI automatiques (étudiant en abandon, matière sans note) : pas en base
+            'abi_abandon': abi_abandon,
             'year_semesters': [s_odd, s_even], 'year_competences': year_competences,
             'year_averages': year_averages, 'year_gim': year_gim,
             'other_semester': other_sem, 'other_averages': other_averages,
@@ -16711,6 +16767,7 @@ def save_promotion_notes(pid, semester):
     roster, _ = _semester_roster(pdb, pid, semester)
     faces = {r['id']: _face(r['formation']) for r in roster}
     srcs = {f: _matiere_sources(pdb, pid, semester, f) for f in _SUBCOHORTS}
+    auto = _abi_abandons(pdb, pid, semester)
     locked = 0
     for m in (request.get_json() or {}).get('marks') or []:
         try:
@@ -16723,6 +16780,8 @@ def save_promotion_notes(pid, semester):
         if srcs[faces.get(sid, 'FTP')].get(code) == 'saisie':
             locked += 1
             continue
+        if _abi_inchangee(auto, sid, code, m.get('note')):
+            continue
         _store_manual_mark(pdb, pid, semester, sid, code, m.get('note'))
     pdb.commit()
     _reconcile_red_transfers(pdb, pid)   # une note peut faire passer un RED en ADM/AJAC → nettoyage
@@ -16730,6 +16789,11 @@ def save_promotion_notes(pid, semester):
     payload = _promo_notes_payload(pdb, pid, semester, formation)
     payload['readonly_skipped'] = locked
     return jsonify(payload)
+
+def _abi_inchangee(auto, sid, code, note):
+    """La grille renvoie toutes ses cases : une ABI automatique (`auto`, _abi_abandons)
+    laissée telle quelle ne s'enregistre pas — elle resterait après un retour en « Actif »."""
+    return isinstance(note, str) and note.strip().upper() == 'ABI' and code in auto.get(sid, ())
 
 def _store_manual_mark(pdb, pid, semester, sid, code, note):
     """Enregistre (ou efface, valeur vide) une note matière posée à la main dans
@@ -16777,6 +16841,7 @@ def save_entreprise_notes(pid, semester):
     alternants = {r['id'] for r in roster if _face(r['formation']) == 'ALT'}
     # Note calculée depuis la Saisie Notes (sous-notes saisies) : pas modifiable ici
     srcs = _matiere_sources(pdb, pid, semester, 'ALT')
+    auto = _abi_abandons(pdb, pid, semester)
     written = refused = 0
     for m in (request.get_json() or {}).get('marks') or []:
         try:
@@ -16786,6 +16851,8 @@ def save_entreprise_notes(pid, semester):
         code = (m.get('matiere_code') or '').strip()
         if sid not in alternants or code not in codes or srcs.get(code) == 'saisie':
             refused += 1
+            continue
+        if _abi_inchangee(auto, sid, code, m.get('note')):
             continue
         _store_manual_mark(pdb, pid, semester, sid, code, m.get('note'))
         written += 1
@@ -17096,14 +17163,16 @@ def _saisie_payload(pdb, pid, semester, formation, teacher_name=None):
         if r['student_id'] in sids and r['code'] in codes:
             marks[f"{r['student_id']}_{r['code']}"] = r['mention'] if r['mention'] else r['note']
     keys = {grp['key'] for grp in out_groups}
-    official = {}   # note matière actuelle (Bulletins) — affichée à côté de la moyenne calculée
+    official, abi_abandon = {}, []   # note matière actuelle (Bulletins) — affichée à côté de la moyenne calculée
     # with_mentions : une matière portée VAQ / N doit se lire ici aussi, sinon la
     # colonne paraîtrait vide alors qu'un choix a bien été posé au bulletin.
     for r in _marks_rows(pdb, pid, semester, with_mentions=True):
         if r['student_id'] in sids and r['matiere_code'] in keys:
             official[f"{r['student_id']}_{r['matiere_code']}"] = r['mention'] if r['mention'] else r['note']
+            if r.get('auto'):
+                abi_abandon.append(f"{r['student_id']}_{r['matiere_code']}")
     return {**base, 'available': True, 'groups': out_groups, 'students': students,
-            'marks': marks, 'official': official}
+            'marks': marks, 'official': official, 'abi_abandon': abi_abandon}
 
 def _saisie_keys_with_marks(pdb, pid, semester, formation):
     """Matières (clés) dont au moins une sous-note a été saisie sur cette face."""
@@ -18065,7 +18134,7 @@ def import_promotion_notes(pid, semester):
     defs = {f: _saisie_status(pdb, pid, semester, f) for f in _SUBCOHORTS}
     filled = {(r['student_id'], r['matiere_code'])
               for r in _marks_rows(pdb, pid, semester, with_mentions=True)
-              if r['note'] is not None or r['mention']}
+              if not r.get('auto')}              # ABI automatique (abandon) : case vide
     plan, switched = [], set()
     specials = {'BONUS': 0, 'PEN': 0}
     matched = unmatched = conflits = skip_def = skip_filled = 0
@@ -18475,8 +18544,9 @@ def _apogee_notes(pdb, pid, semester, lecture, liens):
     par_code = {c['apogee_code'].upper(): c['code'] for c in components
                 if c.get('apogee_code') and c.get('kind') not in _SPECIAL_KINDS}
     speciaux = {c['kind']: c['code'] for c in components if c.get('kind') in _SPECIAL_KINDS}
-    marks = {(r['student_id'], r['matiere_code']): (r['note'], r['mention'])
-             for r in _marks_rows(pdb, pid, semester, with_mentions=True)}
+    lues = _marks_rows(pdb, pid, semester, with_mentions=True)
+    marks = {(r['student_id'], r['matiere_code']): (r['note'], r['mention']) for r in lues}
+    auto = {(r['student_id'], r['matiere_code']) for r in lues if r.get('auto')}
     mobilite = _mobility_map(pdb, pid, semester)
     # Moyennes de saisie auxquelles il manque une sous-note : écrites, mais signalées
     partielles = _partial_matiere_marks(pdb, pid, semester,
@@ -18485,7 +18555,7 @@ def _apogee_notes(pdb, pid, semester, lecture, liens):
     def points(kind, note):
         return _penalty_points(note) if kind == 'PEN' else _bonus_points(note)
     valeurs, manque, incompletes, inconnues, colonnes = {}, {}, {}, [], set()
-    ecrites = attendues = neutralisees = 0
+    ecrites = attendues = neutralisees = abandons = 0
     for elp in lecture['elps']:
         special = elp['kind'] in _SPECIAL_KINDS
         code = speciaux.get(elp['kind']) if special else par_code.get(elp['code'])
@@ -18495,10 +18565,12 @@ def _apogee_notes(pdb, pid, semester, lecture, liens):
         colonnes.add(code)
         for ligne, f in liens.items():
             note, mention = marks.get((f['id'], code), (None, None))
-            attendue = code in visibles and not f['parti'] and f['id'] not in mobilite
+            attendue = (code in visibles and f['id'] not in mobilite
+                        and (not f['parti'] or (f['id'], code) in auto))
             attendues += attendue
             if mention == 'ABI':
                 valeurs[(ligne, elp['col'])] = 'ABI'
+                abandons += (f['id'], code) in auto
             elif mention:
                 neutralisees += 1
                 continue
@@ -18520,6 +18592,7 @@ def _apogee_notes(pdb, pid, semester, lecture, liens):
     ids = {f['id'] for f in liens.values()}
     return valeurs, {
         'ecrites': ecrites, 'attendues': attendues, 'neutralisees': neutralisees,
+        'abandons': abandons,      # ABI automatiques, comprises dans `ecrites`
         'manquantes': par_matiere(manque), 'incompletes': par_matiere(incompletes),
         'inconnues': inconnues,
         'absentes': [c['code'] for c in components if c['code'] in visibles - colonnes],
@@ -26400,8 +26473,9 @@ def _abandons_par_semaine(students, ordre):
 def _stats_promo_notes(pdb, pid, coeffs):
     """Toutes les notes matière d'une promotion : [{sem, year, sid, code, label, note,
     mention, poids, domaine}]. Les matières sans coefficient et les colonnes
-    BONUS/PEN sont écartées. `poids` = somme des coefficients de la matière dans les
-    UE du semestre ; `domaine` = son classement (ressources seulement)."""
+    BONUS/PEN sont écartées, comme les ABI automatiques des abandons : personne ne les a
+    attribuées, et leurs zéros fausseraient les moyennes. `poids` = somme des coefficients
+    de la matière dans les UE du semestre ; `domaine` = son classement (ressources seulement)."""
     out = []
     for sem in _PROMO_SEMESTERS:
         d = coeffs.get(sem) or {}
@@ -26416,7 +26490,7 @@ def _stats_promo_notes(pdb, pid, coeffs):
                 poids[code] = poids.get(code, 0) + (w or 0)
         for r in _marks_rows(pdb, pid, sem):
             c = comps.get(r['matiere_code'])
-            if not c or r['note'] is None:
+            if not c or r['note'] is None or r.get('auto'):
                 continue
             res = c.get('kind') == 'RES'
             out.append({'sem': sem, 'year': _sem_year(sem), 'sid': r['student_id'],
@@ -27084,6 +27158,9 @@ def _stats_academique(pdb):
         pid = p['id']
         comp = _jury_compute(pdb, pid)
         rosters = _year_rosters(pdb, pid, comp)
+        # Moyennes tirées vers 0 par les ABI automatiques d'un abandon : hors des moyennes
+        zeros = {sem: {str(i) for i in _abi_abandons(pdb, pid, sem)} for sem in _PROMO_SEMESTERS}
+        zeros_an = {y: zeros['S%d' % (2 * y - 1)] | zeros['S%d' % (2 * y)] for y in (1, 2, 3)}
         ss = [s for s in students if s['promotion_id'] == pid]
         eff = []
         for y in (1, 2, 3):
@@ -27111,7 +27188,7 @@ def _stats_academique(pdb):
                     annee1.setdefault(int(sid), {})['decision'] = dec
             for sid, ues in (comp['year_avgs'].get(1) or {}).items():
                 vs = [v for v in ues.values() if v is not None]
-                if vs:
+                if vs and sid not in zeros_an[1]:
                     annee1.setdefault(int(sid), {})['moyenne'] = round(sum(vs) / len(vs), 2)
         # décisions de jury par année, toutes promos confondues
         for (y, sid), dec in comp['decisions'].items():
@@ -27137,14 +27214,14 @@ def _stats_academique(pdb):
         for y, rows in comp['year_avgs'].items():
             for sid, ues in rows.items():
                 for ue, v in ues.items():
-                    if v is not None:
+                    if v is not None and sid not in zeros_an[y]:
                         annees_avg.append({'promo': p['name'], 'annee': y, 'ue': ue,
                                            'sid': int(sid), 'note': v})
         # moyennes de semestre par compétence
         for sem, rows in comp['sem_avgs'].items():
             for sid, ues in rows.items():
                 for ue, v in ues.items():
-                    if v is not None:
+                    if v is not None and sid not in zeros[sem]:
                         sem_avg_rows.append({'promo': p['name'], 'sem': sem, 'ue': ue,
                                              'sid': int(sid), 'note': v})
         # notes matière

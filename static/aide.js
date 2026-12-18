@@ -1779,6 +1779,9 @@ function _aidePromotions() {
         <h3>${_aSiModif('promo:notes', 'Saisir ici') || 'Ce que portent les cases'}</h3>
         <ul>
             <li>Une note de 0 à 20 ; <b>ABI</b> (absence injustifiée, comptée 0) ; <b>N</b> (matière neutralisée, faute d'enseignant : elle sort de la moyenne, comme une case vide mais pour une raison affichée).</li>
+            <li><b>Abandon</b> : les ressources et SAÉ sans note de l'étudiant sont mises <b>ABI</b> automatiquement, pour les deux semestres de l'année
+                d'abandon (ici, au jury et dans les exports). Une note saisie la remplace ; si l'étudiant repasse « Actif », elles disparaissent.
+                Un départ décidé après le jury (Devenir) n'est pas concerné.</li>
             <li><b>Pénalité d'assiduité</b>${_aSiModif('promo:notes', ` : un clic ouvre un éditeur qui accepte les <b>heures d'absence injustifiée</b> ou le <b>malus</b> voulu,
                 et convertit l'un en l'autre`)}. Barème : rien jusqu'à 8 h, puis −0,05 point par heure de la 9<sup>e</sup> à la 18<sup>e</sup>, puis −0,1 point par heure.
                 Le malus se retranche de <b>chaque UE du semestre</b>.</li>

@@ -14348,10 +14348,15 @@ function showEtuSemestre(sem) {
 const _KIND_COUL = { SAE: '#ede9fe', STAGE: '#ede9fe', PORT: '#e0e7ff', RES: '#fff',
                      BONUS: '#dcfce7', PEN: '#fee2e2' };
 
+// Case ABI que le site pose seul : étudiant en abandon, matière sans note. Elle n'est
+// pas enregistrée (_abi_abandons au serveur) : une note la remplace.
+const ABI_ABANDON = "ABI automatique : l'étudiant a abandonné dans l'année et n'a pas de note dans cette matière. Comptée 0 ; une note saisie la remplace.";
+function _abiAuto(d, k, v) { return v === 'ABI' && (d.abi_abandon || []).includes(k); }
+
 function _noteCell(m) {
     if (!m) return '<span style="color:#d1d5db">—</span>';
     if (m.mention)
-        return `<span title="${m.mention === 'ABI' ? 'Absence injustifiée — comptée 0'
+        return `<span title="${m.abandon ? ABI_ABANDON : m.mention === 'ABI' ? 'Absence injustifiée — comptée 0'
             : 'Matière neutralisée — hors moyenne, faute d\'enseignant'}"
             style="font-size:.78rem;font-weight:700;color:${m.mention === 'ABI' ? '#b91c1c' : '#6b7280'}">${esc(m.mention)}</span>`;
     if (m.note === null || m.note === undefined) return '<span style="color:#d1d5db">—</span>';
@@ -14968,7 +14973,8 @@ function _saisieMerge(dF, dA) {
     return { semester: dF.semester, formation: SUB_MIX, year: dF.year || dA.year,
              available: !!(dF.available && dA.available), groups, students,
              marks: Object.assign({}, dF.marks, dA.marks),
-             official: Object.assign({}, dF.official, dA.official), faces: src };
+             official: Object.assign({}, dF.official, dA.official),
+             abi_abandon: [...(dF.abi_abandon || []), ...(dA.abi_abandon || [])], faces: src };
 }
 
 // Ligne d'en-tête d'une matière qui peut différer d'une face à l'autre (référent,
@@ -15368,7 +15374,10 @@ function _saisieNoteCell(i, g, sid) {
     const BLUE = 'background:#eff6ff;color:#1e40af';
     const AMBER = 'background:#fffbeb;color:#92400e';
     const tag = txt => `<div style="font-size:.62rem;font-weight:400;color:#b45309;line-height:1.1">${txt}</div>`;
-    const showOff = hasOff && (g.source !== 'saisie' || live === null || live === undefined);
+    // ABI automatique d'un abandon : une case vide, que la première sous-note remplace
+    const auto = _abiAuto(d, sid + '_' + g.key, off);
+    if (auto && (live === null || live === undefined)) return { style: BLUE, title: ABI_ABANDON, html: 'ABI' };
+    const showOff = hasOff && !auto && (g.source !== 'saisie' || live === null || live === undefined);
     if (showOff) {
         const l = _sortNum(live), num = _sortNum(off);   // ABI = 0 des deux côtés
         const gap = l !== null && num !== null && Math.abs(l - num) > 0.005;
@@ -15856,7 +15865,7 @@ function _apoDetail(f) {
     const replie = (titre, rows, col, texte) => rows.length ? `<details style="margin-top:12px"><summary style="cursor:pointer;font-size:.86rem;color:#374151">${titre} (${rows.length})</summary>${_apoListe(rows, col, texte)}</details>` : '';
     const parMatiere = l => l.map(m => `${esc(m.code)} (${m.n})`).join(', ');
     const manque = parMatiere(n.manquantes);
-    const notes = [`<strong>${n.ecrites}</strong> note(s) à écrire.`];
+    const notes = [`<strong>${n.ecrites}</strong> note(s) à écrire${n.abandons ? `, dont ${n.abandons} ABI mises automatiquement (abandons)` : ''}.`];
     if (n.incompletes.length) notes.push(`<span style="color:#b45309">Parmi elles, des moyennes encore incomplètes (une sous-note manque), avec le nombre d'étudiants : ${parMatiere(n.incompletes)}.</span>`);
     if (manque) notes.push(`Encore sans note, avec le nombre d'étudiants : ${manque}.`);
     if (n.neutralisees) notes.push(`${n.neutralisees} case(s) resteront vides : matière neutralisée (N), un code qu'Apogée n'a pas.`);
@@ -16528,7 +16537,7 @@ function renderNotesGrid() {
         }).join('') : '';
         const face = _faceOf(s);                    // origine des notes : celle de SA face
         const cells = cg.notes ? mats.map((m, mi2) => {
-            const v = d.marks[s.id + '_' + m.code];
+            const v = d.marks[s.id + '_' + m.code], auto = _abiAuto(d, s.id + '_' + m.code, v);
             const bl = mi2 === 0 ? ';border-left:4px solid #6b7280' : '';
             // Semestre en mobilité : aucune note de matière n'est saisie ici
             if (mi !== undefined) {
@@ -16544,8 +16553,8 @@ function renderNotesGrid() {
                     return `<td title="${esc('Moyenne INCOMPLÈTE des sous-notes (onglet Saisie Notes) — il manque : ' + part.join(', ') + '. Elle se complétera à la saisie.')}"
                         style="padding:2px;text-align:center;background:#fffbeb;color:#92400e;font-weight:600;font-size:.9rem${bl}">${esc(String(v))}<div style="font-size:.6rem;font-weight:400;line-height:1.1;color:#b45309">⚠ incompl.</div></td>`;
                 }
-                return `<td title="Moyenne pondérée des sous-notes (onglet Saisie Notes) — pour la modifier, basculez la matière en « note importée »"
-                    style="padding:2px;text-align:center;background:#f0fdf4;color:#166534;font-weight:600;font-size:.9rem${bl}">${v === undefined || v === null ? '—' : esc(String(v))}</td>`;
+                return `<td title="${auto ? ABI_ABANDON : 'Moyenne pondérée des sous-notes (onglet Saisie Notes) — pour la modifier, basculez la matière en « note importée »'}"
+                    style="padding:2px;text-align:center;background:${auto ? '#fef2f2;color:#b91c1c' : '#f0fdf4;color:#166534'};font-weight:600;font-size:.9rem${bl}">${v === undefined || v === null ? '—' : esc(String(v))}</td>`;
             }
             const comp = (d.computed || {})[s.id + '_' + m.code];
             const gap = _markDiffers(v, comp);
@@ -16559,11 +16568,11 @@ function renderNotesGrid() {
             const gapTag = gap ? `<div style="font-size:.62rem;line-height:1.1;color:#b45309">≠ ${Number(comp).toFixed(2)}</div>` : '';
             const isEnt = ent.has(m.code) && face === 'ALT';
             return `<td title="${gap ? 'Saisie enseignante : ' + Number(comp).toFixed(2) + ' — note affichée conservée (matière en « note importée »)'
-                    : (isEnt ? 'SAÉ réalisée en entreprise — note de l\'alternant' : '')}"
-                style="padding:1px;text-align:center${gap ? ';background:#fffbeb' : (isEnt ? ';background:#fff7ed' : '')}${bl}"><input type="text" inputmode="decimal" maxlength="5"
+                    : auto ? ABI_ABANDON : (isEnt ? 'SAÉ réalisée en entreprise — note de l\'alternant' : '')}"
+                style="padding:1px;text-align:center${gap ? ';background:#fffbeb' : auto ? ';background:#fef2f2' : (isEnt ? ';background:#fff7ed' : '')}${bl}"><input type="text" inputmode="decimal" maxlength="5"
                 class="nz-mark${isEnt ? ' nz-ent' : ''}" data-sid="${s.id}" data-code="${esc(m.code)}" data-kind="${esc(m.kind || '')}"
                 value="${v === undefined || v === null ? '' : v}"${special ? ' oninput="onNotesSpecialInput(this)"' : ''}${isPen ? ' readonly onclick="openPenaltyEditor(this)" title="Cliquez pour saisir les heures d\'absence ou directement le malus"' : ''}
-                style="width:43px;padding:2px 1px;text-align:center;font-size:.9rem;border:1px solid #d1d5db;border-radius:4px${isPen ? ';cursor:pointer;background:#fff' : ''}">${calc}${gapTag}</td>`;
+                style="width:43px;padding:2px 1px;text-align:center;font-size:.9rem;border:1px solid #d1d5db;border-radius:4px${isPen ? ';cursor:pointer;background:#fff' : ''}${auto ? ';color:#b91c1c' : ''}">${calc}${gapTag}</td>`;
         }).join('') : '';
         return `<tr><td class="nz-sticky" title="${esc((s.nom || '') + ' ' + (s.prenom || '')) + (mi === undefined ? '' : ' — mobilité internationale' + (mi ? ' : ' + esc(mi) : ''))}" style="max-width:155px;font-size:.78rem;padding:2px 4px"><div style="display:flex;align-items:center;gap:4px"><button onclick="deleteStudentNotes(${s.id})" title="Supprimer les notes de cet étudiant pour ce semestre" style="border:none;background:none;cursor:pointer;color:#b91c1c;font-size:.78rem;padding:0;line-height:1;flex:0 0 auto">🗑</button><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong>${esc(s.nom || '')}</strong> ${esc(s.prenom || '')}${statutBadge(s.statut)}${mi === undefined ? '' : ' <span style="font-size:.62rem;font-weight:700;color:#0e7490">MI</span>'}</span></div></td>${mix ? _faceTd(s) : ''}${prevYearCells}${bilanCells}${prevSemCells}${avgCells}${cells}</tr>`;
     }).join('');
@@ -16592,6 +16601,8 @@ function renderNotesGrid() {
         <div style="font-size:.8rem;color:#6b7280;margin-bottom:10px">Notes sur 20, ou une mention :
             <strong>ABI</strong> (absence injustifiée : comptée 0) ou <strong>N</strong> (matière neutralisée, faute d'enseignant :
             aucune note, la matière sort du calcul comme une case vide — la mention reste affichée pour dire pourquoi).
+            Étudiant en <strong>abandon</strong> : ses ressources et SAÉ sans note sont mises <strong style="color:#b91c1c">ABI</strong>
+            automatiquement, pour les deux semestres de l'année d'abandon ; une note saisie la remplace.
             Case vide = note attendue mais absente : le coefficient est retiré du calcul et la moyenne d'UE est signalée <strong style="color:#b45309">⚠</strong> comme incomplète.
             <strong>Cliquez sur une moyenne d'UE</strong> du semestre pour la marquer <strong style="color:#0e7490">VAQ</strong> (validée par acquis) :
             elle ne compte alors plus, seule l'autre semestre entre dans la moyenne annuelle de cette UE.
@@ -16638,9 +16649,10 @@ function _nzResume(vals) {
     return { n: v.length, moy: v.reduce((a, b) => a + b, 0) / v.length, min: Math.min(...v), max: Math.max(...v) };
 }
 
-// Un semestre a-t-il au moins une moyenne d'UE ? ({sid: {ue: moyenne}})
-function _nzNote(avgs) {
-    return Object.values(avgs || {}).some(r => Object.values(r || {}).some(v => v !== null && v !== undefined));
+// Un semestre a-t-il au moins une moyenne d'UE parmi ces étudiants ? ({sid: {ue: moyenne}})
+// Ceux qui suivent l'année : un abandon a ses ABI automatiques dès avant la première note.
+function _nzNote(avgs, eleves) {
+    return eleves.some(s => Object.values((avgs || {})[s.id] || {}).some(v => v !== null && v !== undefined));
 }
 
 // « 12 · 43 % » ; zéro en gris
@@ -16781,8 +16793,8 @@ function _notesStatsModele(d) {
         return [_yearUeStatus(v), v];
     }));
     const manque = [];
-    if (!_nzNote(d.averages)) manque.push(sem);
-    if (d.other_semester && !_nzNote(d.other_averages)) manque.push(d.other_semester);
+    if (!_nzNote(d.averages, suivis)) manque.push(sem);
+    if (d.other_semester && !_nzNote(d.other_averages, suivis)) manque.push(d.other_semester);
     const faces = _notesFaces(d);
     return { year, face: d.faces ? '' : faces[0], eleves, faces, manque,
         groupesUe: [{ titre: `Semestre ${sem}`, fond: '#ede9fe', couleur: '#4c1d95', type: 'sem', cols: colsSem },
